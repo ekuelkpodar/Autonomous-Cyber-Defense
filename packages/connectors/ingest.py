@@ -6,10 +6,10 @@ from pydantic import ValidationError
 from sqlalchemy import Connection
 
 from packages.core.audit import audit
-from packages.core.db import execute, jdump, one, rows, scalar
+from packages.core.db import execute, execute_many, jdump, one, rows, scalar
 from packages.core.hashing import sha256_json
 from packages.core.outbox import enqueue
-from packages.detection.matching import MATCHER_VERSION, match_component
+from packages.detection.matching import MATCHER_VERSION, advisory_products, component_keys, match_component
 from packages.domain.contracts import AssetIn, ComponentIn, DependencyIn, EventIn, IdentityIn, ServiceIn
 
 
@@ -47,13 +47,24 @@ def match_findings(conn: Connection, tenant_id: str) -> dict[str, int]:
     """(Re)match all tenant components against advisories that declare affected products."""
     advisories = rows(conn, "SELECT id, external_id, affected FROM vulnerabilities "
                             "WHERE jsonb_array_length(affected) > 0")
-    counts = {"open": 0, "candidate": 0}
+    # Index advisories by declared product so each component is only compared with plausible ones.
+    by_product: dict[str, list[dict[str, Any]]] = {}
+    for adv in advisories:
+        for product in advisory_products(adv):
+            by_product.setdefault(product, []).append(adv)
+    counts = {"open": 0, "candidate": 0, "resolved": 0}
+    matched: set[tuple[Any, Any]] = set()
     for comp in rows(conn, "SELECT * FROM software_components"):
-        for adv in advisories:
+        seen: set[Any] = set()
+        for adv in (a for key in sorted(component_keys(comp)) for a in by_product.get(key, [])):
+            if adv["id"] in seen:
+                continue
+            seen.add(adv["id"])
             m = match_component(comp, adv)
             if not m:
                 continue
             counts[m["status"]] += 1
+            matched.add((comp["id"], adv["id"]))
             execute(conn, """
               INSERT INTO vulnerability_findings (tenant_id, asset_id, component_id, vulnerability_id,
                  match_basis, confidence, status, provenance)
@@ -62,10 +73,22 @@ def match_findings(conn: Connection, tenant_id: str) -> dict[str, int]:
                  last_seen = now(), updated_at = now(), match_basis = EXCLUDED.match_basis,
                  confidence = EXCLUDED.confidence,
                  status = CASE WHEN vulnerability_findings.status IN ('resolved','false_positive')
-                               THEN vulnerability_findings.status ELSE EXCLUDED.status END""",
+                                    AND NOT jsonb_exists(vulnerability_findings.provenance, 'resolved_by')
+                               THEN vulnerability_findings.status ELSE EXCLUDED.status END,
+                 provenance = CASE WHEN jsonb_exists(vulnerability_findings.provenance, 'resolved_by')
+                               THEN EXCLUDED.provenance ELSE vulnerability_findings.provenance END""",
                     t=tenant_id, a=comp["asset_id"], c=comp["id"], v=adv["id"], mb=m["match_basis"],
                     conf=m["confidence"], st=m["status"],
                     prov=jdump({"matcher_version": MATCHER_VERSION, "advisory": adv["external_id"]}))
+    # A finding the current reference data no longer supports (e.g. the advisory's affected range
+    # was corrected) is closed rather than left open. Analyst-set dispositions are kept.
+    stale = [f["id"] for f in rows(conn, "SELECT id, component_id, vulnerability_id FROM vulnerability_findings "
+                                         "WHERE status IN ('open','candidate')")
+             if (f["component_id"], f["vulnerability_id"]) not in matched]
+    if stale:
+        counts["resolved"] = execute(conn, """UPDATE vulnerability_findings SET status = 'resolved',
+              updated_at = now(), provenance = provenance || CAST(:p AS jsonb) WHERE id = ANY(:ids)""",
+              ids=stale, p=jdump({"resolved_by": MATCHER_VERSION, "resolved_reason": "no longer matched by reference data"}))
     return counts
 
 
@@ -209,6 +232,7 @@ def import_events(conn: Connection, tenant_id: str, tenant_slug: str, actor_id: 
                   raw_events: list[Any], correlation_id: str | None = None) -> dict[str, Any]:
     job_id = _start_job(conn, tenant_id, "events", actor_id, len(raw_events))
     accepted = duplicates = quarantined = 0
+    valid: list[tuple[Any, EventIn]] = []
     for raw in raw_events:
         try:
             ev = EventIn.model_validate(raw)
@@ -221,26 +245,31 @@ def import_events(conn: Connection, tenant_id: str, tenant_slug: str, actor_id: 
             _quarantine(conn, tenant_id, "event", "cross_tenant_reference: payload tenant_id does not match "
                         "the authenticated tenant", raw, job_id)
             continue
-        asset_id = scalar(conn, "SELECT id FROM assets WHERE external_id = :e", e=ev.asset_external_id)
+        valid.append((raw, ev))
+    # One lookup for the batch's asset references and one batched insert, instead of two
+    # statements per event. RLS still scopes the lookup to the authenticated tenant.
+    wanted = sorted({ev.asset_external_id for _, ev in valid})
+    asset_ids = {r["external_id"]: r["id"] for r in rows(
+        conn, "SELECT external_id, id FROM assets WHERE external_id = ANY(:e)", e=wanted)} if wanted else {}
+    params = []
+    for raw, ev in valid:
+        asset_id = asset_ids.get(ev.asset_external_id)
         if not asset_id:
             quarantined += 1
             _quarantine(conn, tenant_id, "event", "unknown_asset_reference", raw, job_id)
             continue
-        n = execute(conn, """
-            INSERT INTO events (tenant_id, event_id, source, schema_version, observed_at, event_class, outcome,
-               severity, asset_id, attributes, evidence_ref, classification, raw_sha256, import_job_id, provenance)
-            VALUES (:t, :eid, :src, :sv, :obs, :cls, :out, :sev, :aid, CAST(:attrs AS jsonb), :ref, :clf, :h, :j,
-               CAST(:p AS jsonb))
-            ON CONFLICT (tenant_id, source, event_id) DO NOTHING""",
-                    t=tenant_id, eid=ev.event_id, src=ev.source, sv=ev.schema_version, obs=ev.observed_at,
-                    cls=ev.event_class, out=ev.outcome, sev=ev.severity, aid=asset_id,
-                    attrs=jdump(ev.attributes), ref=ev.evidence_ref, clf=ev.classification,
-                    h=sha256_json(raw), j=job_id,
-                    p=jdump({"source": ev.source, "import_job_id": job_id, "parser_version": "event-1.0"}))
-        if n:
-            accepted += 1
-        else:
-            duplicates += 1
+        params.append({"t": tenant_id, "eid": ev.event_id, "src": ev.source, "sv": ev.schema_version,
+                       "obs": ev.observed_at, "cls": ev.event_class, "out": ev.outcome, "sev": ev.severity,
+                       "aid": asset_id, "attrs": jdump(ev.attributes), "ref": ev.evidence_ref,
+                       "clf": ev.classification, "h": sha256_json(raw), "j": job_id,
+                       "p": jdump({"source": ev.source, "import_job_id": job_id, "parser_version": "event-1.0"})})
+    accepted = execute_many(conn, """
+        INSERT INTO events (tenant_id, event_id, source, schema_version, observed_at, event_class, outcome,
+           severity, asset_id, attributes, evidence_ref, classification, raw_sha256, import_job_id, provenance)
+        VALUES (:t, :eid, :src, :sv, :obs, :cls, :out, :sev, :aid, CAST(:attrs AS jsonb), :ref, :clf, :h, :j,
+           CAST(:p AS jsonb))
+        ON CONFLICT (tenant_id, source, event_id) DO NOTHING""", params)
+    duplicates = len(params) - accepted
     if accepted:
         enqueue(conn, tenant_id, "detect.events", {"import_job_id": job_id})
         enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")

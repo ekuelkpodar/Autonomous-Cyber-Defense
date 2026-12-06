@@ -163,10 +163,72 @@ def test_graph_queries_are_bounded_and_carry_provenance(tenant_a):
     vuln = next(n for n in g["nodes"] if n["label"] == "Vulnerability")
     assert vuln["namespace"] == "synthetic" and vuln["data_label"] == "synthetic" and vuln["props"]["source"] == "synthetic-advisories"
     finding_edge = next(e for e in g["edges"] if e["rel"] == "HAS_FINDING")
-    assert finding_edge["asserted"] is False and finding_edge["inference_rule_version"] == "matcher-1.0" and finding_edge["observed_at"]
+    assert finding_edge["asserted"] is False and finding_edge["inference_rule_version"] == "matcher-1.1" and finding_edge["observed_at"]
     small = tenant_a.get("/graph/neighborhood", params={"node_key": web, "hops": 5, "limit": 2}).json()
     assert small["truncated"] is True and len(small["edges"]) == 2
     assert tenant_a.get("/graph/neighborhood", params={"node_key": web, "hops": 6}).status_code == 422
     assert tenant_a.get("/graph/neighborhood", params={"node_key": web, "limit": 501}).status_code == 422
     only = tenant_a.get("/graph/neighborhood", params={"node_key": web, "rel": ["SUPPORTS"]}).json()
     assert {e["rel"] for e in only["edges"]} == {"SUPPORTS"}
+
+
+def _backup_url():
+    """A role that can read every tenant and create a scratch database, or None."""
+    import os
+
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.engine import make_url
+
+    from tests.conftest import ADMIN_URL
+    candidates = [os.environ.get("ACIP_TEST_BACKUP_DATABASE_URL"), ADMIN_URL,
+                  make_url(ADMIN_URL).set(username="acip_backup", password="acip_backup_dev").render_as_string(hide_password=False)]
+    for url in filter(None, candidates):
+        try:
+            with create_engine(url).connect() as c:
+                if c.execute(text("SELECT (rolsuper OR rolbypassrls) AND (rolsuper OR rolcreatedb) FROM pg_roles "
+                                  "WHERE rolname = current_user")).scalar():
+                    return url
+        except Exception:  # noqa: BLE001, S112 - role simply not available here
+            continue
+    return None
+
+
+def test_t18_backup_restore_drill(tenant_a, tenant_b):
+    """pg_dump -> restore into a scratch database -> counts, audit chains, isolation, graph rebuild."""
+    import shutil
+
+    from scripts.restore_drill import DrillError, run_drill
+    from tests.conftest import ADMIN_URL
+    tenant_a.seed()
+    tenant_b.seed(events=False)
+    from sqlalchemy import create_engine, text
+    with create_engine(ADMIN_URL).connect() as c:
+        owner_reads_all = c.execute(text("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")).scalar()
+    if not owner_reads_all:
+        # The plain owner role must be refused: under FORCE RLS its dump would silently miss tenant rows.
+        with pytest.raises(DrillError, match="BYPASSRLS"):
+            run_drill(ADMIN_URL, "acip_app", "acip_app_dev")
+    url = _backup_url()
+    if url is None or not shutil.which("pg_dump") or not shutil.which("pg_restore"):
+        pytest.skip("no backup-capable role or PostgreSQL client tools available")
+    report = run_drill(url, "acip_app", "acip_app_dev")
+    assert report["ok"], report
+    assert report["checks"] == {"row_counts_match": True, "tenant_isolation_after_restore": True,
+                                "audit_chains_verify": True, "graph_rebuilt_from_restored_tables": True}
+    assert report["tenants"] >= 2 and report["rows"] > 100 and report["tables_with_forced_rls"] > 10 and report["graph_rows_rebuilt"] > 0
+    with tenant_a.admin.connect() as c:   # the scratch database is gone
+        assert scalar(c, "SELECT count(*) FROM pg_database WHERE datname = :d", d=report["restored_into"]) == 0
+
+
+def test_projection_writes_only_what_changed(tenant_a):
+    tenant_a.seed()
+    with tenant_a.conn() as c:
+        again = project_tenant(c, tenant_a.id)
+        assert (again["nodes_written"], again["edges_written"], again["nodes_deleted"], again["edges_deleted"]) == (0, 0, 0, 0)
+        assert again["nodes"] > 20 and reconcile(c)["consistent"]
+        execute(c, "UPDATE assets SET name = 'Renamed (synthetic)' WHERE external_id = 'demo-web-01'")
+        one_change = project_tenant(c, tenant_a.id)
+        assert (one_change["nodes_written"], one_change["edges_written"]) == (1, 0) and reconcile(c)["consistent"]
+        execute(c, "DELETE FROM asset_services WHERE asset_id = (SELECT id FROM assets WHERE external_id = 'demo-web-01')")
+        removed = project_tenant(c, tenant_a.id)
+        assert removed["edges_deleted"] >= 1 and removed["nodes_deleted"] == 0 and reconcile(c)["consistent"]

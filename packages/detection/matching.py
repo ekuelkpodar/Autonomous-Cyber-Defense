@@ -1,53 +1,97 @@
 """Version-aware matching of inventory components to advisories.
 
-A confirmed ("open") finding requires an exact vendor+product identity match AND a parseable
-version inside a declared affected range. A product-name-only match, or an unparseable version,
-is a "candidate" that needs human review. A version outside the range produces nothing.
+A confirmed ("open") finding requires an exact vendor+product identity match AND a version the
+advisory decidably covers (a range, an exact version, or an explicit all-versions statement).
+Anything weaker is a "candidate" that needs human review: a product-name-only match, a version
+that cannot be parsed, a range that cannot be parsed, or applicability that depends on something
+the inventory does not record (a platform combination, an edition, an update level). A version
+decidably outside every declared range produces nothing.
+
+Affected-entry keys: vendor, product, version_start_including, version_start_excluding,
+version_end_excluding, version_end_including, version_exact, update, all_versions,
+platform_condition, qualifier. See packages/connectors/cpe.py for how NVD data maps onto them.
 """
 import re
 from typing import Any
 
-MATCHER_VERSION = "matcher-1.0"
+from packages.connectors.cpe import parse_cpe23
+
+MATCHER_VERSION = "matcher-1.1"
+_VER = re.compile(r"(\d+(?:\.\d+){0,5})([a-z])?")
+_BOUNDS = ("version_start_including", "version_start_excluding", "version_end_excluding", "version_end_including")
 
 
 def parse_version(v: str | None) -> tuple[int, ...] | None:
-    if not v or not re.fullmatch(r"\d+(\.\d+){0,5}", v.strip()):
+    """Dotted numeric versions, optionally with one trailing letter (``1.0.1g``), which orders
+    after the bare number. Anything else (``12.1-55.300``, ``9.0.0.M1``) is not comparable here."""
+    m = _VER.fullmatch(v.strip().lower()) if v else None
+    if not m:
         return None
-    return tuple(int(p) for p in v.strip().split("."))
+    nums = tuple(int(p) for p in m.group(1).split("."))
+    return (*nums, ord(m.group(2)) - 96) if m.group(2) else nums
 
 
 def _norm(s: str | None) -> str | None:
     return s.strip().lower().replace(" ", "_") if s else None
 
 
-def _in_range(ver: tuple[int, ...], rng: dict[str, Any]) -> bool | None:
-    """True/False if decidable, None if the range itself cannot be parsed."""
+def _pad(*versions: tuple[int, ...]) -> list[tuple[int, ...]]:
+    width = max(len(v) for v in versions)
+    return [v + (0,) * (width - len(v)) for v in versions]
+
+
+def _covers(ver: tuple[int, ...], rng: dict[str, Any]) -> tuple[bool | None, str]:
+    """(decision, basis). Decision is True/False when decidable, None when it is not."""
+    if rng.get("version_exact") is not None:
+        exact = parse_version(rng["version_exact"])
+        if exact is None:
+            return None, "exact_version_unparseable"
+        a, b = _pad(ver, exact)
+        if a != b:
+            return False, ""
+        if rng.get("update") not in (None, "*", "-"):
+            return None, "update_level_unverified"
+        return True, "exact_version"
     bounds = {}
-    for key in ("version_start_including", "version_end_excluding", "version_end_including"):
+    for key in _BOUNDS:
         if rng.get(key) is not None:
             parsed = parse_version(rng[key])
             if parsed is None:
-                return None
+                return None, "range_undecidable"
             bounds[key] = parsed
     if not bounds:
-        return None  # no version constraint declared: cannot confirm applicability
-    width = max(len(ver), *(len(b) for b in bounds.values()))
-    pad = lambda t: t + (0,) * (width - len(t))  # noqa: E731
-    v = pad(ver)
-    if "version_start_including" in bounds and v < pad(bounds["version_start_including"]):
-        return False
-    if "version_end_excluding" in bounds and v >= pad(bounds["version_end_excluding"]):
-        return False
-    if "version_end_including" in bounds and v > pad(bounds["version_end_including"]):
-        return False
-    return True
+        # Only an explicit all-versions statement confirms applicability without a range.
+        return (True, "all_versions") if rng.get("all_versions") else (None, "range_undecidable")
+    v, *padded = _pad(ver, *bounds.values())
+    b = dict(zip(bounds, padded, strict=True))
+    if "version_start_including" in b and v < b["version_start_including"]:
+        return False, ""
+    if "version_start_excluding" in b and v <= b["version_start_excluding"]:
+        return False, ""
+    if "version_end_excluding" in b and v >= b["version_end_excluding"]:
+        return False, ""
+    if "version_end_including" in b and v > b["version_end_including"]:
+        return False, ""
+    return True, "version_range"
+
+
+def component_identity(component: dict[str, Any]) -> tuple[str | None, str | None, str | None]:
+    """(vendor, product, version). Declared fields win; a CPE 2.3 name fills what is missing."""
+    vendor, product = _norm(component.get("vendor")), _norm(component.get("product"))
+    version = component.get("component_version")
+    cpe = parse_cpe23(component.get("cpe"))
+    if cpe:
+        vendor, product = vendor or cpe["vendor"], product or cpe["product"]
+        if not version and cpe["version"] not in ("*", "-"):
+            version = cpe["version"]
+    return vendor, product, version
 
 
 def match_component(component: dict[str, Any], advisory: dict[str, Any]) -> dict[str, Any] | None:
     """Return {status, match_basis, confidence} or None when there is no supportable match."""
-    c_vendor, c_product = _norm(component.get("vendor")), _norm(component.get("product"))
+    c_vendor, c_product, c_version = component_identity(component)
     c_name = _norm(component.get("name"))
-    ver = parse_version(component.get("component_version"))
+    ver = parse_version(c_version)
     best: dict[str, Any] | None = None
     for rng in advisory.get("affected") or []:
         a_vendor, a_product = _norm(rng.get("vendor")), _norm(rng.get("product"))
@@ -59,21 +103,30 @@ def match_component(component: dict[str, Any], advisory: dict[str, Any]) -> dict
                      and (c_vendor is None or c_vendor == a_vendor))
         if not identity and not name_only:
             continue
-        if identity and ver is not None:
-            inside = _in_range(ver, rng)
-            if inside is True:
-                return {"status": "open", "match_basis": "vendor_product+version_range", "confidence": 0.9}
-            if inside is False:
-                continue
-            cand = {"status": "candidate", "match_basis": "vendor_product, range_undecidable",
-                    "confidence": 0.4}
-        elif identity:
-            cand = {"status": "candidate", "match_basis": "vendor_product, version_unparseable",
-                    "confidence": 0.4}
-        else:
-            if ver is not None and _in_range(ver, rng) is False:
-                continue
+        covered, basis = _covers(ver, rng) if ver is not None else (None, "version_unparseable")
+        if covered is False:
+            continue
+        unverified = [k for k in ("platform_condition", "qualifier") if rng.get(k)]
+        if not identity:
             cand = {"status": "candidate", "match_basis": "product_name_only", "confidence": 0.2}
+        elif covered is None:
+            cand = {"status": "candidate", "match_basis": f"vendor_product, {basis}", "confidence": 0.4}
+        elif unverified:
+            cand = {"status": "candidate", "confidence": 0.5,
+                    "match_basis": f"vendor_product+{basis}, {'+'.join(unverified)}_unverified"}
+        else:
+            return {"status": "open", "match_basis": f"vendor_product+{basis}",
+                    "confidence": 0.8 if basis == "all_versions" else 0.9}
         if best is None or cand["confidence"] > best["confidence"]:
             best = cand
     return best
+
+
+def advisory_products(advisory: dict[str, Any]) -> set[str]:
+    """Product names an advisory declares; used to index advisories before matching."""
+    return {p for p in (_norm(r.get("product")) for r in advisory.get("affected") or []) if p}
+
+
+def component_keys(component: dict[str, Any]) -> set[str]:
+    _, product, _ = component_identity(component)
+    return {k for k in (product, _norm(component.get("name"))) if k}

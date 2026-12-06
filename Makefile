@@ -4,7 +4,7 @@
 PY ?= .venv/bin/python
 COMPOSE ?= docker compose -f infra/docker-compose.yml
 
-.PHONY: bootstrap up down migrate seed-demo reset-demo demo api worker web-build test test-security test-e2e lint catalog
+.PHONY: bootstrap up down migrate seed-demo reset-demo demo api worker web-build test test-security test-e2e lint catalog perf restore-drill
 
 bootstrap:            ## Create venv, install locked Python deps, install and build the web app
 	python3 -m venv .venv
@@ -57,3 +57,9 @@ lint:                 ## Python lint + web typecheck
 
 catalog:              ## Regenerate catalog/*.json and docs/capability-matrix.md from the spec + status file
 	$(PY) scripts/build_catalog.py
+
+perf:                 ## Performance baseline. Point ACIP_DATABASE_URL / ACIP_DATABASE_ADMIN_URL at a SCRATCH database
+	$(PY) scripts/perf_baseline.py --out var/perf.json
+
+restore-drill:        ## Backup -> restore into a scratch database -> verify. Needs ACIP_BACKUP_DATABASE_URL
+	$(PY) scripts/restore_drill.py

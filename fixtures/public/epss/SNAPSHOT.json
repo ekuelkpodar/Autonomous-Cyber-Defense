@@ -1,0 +1,10 @@
+{
+  "source_id": "first-epss",
+  "source_url": "https://api.first.org/data/v1/epss?cve=<ids>",
+  "file": "epss_subset.json",
+  "retrieved_at": "2026-12-06T10:17:00Z",
+  "sha256": "5c0a730c160c00ad00d752e4ed67a365e167c8bf2025c3705d758db700818375",
+  "classification": "public",
+  "license": "FIRST EPSS data; free to use with attribution per first.org/epss at retrieval; re-verify before redistribution",
+  "note": "SUBSET: unmodified EPSS API response for the 14 CVE ids in the bundled NVD subset. Scores are dated 2026-12-04 and go stale daily."
+}

@@ -149,6 +149,8 @@
    "policy_class": "R0",
    "inputs": [
     "CISA KEV snapshot",
+    "NVD CVE subset",
+    "FIRST EPSS subset",
     "synthetic advisories"
    ],
    "outputs": [
@@ -159,12 +161,14 @@
    "acceptance_criterion": "Versioned public feed ingestion with freshness",
    "acceptance_tests": [
     "T02",
-    "T03"
+    "T03",
+    "tests/test_nvd.py"
    ],
    "implementation": [
-    "packages/connectors/feeds.py"
+    "packages/connectors/feeds.py",
+    "packages/connectors/cpe.py"
    ],
-   "limitations": "KEV is loaded from a bundled public snapshot (retrieval date recorded). Live fetch code exists behind an allowlist but is off by default and not covered by automated tests. NVD, EPSS and ATT&CK are not integrated."
+   "limitations": "Bundled public snapshots with recorded retrieval dates: the full KEV catalog, and SUBSETS of NVD (14 CVE records) and EPSS (the same 14). Live KEV and NVD fetch code exists behind an allowlist, is off by default, and is tested only with a stubbed fetcher. EPSS has no live mode. ATT&CK is not integrated."
   },
   {
    "id": "007",
@@ -659,13 +663,15 @@
    "dependencies": [],
    "acceptance_criterion": "Match approved inventory against versioned CVE data",
    "acceptance_tests": [
-    "T06"
+    "T06",
+    "tests/test_nvd.py"
    ],
    "implementation": [
     "packages/detection/matching.py",
+    "packages/connectors/cpe.py",
     "packages/connectors/ingest.py"
    ],
-   "limitations": "Matches only advisories that declare vendor/product/version ranges (synthetic fixtures today). No NVD CPE applicability data."
+   "limitations": "Matches NVD CPE applicability (ranges, exact versions, all-versions) and synthetic advisories. Only the 14 bundled NVD records are loaded by default. Versions that are not dotted numbers (optionally one trailing letter), platform combinations, editions and update levels are never auto-confirmed; they stay candidates. Not evaluated against a real inventory, so false-positive and false-negative rates are unknown."
   },
   {
    "id": "037",
@@ -1704,12 +1710,14 @@
    "acceptance_criterion": "Tenant-safe graph queries and rebuildable projection",
    "acceptance_tests": [
     "T04",
-    "T08"
+    "T08",
+    "T18"
    ],
    "implementation": [
-    "packages/graph/projection.py"
+    "packages/graph/projection.py",
+    "scripts/restore_drill.py"
    ],
-   "limitations": "Projection is stored in PostgreSQL, not Neo4j (ADR 0002)."
+   "limitations": "Projection is stored in PostgreSQL, not Neo4j (ADR 0002). Reconciled by difference; measured once on a generated 10k-asset tenant (docs/performance.md)."
   },
   {
    "id": "098",

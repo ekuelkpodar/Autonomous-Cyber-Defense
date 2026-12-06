@@ -6,13 +6,14 @@ with respect to external infrastructure**. It needs no paid services and no mode
 
 > **What this is not.** It is not a SIEM/EDR replacement, it does not certify compliance, and it has no
 > ability to change any external system. Response plans are **simulations**. Everything implemented so
-> far has been tested against synthetic fixtures and one bundled public snapshot only; nothing here is
+> far has been tested against synthetic fixtures and bundled public snapshots only; nothing here is
 > validated on real tenant data or approved for production. See
 > [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for exactly what works and what does not.
 
 ## What works today
 
-Inventory import → version-aware vulnerability matching → normalized event import with quarantine →
+Inventory import → version-aware vulnerability matching (NVD CPE applicability, CISA KEV, EPSS) →
+normalized event import with quarantine →
 three deterministic detection rules → deduplicated, explained alerts → incident cases with an
 evidence-linked timeline → rebuildable knowledge-graph projection → explainable priority scoring →
 dependency what-if simulation → a bounded mock "agent" summary with evidence citations →
@@ -21,7 +22,7 @@ All of it is tenant-isolated by PostgreSQL row-level security and written to a h
 
 ## Quick start (local PostgreSQL: the verified path)
 
-Prerequisites: Python 3.12+, Node 20+, PostgreSQL 16 reachable on `localhost:5432`.
+Prerequisites: Python 3.12+, Node 20.19+ (or 22.12+), PostgreSQL 16 reachable on `localhost:5432`.
 
 ```bash
 # one-time: an owner role and two databases (dev credentials; change for anything shared)
@@ -45,8 +46,9 @@ make demo          # build, start db + api, migrate, seed; then open http://loca
 make down
 ```
 
-The Compose file and Dockerfile were **written but not run** in the authoring environment (no Docker
-daemon was available). Treat them as untested until `make demo` has been run once.
+`make demo` was run end to end (build, migrate, seed, browser workflow against the container) on
+2026-12-06. Behind a TLS-inspecting proxy the image build needs the proxy's CA as a build secret; see
+the [runbook](docs/runbook.md#building-behind-a-tls-inspecting-proxy).
 
 ## Commands
 
@@ -62,6 +64,8 @@ daemon was available). Treat them as untested until `make demo` has been run onc
 | `make test-e2e` | browser workflow (Playwright + Chromium) |
 | `make lint` | ruff + TypeScript typecheck |
 | `make catalog` | regenerate the capability / tool registries and matrix |
+| `make perf` | performance baseline on a generated 10k-asset / 100k-event tenant (scratch database) |
+| `make restore-drill` | back up, restore into a scratch database and verify (needs a backup role) |
 
 ## Repository map
 
@@ -71,7 +75,7 @@ apps/web/            React + Vite + TypeScript console (Cytoscape graph explorer
 workers/             leased outbox worker (detection, risk, graph projection)
 packages/core/       db/RLS helpers, audit chain, outbox, cases, evidence export, provisioning
 packages/domain/     typed contracts, plan state machine
-packages/connectors/ connector contract, KEV + synthetic feeds, allowlisted fetch, tenant ingestion
+packages/connectors/ connector contract, KEV / NVD / EPSS / synthetic feeds, CPE parsing, allowlisted fetch, ingestion
 packages/detection/  deterministic rules, version-aware matcher, detection engine
 packages/graph/      projection, bounded queries
 packages/risk/       priority scoring, dependency scenario simulation
@@ -79,7 +83,7 @@ packages/agents/     agent contracts, gateway, redaction, mock provider
 packages/policy/     default-deny policy engine, action registry
 packages/workflows/  plan -> simulate -> review -> verify
 migrations/          Alembic (schema, RLS policies, roles)
-fixtures/            synthetic tenant data; public KEV snapshot with provenance
+fixtures/            synthetic tenant data; public KEV, NVD-subset and EPSS-subset snapshots with provenance
 catalog/             100-capability registry and 100-item tool registry (generated)
 schemas/             JSON Schemas and OpenAPI document (generated)
 docs/                architecture, ADRs, threat model, runbook, capability matrix, source specs
@@ -93,6 +97,7 @@ infra/               Dockerfile, docker-compose (local development only)
 - [Decision records](docs/decisions/)
 - [Threat model](docs/threat-model.md)
 - [Runbook](docs/runbook.md)
+- [Performance baseline](docs/performance.md)
 - [Capability matrix](docs/capability-matrix.md) (all 100 areas, with real status)
 - [Implementation status, test results, risks and backlog](IMPLEMENTATION_STATUS.md)
 - Source specifications: [platform spec](docs/spec/platform-implementation-spec.md),
@@ -104,3 +109,5 @@ Only authorized tenant data and approved fixtures are processed. The platform co
 credential harvesting, evasion, scanning of third-party systems, or write-capable infrastructure
 connector, and none will be added without a separate safety review. OT and safety-critical assets are
 observation-only: policy denies any plan against them and no approval can override that.
+
+This product uses data from the NVD API but is not endorsed or certified by the NVD.

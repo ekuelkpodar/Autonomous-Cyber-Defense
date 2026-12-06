@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: 2026-12-06 · Gate reached: **P1 (working MVP), with the open items listed below**
+Last updated: 2026-12-06 (second pass) · Gate reached: **P1 (working MVP), with the open items listed below**
 
 Status vocabulary (from the specification): `planned` · `fixture-only` · `integrated read-only` ·
 `validated` · `operationally approved`. Nothing in this repository is above **fixture-only**.
@@ -15,33 +15,38 @@ Status vocabulary (from the specification): `planned` · `fixture-only` · `inte
 
 ## 2. Test results (actual, this environment)
 
-Environment: Linux container, Python 3.13.18, PostgreSQL 16 (local), Node 22, Chromium via Playwright.
+Environment: Linux container (4 vCPU), Python 3.13.18, PostgreSQL 16 (local), Node 22, Docker 29,
+Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **55 passed, 0 failed** (about 11 s) |
-| Security subset | `make test-security` | **30 passed** (25 deselected) |
-| Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **93%** overall (2128 statements, 143 missed). Lowest: `connectors/safe_fetch.py` 41% (network path not exercised by tests), `core/provision.py` 58%, `workers/outbox.py` 72% (long-running loop) |
+| Python tests | `make test` | **86 passed, 0 failed, 0 skipped** |
+| Security subset | `make test-security` | **30 passed** (56 deselected) |
+| Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **93%** overall (2379 statements, 163 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
-| Web build | `npm run build` | succeeded (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |
+| Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |
 | Browser e2e | `make test-e2e` | **passed** (import → alerts → graph → incident → summary → export → denied plan → simulated plan → approval by a second user → audit → second tenant sees nothing → 100-row registry) |
 | Migrations from blank | inside the pytest session fixture | downgrade to base and upgrade to head succeed |
 | Demo seed / reset | `make seed-demo`, `make reset-demo` | succeeded; idempotent on re-run |
 | Export verification | `scripts/verify_export.py` on the e2e bundle | manifest hashes and signature verified |
+| Docker Compose demo | `make demo` | **passed**: image builds, migrations and seed run in the container, and the browser e2e passes against `http://127.0.0.1:8000`. Run twice (before and after this pass's changes). The build host sits behind a TLS-inspecting proxy, so the run used a Compose override that passes the proxy CA as a build secret (runbook) |
+| Backup / restore drill | `scripts/restore_drill.py` | **passed** on the test database (in the test suite) and on the 191,000-row performance database |
+| Performance baseline | `scripts/perf_baseline.py` | measured once; see [docs/performance.md](docs/performance.md) |
+| Dependency audit | `pip-audit -r requirements.lock`, `npm audit` | no known vulnerabilities (after upgrading Vite 5 → 7 to clear two development-server advisories) |
 
-Not run: Docker Compose (`make up`, `make demo`), the GitHub Actions workflow, any load or performance
-test, any dependency / secret / license scan.
+Not run: any concurrent load test, any secret or license scan. The GitHub Actions workflow now also runs
+on pushes to `claude/**` branches; its result for this commit is reported in the session summary, not here.
 
 ### Release-gate tests from the specification
 
 | ID | Scenario | Status | Where |
 |---|---|---|---|
-| T01 | Fresh checkout, compose starts, migrate, seed | **Partial**: migrate + seed verified on local PostgreSQL; Compose never started (no Docker daemon) | `tests/conftest.py`, `scripts/seed_demo.py` |
+| T01 | Fresh checkout, compose starts, migrate, seed | Pass (run by hand: `make demo`, then the browser e2e against the container; not automated in CI) | `infra/`, `tests/conftest.py`, `scripts/seed_demo.py` |
 | T02 | Duplicate page / event replay | Pass | `test_ingestion.py::test_t02_*` |
 | T03 | Invalid JSON, stale source, partial failure | Pass | `test_ingestion.py::test_t03_*` |
 | T04 | Cross-tenant asset / graph / evidence | Pass | `test_isolation.py::test_t04_*` |
 | T05 | Known synthetic alert sequence | Pass | `test_detection.py::test_t05_*` |
-| T06 | Version mismatch / ambiguous inventory | Pass | `test_detection.py::test_t06_*` |
+| T06 | Version mismatch / ambiguous inventory | Pass, including 19 cases against real NVD records | `test_detection.py::test_t06_*`, `test_nvd.py::test_t06_real_cpe_applicability` |
 | T07 | Risk repeatability and missing input | Pass (incl. property tests) | `test_risk_graph.py::test_t07_*` |
 | T08 | Graph worker crash and replay | Pass | `test_risk_graph.py::test_t08_*` |
 | T09 | Injected instruction in telemetry | Pass, **against the mock provider and adversarial stub providers only** | `test_agents.py::test_t09_*` |
@@ -53,7 +58,7 @@ test, any dependency / secret / license scan.
 | T15 | Missing / expired compliance evidence | **Not implemented**: controls and obligations do not exist yet. Only groundwork: expired evidence is flagged | — |
 | T16 | Evidence export | Pass | `test_policy_plans.py::test_t16_*` |
 | T17 | Browser workflow | Pass | `tests/e2e/flow.mjs` |
-| T18 | Restore database and rebuild graph | **Partial**: graph rebuild from source tables passes; database dump/restore not exercised | `test_risk_graph.py::test_t18_*` |
+| T18 | Restore database and rebuild graph | Pass: `pg_dump` → restore into a scratch database → row counts, audit chains, tenant isolation and graph rebuild verified. Artifacts directory and point-in-time recovery not covered | `test_risk_graph.py::test_t18_*`, `scripts/restore_drill.py` |
 | T19 | Role changes and revoked tokens | Pass | `test_isolation.py::test_t19_*` |
 | T20 | Log and LLM payload privacy | Pass for seeded sentinels (email, password, access key, national-id pattern, bearer token) | `test_agents.py::test_t20_*` |
 
@@ -66,10 +71,13 @@ test, any dependency / secret / license scan.
 | Data access | SQLAlchemy (ORM implied) | SQLAlchemy Core, explicit SQL | ADR 0001 |
 | Identity | Dev identity + OIDC in deployment | Dev identity only | ADR 0004 |
 | Python version | 3.12+ | Developed and tested on 3.13 only | — |
+| Vulnerability intelligence order | NVD / EPSS in P2 | NVD CPE applicability and EPSS delivered now, as bundled subsets | — |
+| Backup role | not specified | A separate `BYPASSRLS` role is required for `pg_dump`, because forced RLS hides tenant rows from the owner | runbook |
 | Extra package | — | `packages/core` added for shared db / audit / outbox / case code | — |
 | Not created | `packages/compliance`, `packages/sectors` | Omitted rather than left as empty stubs (P2 / P4) | — |
 | Remote push | "do not push remotely without authorization" | Work was committed and pushed to the session's designated branch `claude/nice-euler-o09tq9` only, because the build container is ephemeral. No PR, no other branch | — |
 | Routes | `GET /controls`, `GET /obligations` | Not implemented (P2); the UI says so | — |
+| CI triggers | not specified | Also runs on pushes to `claude/**` and on manual dispatch, so the workflow can be exercised without a pull request | — |
 | Extra routes | — | `/overview`, `/services`, `/quarantine`, `/imports`, `/action-types`, `/detection-rules`, `/tools`, `/graph/nodes`, `/graph/reconcile`, `/audit/verify`, `/admin/*`, `PATCH /incidents/{id}`, `/exports/{id}/download` | — |
 
 ## 4. Data sources and connectors
@@ -77,12 +85,14 @@ test, any dependency / secret / license scan.
 | Source | Status | Evidence |
 |---|---|---|
 | CISA KEV | `fixture-only` (bundled public snapshot, catalog version 2026.12.04, 1,814 entries, retrieved 2026-12-06, sha256 recorded in `fixtures/public/kev/SNAPSHOT.json`) | Contract test on the snapshot. The allowlisted live fetch was exercised **once, manually**, on 2026-12-06 and returned the same bytes; it is off by default and has no automated test |
+| NVD CVE API 2.0 | `fixture-only`: bundled **subset of 14 real CVE records** (retrieved 2026-12-06, sha256 in `fixtures/public/nvd/SNAPSHOT.json`) providing description, CVSS and CPE applicability | Contract and matching tests on the real records; end-to-end test with KEV and EPSS. Live mode (CVEs modified in the last 7 days, paged, rate-limited, allowlisted) is implemented and tested **with a stubbed fetcher only**; it has never been run against the live API. Uses data from the NVD API but is not endorsed or certified by the NVD |
+| FIRST EPSS | `fixture-only`: bundled scores for the same 14 CVEs, dated 2026-12-04 | Tests for ordering, re-application and range checks. No live mode: scores go stale after 48 h and the UI says so |
 | Synthetic advisories | `fixture-only`, clearly labelled, `FIXTURE-ADV-` ids | Used by demo and tests. The `kev_listed` flag on `FIXTURE-ADV-0001` is a synthetic stand-in, not a CISA entry |
 | Tenant inventory (JSON, CSV assets) | `fixture-only` | Tests and e2e |
 | Normalized events (schema 1.0) | `fixture-only` | Tests and e2e |
-| NVD, EPSS, ATT&CK, D3FEND, ATLAS, SBOM, Wazuh/Zeek/Suricata, cloud, identity providers, ticketing | `planned` | Nothing implemented |
+| ATT&CK, D3FEND, ATLAS, SBOM, Wazuh/Zeek/Suricata, cloud, identity providers, ticketing | `planned` | Nothing implemented |
 
-All 100 tools in the research catalog are in `catalog/tools.json`; 99 are `planned`. Evidence classes
+All 100 tools in the research catalog are in `catalog/tools.json`; 98 are `planned` (KEV and NVD are `fixture-tested`). Evidence classes
 (A/G/I) are copied from the brief as **provisional** and were not re-audited; `source_url`, `license` and
 maintenance status are left empty until verified against primary sources.
 
@@ -93,44 +103,54 @@ Security
    not credential theft). Sensitive deployments need per-tenant databases or credentials.
 2. The audit hash chain does not stop the database owner from rewriting history; no external retention.
 3. Export signatures are HMAC with a shared key (integrity, not third-party-verifiable origin).
-4. No TLS, encryption at rest, secret manager, CSP header, egress restriction, SBOM, dependency or
-   secret scanning. Rate limiting is per process.
+4. No TLS, encryption at rest, secret manager, CSP header, egress restriction, SBOM, license or secret
+   scanning. Rate limiting is per process. (CI now audits runtime dependencies.)
 5. Redaction before model calls is pattern-based; it will miss names and free-text personal data.
 6. Evidence files are written to a local directory unencrypted.
 
 Correctness and scale
-7. Vulnerability matching works only for advisories that declare vendor/product/version ranges, which
-   today means the synthetic fixtures. Real KEV entries carry no version data, so **no real CVE can be
-   matched to inventory yet** (needs NVD CPE applicability).
+7. Real CVEs can now be matched by version, but only the **14 bundled NVD records** are loaded by
+   default, so a clean result says nothing about the other CVEs. Matching auto-confirms only what it can
+   decide: versions that are not dotted numbers (optionally one trailing letter), platform combinations,
+   editions and update levels stay candidates. Vendor and product names must equal NVD's CPE names (or the
+   component must carry a CPE); there is no alias table, so differently named products are missed.
+   Accuracy on a real inventory is unmeasured.
 8. `auth-failure-burst` uses tumbling windows: a burst split across a 10-minute boundary can be missed.
 9. Detection rules, thresholds and the priority formula have not been evaluated against real analyst
    dispositions; false-positive rates are unknown.
-10. Graph projection and finding matching recompute a whole tenant per change. No performance numbers
-    exist: the p95 targets (500 ms reads, 2 s graph) and the 10,000-asset / 100,000-event baseline were
-    **not measured**.
+10. Performance was measured once with a single client (docs/performance.md): reads are inside the
+    targets at 10,000 assets / 100,000 events, but nothing was measured under concurrency. Projection,
+    finding matching and risk recomputation still read a whole tenant on every change.
 11. `control_gap` is supplied only when an analyst confirms a drift alert; there is no control catalog.
 12. Emergency stop currently changes only the recorded denial reason, because no external action exists.
 
 Operations
-13. Docker Compose, Dockerfile and the CI workflow are untested.
-14. No OpenTelemetry, metrics endpoint, backup/restore drill, or retention/deletion job.
+13. The Compose demo is verified by hand only; CI does not build the image.
+14. No OpenTelemetry, metrics endpoint, or retention/deletion job. The restore drill does not cover the
+    artifacts directory or point-in-time recovery, and dumps are unencrypted.
 15. No production sign-in exists (OIDC is planned), so the platform cannot be deployed for real use.
 16. The agent path has only a deterministic template; no model has been evaluated.
+17. The live NVD path has never contacted the real API from this code (one manual `curl` per CVE built
+    the snapshot). Expect to tune paging and rate limits on first real use.
 
 ## 6. Next prioritized backlog
 
+Done since the first pass: Compose demo run (T01), performance baseline with the two worst write paths
+fixed, NVD CPE applicability and EPSS, backup/restore drill (T18), dependency audit in CI.
+
 | # | Item | Capability IDs | Why first |
 |---|---|---|---|
-| 1 | Run `make demo` under Docker and the CI workflow; fix whatever breaks | T01 | Closes the only partially verified P1 gate |
-| 2 | Measure API and graph latency on a generated 10k-asset / 100k-event dataset; make projection incremental if needed | 097, 010 | Replaces targets with measurements |
-| 3 | NVD CVE API 2.0 connector (offline snapshot + rate-limited live) and CPE applicability matching; EPSS | 006, 036, 040 | Makes real vulnerability matching possible |
-| 4 | Controls, obligations and evidence states (`not assessed / unknown / pass / fail / exception / expired`) + T15 | 081–083 | First regulatory-intelligence slice |
-| 5 | ATT&CK (versioned STIX subset) and D3FEND import with provenance; technique ↔ countermeasure edges | 006, 010, 096 | Highest-priority catalog items after KEV |
-| 6 | CycloneDX SBOM import with purl validation | 066, 067 | Real component inventory source |
-| 7 | CI security gates: dependency audit, secret scan, SBOM, license check | — | Required release gate not yet present |
+| 1 | Controls, obligations and evidence states (`not assessed / unknown / pass / fail / exception / expired`) + T15 | 081–083 | The only release-gate test still not implemented |
+| 2 | Run the live NVD window once with live feeds enabled; add a full-NVD offline import (yearly JSON feeds) and a vendor/product alias table; live EPSS | 006, 036, 040 | Turns the 14-record subset into real coverage |
+| 3 | ATT&CK (versioned STIX subset) and D3FEND import with provenance; technique ↔ countermeasure edges | 006, 010, 096 | Highest-priority catalog items after KEV |
+| 4 | CycloneDX SBOM import with purl validation | 066, 067 | Real component inventory source |
+| 5 | Concurrent load test; make finding matching and risk recomputation proportional to the change | 097, 010 | The baseline is single-client only |
+| 6 | Sliding-window version of the burst rule (new rule version, stable dedup under late arrivals); record analyst dispositions as labelled data | 004 | Detection quality. Needs a decision on dedup semantics |
+| 7 | CI: build the image and run the Compose demo; secret scan, SBOM, license check | — | Remaining release-gate tooling |
 | 8 | OpenTelemetry traces and metrics (ingestion lag, backlog, projection delay, policy denials) | — | Observability gap |
 | 9 | Evaluate OPA/Rego side by side on the existing policy test matrix | 085 | Resolves ADR 0003 |
-| 10 | Sliding-window option for the burst rule; record analyst dispositions as labelled data | 004 | Detection quality |
-| 11 | OIDC sign-in, tenant administration, asymmetric export signing, backup/restore drill | — | Phase 3 entry criteria |
+| 10 | OIDC sign-in, tenant administration, asymmetric export signing, encrypted backups, artifacts restore | — | Phase 3 entry criteria |
 
-Phases P2–P4 should not start until items 1–2 are done.
+Items that need a person rather than more code: a security review of the isolation and approval paths,
+a decision on Neo4j and OPA (ADR 0002, 0003), choosing a real model provider and evaluating it, and
+verifying the licences and evidence classes in the tool catalog against primary sources.

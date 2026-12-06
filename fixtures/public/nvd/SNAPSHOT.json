@@ -1,0 +1,27 @@
+{
+  "source_id": "nvd-cve",
+  "source_url": "https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=<id>",
+  "file": "nvd_cve_subset.json",
+  "retrieved_at": "2026-12-06T10:15:00Z",
+  "sha256": "bac412c1658212ee35afe43b91e05eec1385d3467a90c480b2cf795aca53d8f1",
+  "classification": "public",
+  "license": "NVD data is in the public domain per NIST; re-verify before redistribution",
+  "notice": "This product uses data from the NVD API but is not endorsed or certified by the NVD.",
+  "cve_ids": [
+    "CVE-2014-0160",
+    "CVE-2017-5638",
+    "CVE-2018-11776",
+    "CVE-2019-0708",
+    "CVE-2021-26855",
+    "CVE-2021-41773",
+    "CVE-2021-42013",
+    "CVE-2021-44228",
+    "CVE-2022-22963",
+    "CVE-2022-22965",
+    "CVE-2023-34362",
+    "CVE-2023-4966",
+    "CVE-2024-3094",
+    "CVE-2024-3400"
+  ],
+  "note": "SUBSET, not the full NVD. Assembled from one CVE API 2.0 response per listed CVE id; each 'cve' object is unmodified, only the response envelopes were merged into one file. Chosen as widely known examples to exercise CPE applicability matching."
+}

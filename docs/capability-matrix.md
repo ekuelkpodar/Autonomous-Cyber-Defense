@@ -15,16 +15,16 @@ Totals: **16 fixture-only**, **84 planned**.
 | 003 | SOAR | P1 | T11, T12, T13 | `packages/workflows/plans.py`, `packages/domain/states.py` | Simulation only. No playbook performs an external action. |
 | 004 | Alert triage | P1 | T02, T05 | `packages/detection/engine.py`, `packages/detection/rules.py` | - |
 | 005 | Incident investigation | P1 | T05, T17 | `packages/core/cases.py` | - |
-| 006 | Threat intelligence | P1 | T02, T03 | `packages/connectors/feeds.py` | KEV is loaded from a bundled public snapshot (retrieval date recorded). Live fetch code exists behind an allowlist but is off by default and not covered by automated tests. NVD, EPSS and ATT&CK are not integrated. |
+| 006 | Threat intelligence | P1 | T02, T03, tests/test_nvd.py | `packages/connectors/feeds.py`, `packages/connectors/cpe.py` | Bundled public snapshots with recorded retrieval dates: the full KEV catalog, and SUBSETS of NVD (14 CVE records) and EPSS (the same 14). Live KEV and NVD fetch code exists behind an allowlist, is off by default, and is tested only with a stubbed fetcher. EPSS has no live mode. ATT&CK is not integrated. |
 | 010 | Threat knowledge graphs | P1 | T04, T08 | `packages/graph/projection.py`, `packages/graph/query.py` | Control relationships are not modelled yet (P2). |
-| 036 | Vulnerability discovery | P1 | T06 | `packages/detection/matching.py`, `packages/connectors/ingest.py` | Matches only advisories that declare vendor/product/version ranges (synthetic fixtures today). No NVD CPE applicability data. |
+| 036 | Vulnerability discovery | P1 | T06, tests/test_nvd.py | `packages/detection/matching.py`, `packages/connectors/cpe.py`, `packages/connectors/ingest.py` | Matches NVD CPE applicability (ranges, exact versions, all-versions) and synthetic advisories. Only the 14 bundled NVD records are loaded by default. Versions that are not dotted numbers (optionally one trailing letter), platform combinations, editions and update levels are never auto-confirmed; they stay candidates. Not evaluated against a real inventory, so false-positive and false-negative rates are unknown. |
 | 040 | Risk-based prioritization | P1 | T07 | `packages/risk/scoring.py`, `packages/risk/service.py` | Heuristic; not evaluated against historical analyst dispositions. |
 | 052 | Agent security | P1 | T09, T10 | `packages/agents/gateway.py` | Only a deterministic mock provider exists. The gateway exposes no tools. |
 | 071 | Incident response | P1 | T17 | `packages/core/cases.py`, `packages/workflows/plans.py` | - |
 | 075 | Incident documentation | P1 | T16 | `packages/core/cases.py`, `scripts/verify_export.py` | Machine-readable JSON bundle; no formatted human report yet. HMAC signature with a shared key. |
 | 080 | Cascading failure prevention | P2 | T14 | `packages/risk/scenario.py` | Delivered early (spec phase P2) because plan simulation needs it. |
 | 085 | Policy-as-code | P1 | T11 | `packages/policy/engine.py`, `packages/policy/registry.py` | Deterministic Python engine, default deny. OPA/Rego is deferred (ADR 0003). |
-| 097 | Cybersecurity knowledge graphs | P1 | T04, T08 | `packages/graph/projection.py` | Projection is stored in PostgreSQL, not Neo4j (ADR 0002). |
+| 097 | Cybersecurity knowledge graphs | P1 | T04, T08, T18 | `packages/graph/projection.py`, `scripts/restore_drill.py` | Projection is stored in PostgreSQL, not Neo4j (ADR 0002). Reconciled by difference; measured once on a generated 10k-asset tenant (docs/performance.md). |
 | 100 | Decision intelligence | P1 | T11, T14 | `packages/workflows/plans.py`, `packages/risk/scenario.py` | Options are limited to the three registered internal action types. |
 
 ## All 100 capabilities
@@ -225,7 +225,7 @@ Research inventory, not a usage ranking and not proof of agency deployment or pr
 | 85 | OpenSCAP | Vulnerability management and compliance | G | planned | - | - |
 | 86 | SCAP Security Guide | Vulnerability management and compliance | G | planned | - | - |
 | 87 | DISA STIG Viewer | Vulnerability management and compliance | G | planned | - | - |
-| 88 | NIST National Vulnerability Database | Vulnerability management and compliance | G | planned | - | - |
+| 88 | NIST National Vulnerability Database | Vulnerability management and compliance | G | fixture-tested | - | Bundled SUBSET of 14 public CVE records retrieved 2026-12-06; see fixtures/public/nvd/SNAPSHOT.json. Uses data from the NVD API but is not endorsed or certified by the NVD. |
 | 89 | Trivy | Vulnerability management and compliance | I | planned | - | - |
 | 90 | OWASP Dependency-Check | Vulnerability management and compliance | I | planned | - | - |
 | 91 | AWS GuardDuty | Cloud security, zero trust and critical infrastructure | I | planned | - | - |

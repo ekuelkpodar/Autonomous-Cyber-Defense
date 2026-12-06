@@ -61,7 +61,8 @@ The initial migration creates the `acip_app` role using `ACIP_APP_DB_PASSWORD`, 
 | Imports succeed but no alerts / empty graph | Worker not running | Set `ACIP_INLINE_WORKER=true` or run `make worker`; check `outbox_backlog` |
 | `outbox_dead` > 0 | A handler failed 5 times | Inspect `outbox.last_error`; fix the cause; set the row back to `pending` |
 | Events land in quarantine | Unknown asset, wrong payload tenant, or schema error | See the reason on the Imports page; import inventory first |
-| Feed shows `stale` | Snapshot older than the freshness SLO | Expected for the bundled KEV snapshot after 72 h; a stale feed is not "no findings" |
+| Feed shows `stale` | Snapshot older than the freshness SLO | Expected for the bundled snapshots (KEV after 72 h, EPSS after 48 h, NVD after 7 days); a stale feed is not "no findings" |
+| Docker build fails with `CERTIFICATE_VERIFY_FAILED` | A TLS-inspecting proxy sits between the build and the package registries | See "Building behind a TLS-inspecting proxy" below |
 | API refuses to start in production | Development defaults detected | Set real secrets, disable dev auth (and note: no production login exists yet) |
 | psql as owner shows zero rows | Forced RLS applies to the owner too | `SELECT set_config('app.tenant_id', '<tenant uuid>', false);` first |
 
@@ -70,10 +71,55 @@ The initial migration creates the `acip_app` role using `ACIP_APP_DB_PASSWORD`, 
 - **Rebuild the graph projection**: delete a tenant's `graph_nodes` / `graph_edges` rows and enqueue or
   call `project_tenant`; `reconcile` must report `consistent: true`. Covered by
   `test_t18_graph_can_be_rebuilt_from_source_tables`.
-- **Database backup / restore**: use `pg_dump` / `pg_restore` of the `acip` database plus a copy of
-  `ACIP_ARTIFACTS_DIR`. **This has not been exercised or tested**; a restore drill is Phase 3 work.
+- **Database backup / restore**: `pg_dump -Fc` / `pg_restore` of the `acip` database plus a copy of
+  `ACIP_ARTIFACTS_DIR`. Tenant tables use FORCE ROW LEVEL SECURITY, so **the plain owner role cannot take
+  a backup** (pg_dump refuses rather than silently dumping no tenant rows). Use a superuser or a dedicated
+  role: `CREATE ROLE acip_backup LOGIN BYPASSRLS CREATEDB PASSWORD '...'; GRANT pg_read_all_data TO
+  acip_backup;`. Treat that credential like the database itself: it reads every tenant.
+  `make restore-drill` (with `ACIP_BACKUP_DATABASE_URL`) dumps, restores into a scratch database, and
+  checks row counts, every tenant's audit chain, tenant isolation for the application role and a graph
+  rebuild, then drops the scratch database. Covered by `test_t18_backup_restore_drill`. Not covered:
+  restoring the artifacts directory, point-in-time recovery, restoring onto a different PostgreSQL version.
 - **Rollback of a release**: redeploy the previous image; migrations are reversible one revision at a
   time but downgrade drops data introduced by that revision.
+
+## Building behind a TLS-inspecting proxy
+
+The Dockerfile accepts the proxy's CA as an optional build secret named `extra_ca`. It is mounted for
+the dependency-install steps only and is not written into the image. With Compose, add an override file:
+
+```yaml
+# compose.proxy.yml (keep it out of the repository)
+services:
+  api:
+    build:
+      network: host                      # only if the proxy listens on the build host's loopback
+      args: {HTTPS_PROXY: "http://127.0.0.1:3128", HTTP_PROXY: "http://127.0.0.1:3128"}
+      secrets: [extra_ca]
+secrets:
+  extra_ca: {file: /path/to/proxy-ca.crt}
+```
+
+```bash
+make demo COMPOSE="docker compose -f infra/docker-compose.yml -f compose.proxy.yml"
+```
+
+Without a proxy nothing changes: the secret is optional and `make demo` works as is.
+
+## Reference feeds
+
+| Feed | Bundled data | Live mode (`ACIP_ALLOW_LIVE_FEEDS=true`) |
+|---|---|---|
+| `cisa-kev` | Full catalog snapshot | Whole catalog from `www.cisa.gov` |
+| `nvd-cve` | Subset: 14 CVE records | CVEs modified in the last 7 days from `services.nvd.nist.gov`, paged with a 6.5 s pause (no API key). A window that does not fit in 20 pages fails instead of loading partially. **Not exercised against the live API by any automated test** |
+| `first-epss` | Subset: scores for the same 14 CVEs | None. Scores are as old as the snapshot |
+| `synthetic-advisories` | Project fixture | None |
+
+Each source owns its own columns of a vulnerability record (KEV: listing and dates; NVD: description,
+CVSS, applicability; EPSS: score and date), so loading one never overwrites another. An NVD record
+older than the stored one is ignored, as is an older EPSS score. After a sync, findings are re-matched:
+a finding the reference data no longer supports is closed automatically and reopens if it applies again;
+`false_positive` and manually resolved findings are left alone.
 
 ## Not covered yet
 

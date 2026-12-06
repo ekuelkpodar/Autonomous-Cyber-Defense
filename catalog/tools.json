@@ -1580,16 +1580,16 @@
    "purpose": "Vulnerability intelligence database",
    "evidence_class": "G",
    "evidence_class_status": "provisional - not independently re-audited",
-   "kind": "unclassified",
+   "kind": "data source",
    "source_url": null,
    "license": null,
    "maintenance_status": "unverified",
    "access_requirements": null,
-   "integration_mode": null,
-   "integration_status": "planned",
+   "integration_mode": "public API import",
+   "integration_status": "fixture-tested",
    "priority": null,
    "last_verified": null,
-   "notes": ""
+   "notes": "Bundled SUBSET of 14 public CVE records retrieved 2026-12-06; see fixtures/public/nvd/SNAPSHOT.json. Uses data from the NVD API but is not endorsed or certified by the NVD."
   },
   {
    "number": 89,

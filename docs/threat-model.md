@@ -52,8 +52,9 @@ export); database credentials; shared reference data integrity.
 |---|---|---|
 | Payload claims another tenant (S) | Tenant comes from the session; mismatching payload tenant is quarantined | `test_t03_invalid_and_cross_tenant_events_are_quarantined_not_dropped` |
 | Malformed or hostile records (T/D) | Strict schemas, unknown fields rejected, per-record quarantine, batch and body limits | same; `test_t03_invalid_inventory_records_quarantined` |
-| Poisoned public feed (T) | Per-record validation; dataset hash, version and retrieval time recorded; KEV sets only a flag, never a score; failed parse leaves prior data unchanged | `test_t03_malformed_feed_records_quarantined_and_stale_feed_visible` |
-| SSRF through connector URLs (E/I) | Fixed URL per connector; host allowlist, HTTPS only, default port only, no redirects, size cap; live fetch off by default | `test_feed_fetch_refuses_urls_outside_the_allowlist` |
+| Poisoned public feed (T) | Per-record validation; dataset hash, version and retrieval time recorded; each source may write only its own columns (KEV: listing; NVD: CVSS and applicability; EPSS: score), so one compromised feed cannot forge another's signal; out-of-range scores and rejected CVEs are quarantined; failed parse leaves prior data unchanged. **Residual:** a poisoned NVD record can still create or hide findings for the products it names | `test_t03_malformed_feed_records_quarantined_and_stale_feed_visible`, `test_t03_nvd_malformed_and_rejected_records`, `test_real_cve_end_to_end_kev_nvd_epss` |
+| SSRF through connector URLs (E/I) | Fixed URL per connector (NVD adds only server-built date and index parameters); host allowlist, HTTPS only, default port only, no redirects, size cap; live fetch off by default | `test_feed_fetch_refuses_urls_outside_the_allowlist`, `test_nvd_live_window_is_paged_allowlisted_and_never_truncated` |
+| Silently incomplete reference data (T) | A live NVD window that exceeds the page budget fails instead of loading partially; stale feeds are reported as stale | `test_nvd_live_window_is_paged_allowlisted_and_never_truncated` |
 | Replay and duplicates (T) | Unique (tenant, source, event id); dataset sha256; alert dedup keys | `test_t02_*` |
 | One tenant altering shared reference data (T) | Sync reads only the bundled snapshot or the allowlisted source; no tenant-supplied content reaches shared tables | Design; partially covered by feed tests |
 | Archive bombs / deep JSON (D) | No archive parsing exists; body size limit | Not separately tested |
@@ -103,10 +104,14 @@ Residual: redaction is pattern-based and will miss personal data that does not l
 
 - No TLS termination, encryption at rest, secret manager integration or network egress restriction:
   these are deployment concerns for Phase 3.
-- No dependency vulnerability scan, license check, SBOM, secret scanning or signed artifacts in CI.
+- CI audits runtime dependencies (pip-audit, npm audit) but has no license check, SBOM, secret scanning
+  or signed artifacts.
+- A backup role must bypass row-level security and therefore reads every tenant; its credential and the
+  dump files need the same protection as the database. Dumps are not encrypted by the drill script.
 - No Content-Security-Policy header.
 - Rate limiting is per process.
 - Compromise of the application credential exposes all tenants' data to an attacker who can set
   `app.tenant_id` freely. RLS protects against application bugs, not against a stolen app credential.
   Sensitive deployments need per-tenant databases or credentials.
-- Backup, restore and retention/deletion procedures are documented only as intent (see runbook).
+- Database backup and restore are exercised by a drill (`test_t18_backup_restore_drill`); the artifacts
+  directory, point-in-time recovery and retention/deletion are still documented only as intent.

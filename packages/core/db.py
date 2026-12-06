@@ -65,3 +65,10 @@ def scalar(conn: Connection, sql: str, **params: Any) -> Any:
 
 def execute(conn: Connection, sql: str, **params: Any) -> int:
     return conn.execute(text(sql), params).rowcount
+
+
+def execute_many(conn: Connection, sql: str, param_sets: list[dict[str, Any]]) -> int:
+    """Run one statement for many parameter sets in a single round trip. Returns total rowcount."""
+    if not param_sets:
+        return 0
+    return conn.execute(text(sql), param_sets).rowcount

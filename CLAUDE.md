@@ -12,3 +12,7 @@
 - Checks before committing: `make lint && make test && make test-e2e`.
 - Local test DB: `acip_test` on localhost (owner `acip_owner`). Start PostgreSQL with
   `service postgresql start` in cloud containers.
+- The restore-drill test needs a role that bypasses RLS; without one it is skipped. Locally:
+  `CREATE ROLE acip_backup LOGIN BYPASSRLS CREATEDB PASSWORD 'acip_backup_dev'; GRANT pg_read_all_data TO acip_backup;`
+- Reference feeds: each source owns its own columns of `vulnerabilities` (see `upsert_sql` in
+  `packages/connectors/feeds.py`). Bundled NVD and EPSS data are subsets; never describe them as complete.

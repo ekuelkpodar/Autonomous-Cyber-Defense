@@ -9,9 +9,9 @@ from typing import Any
 
 from sqlalchemy import Connection
 
-from packages.core.db import execute, jdump, rows
+from packages.core.db import execute, execute_many, jdump, plain, rows
 
-PROJECTION_VERSION = "projection-1.0"
+PROJECTION_VERSION = "projection-1.1"
 
 NODE_QUERIES: dict[str, str] = {
     "Asset": """SELECT id, name, data_label, jsonb_build_object('external_id', external_id, 'asset_type',
@@ -114,36 +114,52 @@ def _desired(conn: Connection) -> tuple[dict[str, dict[str, Any]], dict[tuple[st
 
 
 def project_tenant(conn: Connection, tenant_id: str) -> dict[str, int]:
+    """Reconcile the projection with the source tables. Only rows that differ are written, so a
+    replay with nothing changed performs no writes and a small change costs a small write."""
     nodes, edges = _desired(conn)
+    have_nodes = {r["node_key"]: r for r in rows(conn, "SELECT node_key, props, data_label, namespace FROM graph_nodes")}
+    node_params = []
     for key, n in nodes.items():
-        execute(conn, """
-            INSERT INTO graph_nodes (tenant_id, node_key, label, ref_id, namespace, props, data_label, provenance)
-            VALUES (:t, :k, :l, :r, :ns, CAST(:p AS jsonb), :dl, CAST(:prov AS jsonb))
-            ON CONFLICT (tenant_id, node_key) DO UPDATE SET props = EXCLUDED.props,
-               data_label = EXCLUDED.data_label, namespace = EXCLUDED.namespace, updated_at = now()
-            WHERE graph_nodes.props IS DISTINCT FROM EXCLUDED.props
-               OR graph_nodes.data_label IS DISTINCT FROM EXCLUDED.data_label""",
-                t=tenant_id, k=key, l=n["label"], r=n["ref_id"], ns=n["namespace"], p=jdump(n["props"]),
-                dl=n["data_label"], prov=jdump({"projection_version": PROJECTION_VERSION}))
-    for (src, rel, dst), e in edges.items():
-        execute(conn, """
-            INSERT INTO graph_edges (tenant_id, src_key, rel, dst_key, observed_at, valid_from, confidence,
-               asserted, inference_rule_version, provenance)
-            VALUES (:t, :s, :r, :d, :o, :o, :c, :a, :rule, CAST(:prov AS jsonb))
-            ON CONFLICT (tenant_id, src_key, rel, dst_key) DO UPDATE SET confidence = EXCLUDED.confidence,
-               observed_at = EXCLUDED.observed_at, asserted = EXCLUDED.asserted,
-               inference_rule_version = EXCLUDED.inference_rule_version, updated_at = now()
-            WHERE graph_edges.confidence IS DISTINCT FROM EXCLUDED.confidence
-               OR graph_edges.observed_at IS DISTINCT FROM EXCLUDED.observed_at""",
-                t=tenant_id, s=src, r=rel, d=dst, o=e["observed_at"], c=e["confidence"], a=e["asserted"],
-                rule=e.get("rule"), prov=jdump({"projection_version": PROJECTION_VERSION,
-                                                "status": "asserted" if e["asserted"] else "inferred"}))
-    keep_nodes = list(nodes) or ["-"]
-    execute(conn, "DELETE FROM graph_nodes WHERE NOT (node_key = ANY(:k))", k=keep_nodes)
-    keep_edges = [f"{s}|{r}|{d}" for s, r, d in edges] or ["-"]
-    execute(conn, "DELETE FROM graph_edges WHERE NOT ((src_key || '|' || rel || '|' || dst_key) = ANY(:k))",
-            k=keep_edges)
-    return {"nodes": len(nodes), "edges": len(edges)}
+        props = plain(n["props"])
+        cur = have_nodes.get(key)
+        if cur and cur["props"] == props and cur["data_label"] == n["data_label"] and cur["namespace"] == n["namespace"]:
+            continue
+        node_params.append({"t": tenant_id, "k": key, "l": n["label"], "r": n["ref_id"], "ns": n["namespace"],
+                            "p": jdump(props), "dl": n["data_label"],
+                            "prov": jdump({"projection_version": PROJECTION_VERSION})})
+    execute_many(conn, """
+        INSERT INTO graph_nodes (tenant_id, node_key, label, ref_id, namespace, props, data_label, provenance)
+        VALUES (:t, :k, :l, :r, :ns, CAST(:p AS jsonb), :dl, CAST(:prov AS jsonb))
+        ON CONFLICT (tenant_id, node_key) DO UPDATE SET props = EXCLUDED.props,
+           data_label = EXCLUDED.data_label, namespace = EXCLUDED.namespace, updated_at = now()""", node_params)
+
+    def edge_state(e: dict[str, Any]) -> tuple[Any, ...]:
+        return (float(e["confidence"]), e["observed_at"], bool(e["asserted"]), e.get("rule"))
+
+    have_edges = {(r["src_key"], r["rel"], r["dst_key"]): (float(r["confidence"]), r["observed_at"], r["asserted"],
+                                                           r["inference_rule_version"])
+                  for r in rows(conn, "SELECT src_key, rel, dst_key, confidence, observed_at, asserted, "
+                                      "inference_rule_version FROM graph_edges")}
+    edge_params = [
+        {"t": tenant_id, "s": src, "r": rel, "d": dst, "o": e["observed_at"], "c": e["confidence"], "a": e["asserted"],
+         "rule": e.get("rule"), "prov": jdump({"projection_version": PROJECTION_VERSION,
+                                               "status": "asserted" if e["asserted"] else "inferred"})}
+        for (src, rel, dst), e in edges.items() if have_edges.get((src, rel, dst)) != edge_state(e)]
+    execute_many(conn, """
+        INSERT INTO graph_edges (tenant_id, src_key, rel, dst_key, observed_at, valid_from, confidence,
+           asserted, inference_rule_version, provenance)
+        VALUES (:t, :s, :r, :d, :o, :o, :c, :a, :rule, CAST(:prov AS jsonb))
+        ON CONFLICT (tenant_id, src_key, rel, dst_key) DO UPDATE SET confidence = EXCLUDED.confidence,
+           observed_at = EXCLUDED.observed_at, asserted = EXCLUDED.asserted,
+           inference_rule_version = EXCLUDED.inference_rule_version, updated_at = now()""", edge_params)
+    stale_edges = [f"{s}|{r}|{d}" for s, r, d in have_edges.keys() - edges.keys()]
+    if stale_edges:
+        execute(conn, "DELETE FROM graph_edges WHERE (src_key || '|' || rel || '|' || dst_key) = ANY(:k)", k=stale_edges)
+    stale_nodes = list(have_nodes.keys() - nodes.keys())
+    if stale_nodes:
+        execute(conn, "DELETE FROM graph_nodes WHERE node_key = ANY(:k)", k=stale_nodes)
+    return {"nodes": len(nodes), "edges": len(edges), "nodes_written": len(node_params),
+            "edges_written": len(edge_params), "nodes_deleted": len(stale_nodes), "edges_deleted": len(stale_edges)}
 
 
 def reconcile(conn: Connection) -> dict[str, Any]:

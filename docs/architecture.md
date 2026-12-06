@@ -141,12 +141,12 @@ re-run and must match, giving `VERIFIED_SIMULATION`. No execution state exists i
 | P1.5 | Incident workspace, evidence, export | Done |
 | P1.6 | Agent gateway (mock), policy engine, plan workflow | Done |
 | P1.7 | Browser e2e, docs, hardening | Done, with the open items in IMPLEMENTATION_STATUS.md |
-| P2 (next) | ATT&CK / D3FEND import, SBOM (CycloneDX), controls and obligations with evidence states, NVD/EPSS, OPA evaluation, OpenTelemetry | Not started |
+| P2 (next) | ATT&CK / D3FEND import, SBOM (CycloneDX), controls and obligations with evidence states, OPA evaluation, OpenTelemetry | Not started, except NVD CPE applicability and EPSS (bundled subsets), delivered early |
 
 ## 9. Known structural limitations
 
-- The graph projector recomputes a whole tenant on each change. Fine at fixture scale; needs incremental
-  projection before the 10,000-asset / 100,000-event target.
-- `match_findings` compares every component with every advisory that declares affected ranges.
+- The graph projector writes only differences, but still reads a tenant's whole desired graph to find
+  them (about 3 s per change at 10,000 assets; see [performance.md](performance.md)).
+- `match_findings` indexes advisories by product but re-reads every component of the tenant on each run.
 - The inline worker shares the API process in development; run `make worker` separately otherwise.
 - Rate limiting is in-process memory and does not coordinate across replicas.

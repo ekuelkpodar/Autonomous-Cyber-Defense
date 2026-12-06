@@ -1,7 +1,9 @@
 name: ci
 on:
-  push: {branches: [main]}
+  push: {branches: [main, "claude/**"]}
   pull_request: {}
+  workflow_dispatch: {}
+concurrency: {group: "ci-${{ github.ref }}", cancel-in-progress: true}
 permissions: {contents: read}
 jobs:
   test:
@@ -21,6 +23,9 @@ jobs:
         with: {node-version: "22", cache: npm, cache-dependency-path: apps/web/package-lock.json}
       - run: python -m venv .venv && .venv/bin/pip install -q -r requirements.lock
       - run: .venv/bin/ruff check .
+      # Dependency gates: known-vulnerable runtime dependencies fail the build.
+      - run: pipx run pip-audit -r requirements.lock --no-deps --disable-pip
+      - run: cd apps/web && npm audit --omit=dev --audit-level=high
       - run: .venv/bin/python scripts/build_catalog.py && git diff --exit-code catalog docs/capability-matrix.md
       - run: cd apps/web && npm ci --no-audit --no-fund && npm run build
       # Migrations from a blank database (downgrade + upgrade) run inside the pytest session fixture.

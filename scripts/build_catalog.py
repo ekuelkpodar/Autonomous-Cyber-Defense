@@ -52,6 +52,9 @@ def capabilities() -> dict:
 TOOL_OVERRIDES = {
     31: {"integration_status": "fixture-tested", "kind": "data source", "integration_mode": "public catalog import",
          "notes": "Bundled public snapshot retrieved 2026-12-06; see fixtures/public/kev/SNAPSHOT.json."},
+    88: {"integration_status": "fixture-tested", "kind": "data source", "integration_mode": "public API import",
+         "notes": "Bundled SUBSET of 14 public CVE records retrieved 2026-12-06; see fixtures/public/nvd/SNAPSHOT.json. "
+                  "Uses data from the NVD API but is not endorsed or certified by the NVD."},
     96: {"notes": "Policy is a deterministic Python engine in the MVP; OPA/Rego deferred (ADR 0003)."},
     80: {"notes": "Graph projection is stored in PostgreSQL in the MVP; Neo4j deferred (ADR 0002)."},
 }
