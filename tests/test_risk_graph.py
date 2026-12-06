@@ -211,6 +211,8 @@ def test_t18_backup_restore_drill(tenant_a, tenant_b):
     url = _backup_url()
     if url is None or not shutil.which("pg_dump") or not shutil.which("pg_restore"):
         pytest.skip("no backup-capable role or PostgreSQL client tools available")
+    # The SQL path is what a newer pg client against an older server uses; exercise both.
+    assert run_drill(url, "acip_app", "acip_app_dev", force_sql=True)["ok"]
     report = run_drill(url, "acip_app", "acip_app_dev")
     assert report["ok"], report
     assert report["checks"] == {"row_counts_match": True, "tenant_isolation_after_restore": True,

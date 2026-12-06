@@ -52,7 +52,27 @@ def _counts(engine: Any) -> dict[str, int]:
         return {t: scalar(c, f'SELECT count(*) FROM "{t}"') for t in tables}  # noqa: S608 - names from pg_tables
 
 
-def run_drill(backup_url: str, app_user: str, app_password: str, keep: bool = False) -> dict[str, Any]:
+def _restore(dst: URL, scratch: str, dump: str, tmp: str, src_engine: Any, force_sql: bool) -> None:
+    """pg_restore directly when client and server share a major version. A newer client writes
+    settings an older server rejects (for example ``transaction_timeout`` from version 17), so in
+    that case the dump is converted to SQL, those settings are dropped, and psql applies it."""
+    client = subprocess.run(["pg_restore", "--version"], capture_output=True, text=True, check=False).stdout  # noqa: S603, S607
+    with src_engine.connect() as c:
+        server_major = int(scalar(c, "SHOW server_version_num")) // 10000
+    if not force_sql and f" {server_major}." in client:
+        _pg("pg_restore", dst, "--no-owner", "--exit-on-error", "-d", scratch, dump)
+        return
+    sql = Path(tmp) / "backup.sql"
+    r = subprocess.run(["pg_restore", "--no-owner", "-f", str(sql), dump], capture_output=True, text=True, check=False)  # noqa: S603, S607
+    if r.returncode != 0:
+        raise DrillError(f"pg_restore failed: {r.stderr.strip()[:500]}")
+    kept = [line for line in sql.read_text().splitlines(keepends=True) if not line.startswith("SET transaction_timeout")]
+    sql.write_text("".join(kept))
+    _pg("psql", dst, "-q", "-v", "ON_ERROR_STOP=1", "-d", scratch, "-f", str(sql))
+
+
+def run_drill(backup_url: str, app_user: str, app_password: str, keep: bool = False,
+              force_sql: bool = False) -> dict[str, Any]:
     src = make_url(backup_url)
     scratch = f"{src.database}_restore_{uuid.uuid4().hex[:8]}"
     dst = src.set(database=scratch)
@@ -71,7 +91,7 @@ def run_drill(backup_url: str, app_user: str, app_password: str, keep: bool = Fa
         with create_engine(src, isolation_level="AUTOCOMMIT").connect() as c:
             c.execute(text(f'CREATE DATABASE "{scratch}"'))
         try:
-            _pg("pg_restore", dst, "--no-owner", "--exit-on-error", "-d", scratch, dump)
+            _restore(dst, scratch, dump, tmp, src_engine, force_sql)
             dst_engine = create_engine(dst)
             after = _counts(dst_engine)
             diff = {t: (before.get(t), after.get(t)) for t in sorted(set(before) | set(after)) if before.get(t) != after.get(t)}

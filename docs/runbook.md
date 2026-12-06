@@ -79,7 +79,8 @@ The initial migration creates the `acip_app` role using `ACIP_APP_DB_PASSWORD`, 
   `make restore-drill` (with `ACIP_BACKUP_DATABASE_URL`) dumps, restores into a scratch database, and
   checks row counts, every tenant's audit chain, tenant isolation for the application role and a graph
   rebuild, then drops the scratch database. Covered by `test_t18_backup_restore_drill`. Not covered:
-  restoring the artifacts directory, point-in-time recovery, restoring onto a different PostgreSQL version.
+  restoring the artifacts directory, point-in-time recovery, restoring onto a different server version
+  (a newer client against an older server is handled).
 - **Rollback of a release**: redeploy the previous image; migrations are reversible one revision at a
   time but downgrade drops data introduced by that revision.
 
