@@ -1,0 +1,24 @@
+{
+  "data_label": "synthetic",
+  "source": "synthetic-fixture:demo-a-inventory",
+  "services": [
+    {"external_id": "svc-customer-portal", "name": "Customer Portal (synthetic)", "owner": "portal-team", "criticality": 5, "rto_minutes": 60, "rpo_minutes": 15},
+    {"external_id": "svc-identity", "name": "Identity Service (synthetic)", "owner": "platform-team", "criticality": 4, "rto_minutes": 30, "rpo_minutes": 5}
+  ],
+  "dependencies": [
+    {"service": "svc-customer-portal", "depends_on": "svc-identity", "dependency_type": "runtime", "redundant": false, "confidence": 0.9}
+  ],
+  "assets": [
+    {"external_id": "demo-web-01", "name": "Demo web server 01", "asset_type": "server", "environment": "production", "owner": "portal-team", "criticality": 5, "internet_exposed": true, "tags": ["synthetic"], "services": ["svc-customer-portal"]},
+    {"external_id": "demo-idp-01", "name": "Demo identity server 01", "asset_type": "server", "environment": "production", "owner": "platform-team", "criticality": 4, "internet_exposed": false, "tags": ["synthetic"], "services": ["svc-identity"]},
+    {"external_id": "demo-workstation-01", "name": "Demo workstation 01", "asset_type": "workstation", "environment": "corporate", "owner": "it-helpdesk", "criticality": 2, "tags": ["synthetic"]}
+  ],
+  "identities": [
+    {"external_id": "id-alex-analyst", "principal_type": "human", "display_name": "Alex Example (synthetic)", "roles": ["employee"], "authorized_assets": ["demo-workstation-01"]},
+    {"external_id": "id-svc-portal", "principal_type": "service", "display_name": "portal service account (synthetic)", "roles": ["service"], "authorized_assets": ["demo-web-01", "demo-idp-01"]},
+    {"external_id": "id-pat-admin", "principal_type": "human", "display_name": "Pat Example (synthetic)", "roles": ["admin"], "authorized_assets": ["demo-idp-01"]}
+  ],
+  "components": [
+    {"asset": "demo-web-01", "name": "Demo Web Server", "vendor": "examplecorp", "product": "demo_web_server", "version": "2.3.1"}
+  ]
+}

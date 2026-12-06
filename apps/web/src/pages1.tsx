@@ -1,0 +1,165 @@
+import { useState } from "react";
+import type { Me } from "./App";
+import { api, qs } from "./api";
+import { Async, KV, Label, More, Page, Sev, State, Table, num, short, useAction, useFetch, useSession, when } from "./ui";
+
+type P = { me: Me; arg?: string };
+const canWrite = (me: Me) => ["analyst", "tenant_admin"].includes(me.user.role);
+const sum = (o: Record<string, number> = {}) => Object.values(o).reduce((a, b) => a + b, 0);
+
+export function Overview(_: P) {
+  const q = useFetch("/overview");
+  return (
+    <Page title="Overview" sub="Counts are computed from this tenant's records at load time." actions={<button onClick={q.reload}>Refresh</button>}>
+      <Async q={q}>{(d) => (
+        <>
+          {d.assets === 0 && <div className="banner">No inventory yet. Import assets on the <a href="#/imports">Imports</a> page.</div>}
+          {d.outbox_dead > 0 && <div className="banner error" role="alert">{d.outbox_dead} background job(s) failed permanently. Detection or graph data may be incomplete.</div>}
+          {d.outbox_backlog > 0 && <div className="banner warn">{d.outbox_backlog} background job(s) pending: alerts, risk and graph may lag behind imports.</div>}
+          <div className="cards">
+            <Stat label="Assets" v={d.assets} sub={`${d.assets_with_owner_and_criticality} with owner and criticality`} href="#/assets" />
+            <Stat label="Open findings" v={d.findings_by_status.open ?? 0} sub={`${d.findings_by_status.candidate ?? 0} candidate (unverified)`} href="#/findings" />
+            <Stat label="Active alerts" v={sum(d.alerts_by_status) - (d.alerts_by_status.closed ?? 0)} sub={Object.entries(d.open_alerts_by_severity).map(([k, n]) => `${n} ${k}`).join(", ") || "none"} href="#/alerts" />
+            <Stat label="Incidents" v={sum(d.incidents_by_status)} sub={`${sum(d.incidents_by_status) - (d.incidents_by_status.closed ?? 0)} not closed`} href="#/incidents" />
+            <Stat label="Events" v={d.events} sub={`latest observed ${when(d.latest_event_observed_at)}`} href="#/events" />
+            <Stat label="Quarantined records" v={d.quarantined_unresolved} sub="invalid input kept for review" href="#/imports" />
+          </div>
+          <h2>Reference data freshness</h2>
+          <Table caption="Reference datasets" rows={d.reference_datasets} cols={[
+            { h: "Source", r: (f: any) => f.title }, { h: "Data", r: (f: any) => <Label v={f.data_classification} /> },
+            { h: "Freshness", r: (f: any) => <State v={f.freshness} /> },
+            { h: "Version", r: (f: any) => f.dataset?.dataset_version ?? "—" },
+            { h: "Retrieved", r: (f: any) => when(f.dataset?.retrieved_at) },
+            { h: "Records", r: (f: any) => f.dataset?.record_count ?? "—" }, { h: "Mode", r: (f: any) => f.mode }]} />
+          <p className="muted">Asset data labels: {Object.entries(d.data_labels).map(([k, n]) => `${n} ${k}`).join(", ") || "none"} · policy {d.policy_version} · generated {when(d.generated_at)}</p>
+        </>
+      )}</Async>
+    </Page>
+  );
+}
+const Stat = ({ label, v, sub, href }: { label: string; v: number; sub: string; href: string }) => (
+  <a className="card stat" href={href}><span className="statv">{v}</span><span className="statl">{label}</span><span className="muted">{sub}</span></a>
+);
+
+export function Assets(_: P) {
+  const [f, setF] = useSession("assets", { q: "", cursor: "" });
+  const [sel, setSel] = useState<string | null>(null);
+  const q = useFetch(`/assets${qs(f)}`);
+  const detail = useFetch(sel ? `/assets/${sel}` : null);
+  return (
+    <Page title="Assets" sub="Inventory imported for this tenant.">
+      <div className="filters"><label>Search<input type="search" value={f.q} onChange={(e) => setF({ q: e.target.value, cursor: "" })} placeholder="name or external id" /></label>
+        {f.cursor && <button onClick={() => setF({ ...f, cursor: "" })}>First page</button>}</div>
+      <div className="split">
+        <div>
+          <Async q={q} empty="No assets match. Import inventory on the Imports page.">{(d) => (
+            <Table caption="Assets" rows={d.items} selected={sel} onRow={(a: any) => setSel(a.id)} cols={[
+              { h: "Name", r: (a: any) => <>{a.name} {a.safety_class !== "standard" && <span className="tag s-high">{a.safety_class} · observation-only</span>}</> },
+              { h: "External ID", r: (a: any) => <code>{a.external_id}</code> }, { h: "Type", r: (a: any) => a.asset_type },
+              { h: "Criticality", r: (a: any) => a.criticality ?? <span className="muted">unknown</span> },
+              { h: "Internet exposed", r: (a: any) => a.internet_exposed === null ? <span className="muted">unknown</span> : a.internet_exposed ? "yes" : "no" },
+              { h: "Services", r: (a: any) => a.services.join(", ") || "—" }, { h: "Open findings", r: (a: any) => a.open_findings },
+              { h: "Active alerts", r: (a: any) => a.active_alerts }, { h: "Data", r: (a: any) => <Label v={a.data_label} /> }]} />
+          )}</Async>
+          <More q={q} onMore={(c) => setF({ ...f, cursor: c })} />
+        </div>
+        {sel && <aside className="card" aria-label="Asset detail"><Async q={detail}>{(a) => (
+          <>
+            <h2>{a.name}</h2>
+            <KV items={[["Owner", a.owner], ["Environment", a.environment], ["Lifecycle", a.lifecycle], ["Source", a.provenance?.source], ["Updated", when(a.updated_at)]]} />
+            <p><a href={`#/graph/${encodeURIComponent(`Asset:${a.id}`)}`}>Open in graph explorer</a></p>
+            <h3>Software components</h3>
+            {a.components.length ? <ul>{a.components.map((c: any) => <li key={c.id}>{c.name} {c.component_version} <span className="muted">({c.vendor ?? "vendor unknown"})</span></li>)}</ul> : <p className="muted">None recorded.</p>}
+            <h3>Risk assessments</h3>
+            {a.risk.length ? a.risk.map((r: any) => <p key={r.id}><strong>{r.score ?? "no score"}</strong> <span className="muted">coverage {num(r.coverage * 100, 0)}%, uncertainty {r.uncertainty}</span><br />{r.explanation}</p>) : <p className="muted">No findings, so no assessment.</p>}
+          </>
+        )}</Async></aside>}
+      </div>
+    </Page>
+  );
+}
+
+export function Findings(_: P) {
+  const [f, setF] = useSession("findings", { status: "", cursor: "" });
+  const q = useFetch(`/findings${qs(f)}`);
+  return (
+    <Page title="Exposure queue" sub="Inventory components matched to advisories. Candidate matches are unverified and need review.">
+      <div className="filters"><label>Status<select value={f.status} onChange={(e) => setF({ status: e.target.value, cursor: "" })}>
+        <option value="">All</option><option value="open">Open (confirmed match)</option><option value="candidate">Candidate (needs review)</option><option value="resolved">Resolved</option><option value="false_positive">False positive</option></select></label></div>
+      <Async q={q} empty="No findings. Findings appear when imported software components match an advisory with declared affected versions.">{(d) => (
+        <Table caption="Vulnerability findings" rows={d.items} cols={[
+          { h: "Vulnerability", r: (x: any) => <><code>{x.vulnerability}</code> <Label v={x.vulnerability_namespace} /> {x.kev_listed && <span className="tag s-high">KEV flag</span>}<br /><span className="muted">{x.vulnerability_title}</span></> },
+          { h: "Asset", r: (x: any) => x.asset_name }, { h: "Component", r: (x: any) => `${x.component_name} ${x.component_version ?? ""}` },
+          { h: "Status", r: (x: any) => <State v={x.status} /> }, { h: "Match basis", r: (x: any) => <>{x.match_basis}<br /><span className="muted">confidence {num(x.confidence, 2)} · inferred</span></> },
+          { h: "Priority", r: (x: any) => x.risk_score ?? <span className="muted">no score</span> },
+          { h: "Why", r: (x: any) => <span className="small">{x.risk_explanation ?? "Not assessed yet."}</span>, w: "34%" },
+          { h: "Source", r: (x: any) => <>{x.vulnerability_source}<br /><span className="muted">{when(x.source_retrieved_at)}</span></> }]} />
+      )}</Async>
+      <More q={q} onMore={(c) => setF({ ...f, cursor: c })} />
+    </Page>
+  );
+}
+
+export function Events(_: P) {
+  const [f, setF] = useSession("events", { q: "", event_class: "", outcome: "", cursor: "" });
+  const q = useFetch(`/events${qs(f)}`);
+  const set = (k: string, v: string) => setF({ ...f, [k]: v, cursor: "" });
+  return (
+    <Page title="Event search" sub="Normalized events (schema 1.0), scoped to this tenant. Ordered by event time.">
+      <div className="filters">
+        <label>Text<input type="search" value={f.q} onChange={(e) => set("q", e.target.value)} placeholder="full-text" /></label>
+        <label>Class<select value={f.event_class} onChange={(e) => set("event_class", e.target.value)}><option value="">All</option>{["authentication", "config_drift", "network", "process", "file", "other"].map((c) => <option key={c}>{c}</option>)}</select></label>
+        <label>Outcome<input value={f.outcome} onChange={(e) => set("outcome", e.target.value)} placeholder="e.g. failure" /></label>
+      </div>
+      <Async q={q} empty="No events match these filters.">{(d) => (
+        <Table caption="Events" rows={d.items} cols={[
+          { h: "Observed (event time)", r: (e: any) => when(e.observed_at) }, { h: "Ingested", r: (e: any) => when(e.ingested_at) },
+          { h: "Class", r: (e: any) => e.event_class }, { h: "Outcome", r: (e: any) => e.outcome ?? "—" }, { h: "Severity", r: (e: any) => <Sev v={e.severity} /> },
+          { h: "Asset", r: (e: any) => e.asset_name }, { h: "Source", r: (e: any) => e.source },
+          { h: "Evidence ref", r: (e: any) => <code>{e.evidence_ref ?? "—"}</code> }, { h: "Data", r: (e: any) => <Label v={e.classification} /> },
+          { h: "Hash", r: (e: any) => <code title={e.raw_sha256}>{short(e.raw_sha256)}</code> }]} />
+      )}</Async>
+      <More q={q} onMore={(c) => setF({ ...f, cursor: c })} />
+    </Page>
+  );
+}
+
+export function Imports({ me }: P) {
+  const jobs = useFetch("/imports");
+  const quarantine = useFetch("/quarantine");
+  const act = useAction();
+  const upload = (kind: "assets" | "events") => async (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = "";
+    if (!file) return;
+    await act.run(async () => {
+      const text = await file.text();
+      const csv = file.name.toLowerCase().endsWith(".csv");
+      const job = await api(`/imports/${kind}`, { method: "POST", raw: text, contentType: csv ? "text/csv" : "application/json" });
+      jobs.reload(); quarantine.reload();
+      return `Import finished: ${job.accepted} accepted, ${job.duplicates} duplicate, ${job.quarantined} quarantined. Detection and graph update in the background.`;
+    });
+  };
+  return (
+    <Page title="Imports" sub="Validated import of inventory and normalized events. The tenant is taken from your session, never from the file.">
+      {canWrite(me) ? (
+        <div className="cards two">
+          <label className="card">Inventory bundle (JSON) or assets (CSV)<input type="file" accept=".json,.csv" onChange={upload("assets")} disabled={act.busy} /><span className="muted">See fixtures/synthetic/demo_a_inventory.json for the format.</span></label>
+          <label className="card">Events (JSON: {"{ \"events\": [...] }"})<input type="file" accept=".json" onChange={upload("events")} disabled={act.busy} /><span className="muted">Events for unknown assets or other tenants are quarantined.</span></label>
+        </div>
+      ) : <div className="banner">Your role ({me.user.role}) can view imports but not start them.</div>}
+      {act.status}
+      <h2>Import jobs</h2>
+      <Async q={jobs} empty="No imports yet.">{(d) => (
+        <Table caption="Import jobs" rows={d.items} cols={[
+          { h: "Started", r: (j: any) => when(j.created_at) }, { h: "Kind", r: (j: any) => j.kind }, { h: "Status", r: (j: any) => <State v={j.status} /> },
+          { h: "Total", r: (j: any) => j.total }, { h: "Accepted", r: (j: any) => j.accepted }, { h: "Duplicates", r: (j: any) => j.duplicates }, { h: "Quarantined", r: (j: any) => j.quarantined }]} />
+      )}</Async>
+      <h2>Quarantine</h2>
+      <Async q={quarantine} empty="Nothing in quarantine.">{(d) => (
+        <Table caption="Quarantined records" rows={d.items} cols={[
+          { h: "When", r: (x: any) => when(x.created_at) }, { h: "Kind", r: (x: any) => x.kind }, { h: "Reason", r: (x: any) => x.reason }, { h: "Record hash", r: (x: any) => <code>{short(x.raw_sha256, 12)}</code> }]} />
+      )}</Async>
+    </Page>
+  );
+}

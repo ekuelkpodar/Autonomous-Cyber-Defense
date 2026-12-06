@@ -1,0 +1,183 @@
+"""Typed import and API contracts. Unknown fields are rejected."""
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+Uuid = Annotated[str, StringConstraints(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")]
+
+EVENT_SCHEMA_VERSIONS = ("1.0",)
+EVENT_CLASSES = ("authentication", "config_drift", "network", "process", "file", "other")
+SEVERITIES = ("info", "low", "medium", "high", "critical")
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class AssetIn(Strict):
+    external_id: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=300)
+    asset_type: str = Field(min_length=1, max_length=100)
+    environment: str | None = None
+    owner: str | None = None
+    criticality: int | None = Field(default=None, ge=1, le=5)
+    lifecycle: str = "active"
+    tags: list[str] = []
+    internet_exposed: bool | None = None
+    safety_class: Literal["standard", "ot", "safety_critical"] = "standard"
+    services: list[str] = []  # business service external_ids this asset SUPPORTS
+
+
+class ServiceIn(Strict):
+    external_id: str = Field(min_length=1, max_length=200)
+    name: str
+    owner: str | None = None
+    criticality: int | None = Field(default=None, ge=1, le=5)
+    rto_minutes: int | None = Field(default=None, ge=0)
+    rpo_minutes: int | None = Field(default=None, ge=0)
+
+
+class DependencyIn(Strict):
+    service: str
+    depends_on: str
+    dependency_type: str = "runtime"
+    redundant: bool = False
+    confidence: float = Field(default=1.0, ge=0, le=1)
+
+
+class IdentityIn(Strict):
+    external_id: str = Field(min_length=1, max_length=200)
+    principal_type: Literal["human", "service", "agent"]
+    display_name: str | None = None
+    status: str = "active"
+    roles: list[str] = []
+    authorized_assets: list[str] = []
+
+
+class ComponentIn(Strict):
+    asset: str  # asset external_id
+    name: str
+    vendor: str | None = None
+    product: str | None = None
+    version: str | None = None
+    purl: str | None = None
+    cpe: str | None = None
+
+
+class InventoryBundle(Strict):
+    data_label: Literal["synthetic", "imported"] = "imported"
+    source: str = Field(default="manual-import", max_length=200)
+    assets: list[AssetIn] = []
+    services: list[ServiceIn] = []
+    dependencies: list[DependencyIn] = []
+    identities: list[IdentityIn] = []
+    components: list[ComponentIn] = []
+
+
+class EventIn(Strict):
+    """OCSF-inspired normalized event, schema version 1.0."""
+    schema_version: str
+    event_id: str = Field(min_length=1, max_length=200)
+    tenant_id: str | None = None  # informational only; the authenticated identity decides scope
+    source: str = Field(min_length=1, max_length=200)
+    observed_at: datetime
+    event_class: str
+    outcome: str | None = Field(default=None, max_length=100)
+    asset_external_id: str = Field(min_length=1, max_length=200)
+    severity: str
+    evidence_ref: str | None = Field(default=None, max_length=500)
+    classification: Literal["synthetic", "imported"]
+    attributes: dict[str, Any] = {}
+
+    @field_validator("schema_version")
+    @classmethod
+    def _sv(cls, v: str) -> str:
+        if v not in EVENT_SCHEMA_VERSIONS:
+            raise ValueError(f"unsupported schema_version {v!r}")
+        return v
+
+    @field_validator("event_class")
+    @classmethod
+    def _ec(cls, v: str) -> str:
+        if v not in EVENT_CLASSES:
+            raise ValueError(f"unsupported event_class {v!r}")
+        return v
+
+    @field_validator("severity")
+    @classmethod
+    def _sev(cls, v: str) -> str:
+        if v not in SEVERITIES:
+            raise ValueError(f"unsupported severity {v!r}")
+        return v
+
+    @field_validator("observed_at")
+    @classmethod
+    def _tz(cls, v: datetime) -> datetime:
+        if v.tzinfo is None:
+            raise ValueError("observed_at must include a timezone offset")
+        return v
+
+
+class EventBatch(Strict):
+    events: list[Any] = Field(max_length=5000)  # non-object items are quarantined, not rejected
+
+
+class AlertPatch(Strict):
+    status: Literal["open", "acknowledged", "closed"] | None = None
+    disposition: Literal["true_positive", "false_positive", "benign"] | None = None
+    disposition_note: str | None = Field(default=None, max_length=2000)
+    suppress_minutes: int | None = Field(default=None, ge=1, le=60 * 24 * 30)
+    expected_version: int | None = None
+
+
+class IncidentCreate(Strict):
+    title: str = Field(min_length=3, max_length=300)
+    severity: Literal["low", "medium", "high", "critical"]
+    alert_ids: list[Uuid] = Field(default=[], max_length=100)
+    summary: str | None = Field(default=None, max_length=5000)
+
+
+class EvidenceCreate(Strict):
+    uri: str | None = Field(default=None, max_length=1000)
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    content_text: str | None = Field(default=None, max_length=1_000_000)
+    classification: Literal["synthetic", "internal", "restricted"]
+    description: str | None = Field(default=None, max_length=2000)
+    incident_id: Uuid | None = None
+    valid_until: datetime | None = None
+
+
+class PlanCreate(Strict):
+    incident_id: Uuid | None = None
+    action_type: str
+    target_asset_ids: list[Uuid] = Field(min_length=1, max_length=50)
+    rationale: str = Field(min_length=10, max_length=5000)
+    supporting_evidence_ids: list[Uuid] = Field(default=[], max_length=100)
+    expected_outcome: str = Field(min_length=5, max_length=2000)
+    rollback_description: str = Field(min_length=5, max_length=2000)
+    idempotency_key: str = Field(min_length=8, max_length=200)
+    expires_in_minutes: int = Field(default=240, ge=5, le=60 * 24 * 7)
+
+
+class PlanReview(Strict):
+    decision: Literal["approve", "reject"]
+    digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+class AgentRunCreate(Strict):
+    task_type: Literal["incident_summary", "alert_triage"]
+    incident_id: Uuid | None = None
+    alert_id: Uuid | None = None
+
+
+class ScenarioCreate(Strict):
+    name: str = Field(min_length=3, max_length=200)
+    disrupted_service_ids: list[Uuid] = Field(min_length=1, max_length=20)
+    max_depth: int = Field(default=5, ge=1, le=10)
+    seed: int = 0
+
+
+class ExportCreate(Strict):
+    incident_id: Uuid

@@ -1,0 +1,307 @@
+import uuid
+from typing import Literal
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, ConfigDict
+
+from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
+from packages.agents import gateway
+from packages.agents.contracts import AgentRequest, EvidenceItem
+from packages.agents.providers import DisabledProvider, MockProvider, Provider
+from packages.core import cases
+from packages.core.audit import audit, verify_chain
+from packages.core.db import execute, jdump, one, plain, rows
+from packages.core.outbox import enqueue
+from packages.domain.contracts import (
+    AgentRunCreate,
+    AlertPatch,
+    EvidenceCreate,
+    ExportCreate,
+    IncidentCreate,
+    PlanCreate,
+    PlanReview,
+)
+from packages.policy.registry import ACTIONS, REGISTRY_VERSION
+from packages.workflows import plans as wf
+
+router = APIRouter(tags=["operations"])
+
+# Overridable in tests to exercise provider failure and malicious-output handling.
+PROVIDER_OVERRIDE: dict[str, Provider] = {}
+
+
+def provider_for(name: str) -> Provider:
+    if "provider" in PROVIDER_OVERRIDE:
+        return PROVIDER_OVERRIDE["provider"]
+    return MockProvider() if name == "mock" else DisabledProvider()
+
+
+# ---- alerts ---------------------------------------------------------------------------------
+@router.get("/alerts")
+def list_alerts(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None,
+                status: str | None = None, severity: str | None = None, rule_id: str | None = None):
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, """
+        SELECT al.*, a.name AS asset_name, a.external_id AS asset_external_id, a.criticality AS asset_criticality,
+               (SELECT count(*) FROM alert_events ae WHERE ae.alert_id = al.id) AS event_count,
+               (SELECT ia.incident_id FROM incident_alerts ia WHERE ia.alert_id = al.id LIMIT 1) AS incident_id
+        FROM alerts al JOIN assets a ON a.id = al.asset_id
+        WHERE (CAST(:s AS text) IS NULL OR al.status = :s) AND (CAST(:sev AS text) IS NULL OR al.severity = :sev)
+          AND (CAST(:r AS text) IS NULL OR al.rule_id = :r)""",
+                    {"s": status, "sev": severity, "r": rule_id}, limit, cursor, alias="al")
+
+
+@router.get("/alerts/{alert_id}")
+def get_alert(alert_id: str, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("tenant.read")
+    a = get_or_404(ctx.conn, "alerts", alert_id, "Alert")
+    a["events"] = rows(ctx.conn, """SELECT e.id, e.event_id, e.source, e.observed_at, e.event_class, e.outcome,
+                                           e.evidence_ref, e.classification FROM events e
+                                    JOIN alert_events ae ON ae.event_id = e.id WHERE ae.alert_id = :a
+                                    ORDER BY e.observed_at""", a=a["id"])
+    return a
+
+
+@router.patch("/alerts/{alert_id}")
+def patch_alert(alert_id: str, body: AlertPatch, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("alert.triage")
+    before = get_or_404(ctx.conn, "alerts", alert_id, "Alert")
+    if body.expected_version is not None and body.expected_version != before["version"]:
+        raise ApiError(409, "conflict", "The alert changed since you loaded it. Reload and retry.")
+    after = one(ctx.conn, """
+        UPDATE alerts SET status = coalesce(:s, status), disposition = coalesce(:d, disposition),
+               disposition_note = coalesce(:n, disposition_note),
+               suppressed_until = CASE WHEN CAST(:m AS integer) IS NULL THEN suppressed_until
+                                       ELSE now() + make_interval(mins => CAST(:m AS integer)) END,
+               updated_at = now(), version = version + 1
+        WHERE id = :id AND version = :v RETURNING *""",
+                id=before["id"], v=before["version"], s=body.status, d=body.disposition, n=body.disposition_note,
+                m=body.suppress_minutes)
+    if after is None:
+        raise ApiError(409, "conflict", "The alert changed since you loaded it. Reload and retry.")
+    audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="alert.triage", object_type="alert",
+          object_id=str(before["id"]), before={"status": before["status"], "disposition": before["disposition"]},
+          after={"status": after["status"], "disposition": after["disposition"]}, correlation_id=ctx.request_id)
+    enqueue(ctx.conn, ctx.tenant_id, "risk.recompute", dedup_key="risk.recompute")
+    enqueue(ctx.conn, ctx.tenant_id, "graph.project", dedup_key="graph.project")
+    return after
+
+
+# ---- incidents ------------------------------------------------------------------------------
+@router.get("/incidents")
+def list_incidents(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None):
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, """SELECT i.*, (SELECT count(*) FROM incident_alerts ia WHERE ia.incident_id = i.id) AS alert_count
+                                 FROM incidents i WHERE true""", {}, limit, cursor, alias="i")
+
+
+@router.post("/incidents", status_code=201)
+def create_incident(body: IncidentCreate, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("incident.write")
+    return cases.create_incident(ctx.conn, ctx.tenant_id, ctx.user_id, body)
+
+
+@router.get("/incidents/{incident_id}")
+def get_incident(incident_id: str, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("tenant.read")
+    get_or_404(ctx.conn, "incidents", incident_id, "Incident")
+    return cases.incident_detail(ctx.conn, incident_id)
+
+
+class IncidentPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["investigating", "contained_simulated", "closed"]
+    disposition: str | None = None
+
+
+@router.patch("/incidents/{incident_id}")
+def patch_incident(incident_id: str, body: IncidentPatch, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("incident.write")
+    get_or_404(ctx.conn, "incidents", incident_id, "Incident")
+    return cases.set_incident_status(ctx.conn, ctx.tenant_id, ctx.user_id, incident_id, body.status, body.disposition)
+
+
+# ---- evidence -------------------------------------------------------------------------------
+@router.post("/evidence", status_code=201)
+def post_evidence(body: EvidenceCreate, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("evidence.write")
+    ev = cases.register_evidence(ctx.conn, ctx.tenant_id, ctx.user_id, body, ctx.settings.artifacts_dir)
+    ev.pop("content_path", None)
+    return ev
+
+
+@router.get("/evidence")
+def list_evidence(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None):
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, """SELECT id, uri, sha256, collected_at, classification, description, valid_until,
+                                        incident_id, size_bytes, created_at,
+                                        (valid_until IS NOT NULL AND valid_until < now()) AS expired
+                                 FROM evidence WHERE true""", {}, limit, cursor)
+
+
+@router.get("/evidence/{evidence_id}")
+def get_evidence(evidence_id: str, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("tenant.read")
+    ev = get_or_404(ctx.conn, "evidence", evidence_id, "Evidence")
+    ev.pop("content_path", None)
+    audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="evidence.read", object_type="evidence",
+          object_id=str(ev["id"]), correlation_id=ctx.request_id)
+    return ev
+
+
+# ---- agent runs -----------------------------------------------------------------------------
+def _agent_evidence(ctx: Ctx, body: AgentRunCreate) -> tuple[list[EvidenceItem], str | None]:
+    if body.task_type == "incident_summary":
+        if not body.incident_id:
+            raise ApiError(422, "validation_error", "incident_id is required for incident_summary.")
+        get_or_404(ctx.conn, "incidents", body.incident_id, "Incident")
+        alerts = rows(ctx.conn, """SELECT a.* FROM alerts a JOIN incident_alerts ia ON ia.alert_id = a.id
+                                   WHERE ia.incident_id = CAST(:i AS uuid)""", i=body.incident_id)
+    else:
+        if not body.alert_id:
+            raise ApiError(422, "validation_error", "alert_id is required for alert_triage.")
+        alerts = [get_or_404(ctx.conn, "alerts", body.alert_id, "Alert")]
+    items: list[EvidenceItem] = []
+    for a in alerts:
+        evs = rows(ctx.conn, """SELECT e.id, e.event_class, e.outcome, e.severity, e.observed_at, e.source, e.attributes
+                                FROM events e JOIN alert_events ae ON ae.event_id = e.id WHERE ae.alert_id = :a
+                                ORDER BY e.observed_at LIMIT 50""", a=a["id"])
+        items.append(EvidenceItem(id=f"alert:{a['id']}", kind="alert", data=plain({
+            "rule": f"{a['rule_id']}@{a['rule_version']}", "severity": a["severity"], "status": a["status"],
+            "title": a["title"], "reasons": a["reasons"], "event_ids": [f"event:{e['id']}" for e in evs]})))
+        items += [EvidenceItem(id=f"event:{e['id']}", kind="event", data=plain({
+            k: e[k] for k in ("event_class", "outcome", "severity", "observed_at", "source", "attributes")}))
+            for e in evs]
+        if a["finding_id"]:
+            f = one(ctx.conn, """SELECT f.id, f.status, f.match_basis, v.external_id FROM vulnerability_findings f
+                                 JOIN vulnerabilities v ON v.id = f.vulnerability_id WHERE f.id = :f""", f=a["finding_id"])
+            if f:
+                items.append(EvidenceItem(id=f"finding:{f['id']}", kind="finding", data={
+                    "vulnerability": f["external_id"], "status": f["status"], "match_basis": f["match_basis"]}))
+    unique = {i.id: i for i in items}
+    return list(unique.values()), body.incident_id
+
+
+@router.post("/agent-runs", status_code=201)
+def create_agent_run(body: AgentRunCreate, ctx: Ctx = Depends(get_ctx)):
+    """Bounded analysis. The result is advisory text with evidence citations; it triggers nothing."""
+    ctx.require("agent.run")
+    evidence, incident_id = _agent_evidence(ctx, body)
+    ids = [e.id for e in evidence]
+    req = AgentRequest(tenant_id=ctx.tenant_id, request_id=str(uuid.uuid4()), actor_id=ctx.user_id,
+                       task_type=body.task_type, allowed_read_scope=ids, evidence_ids=ids, evidence=evidence)
+    result = gateway.run(req, provider_for(ctx.settings.agent_provider))
+    run = one(ctx.conn, """
+        INSERT INTO agent_runs (tenant_id, task_type, status, incident_id, actor_id, request, result, provider,
+           model, tokens_used, error)
+        VALUES (:t, :tt, :st, CAST(:inc AS uuid), :a, CAST(:rq AS jsonb), CAST(:rs AS jsonb), :p, :m, :tok, :err)
+        RETURNING *""",
+              t=ctx.tenant_id, tt=body.task_type, st=result.status, inc=incident_id, a=ctx.user_id,
+              rq=jdump({"request_id": req.request_id, "task_type": req.task_type, "evidence_ids": ids,
+                        "budget_tokens": req.budget_tokens, "model_policy": req.model_policy}),
+              rs=jdump(result.model_dump(mode="json")), p=result.provider, m=result.model, tok=result.tokens_used,
+              err="; ".join(result.problems) or None)
+    if incident_id:
+        execute(ctx.conn, """INSERT INTO incident_timeline (tenant_id, incident_id, at, kind, description, ref_type,
+                               ref_id, actor_id) VALUES (:t, CAST(:i AS uuid), now(), 'agent', :d, 'agent_run', :r, :a)""",
+                t=ctx.tenant_id, i=incident_id, d=f"Agent analysis ({result.provider}): {result.status}",
+                r=str(run["id"]), a=ctx.user_id)
+    audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="agent.run", object_type="agent_run",
+          object_id=str(run["id"]), decision="allow" if result.status == "completed" else "review_required",
+          reason="; ".join(result.problems), evidence_refs=ids, correlation_id=ctx.request_id)
+    return run
+
+
+@router.get("/agent-runs/{run_id}")
+def get_agent_run(run_id: str, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("tenant.read")
+    return get_or_404(ctx.conn, "agent_runs", run_id, "Agent run")
+
+
+# ---- plans ----------------------------------------------------------------------------------
+@router.get("/action-types")
+def action_types(ctx: Ctx = Depends(get_ctx)):
+    ctx.require("reference.read")
+    return {"registry_version": REGISTRY_VERSION, "items": [
+        {"id": a.id, "title": a.title, "policy_class": a.policy_class, "external_write": a.external_write,
+         "preconditions": a.preconditions, "description": a.description,
+         "mvp_handling": "simulation only" if a.policy_class == "R2" else "always denied"} for a in ACTIONS.values()]}
+
+
+@router.get("/plans")
+def list_plans(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None):
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, "SELECT * FROM action_plans WHERE true", {}, limit, cursor)
+
+
+@router.post("/plans")
+def create_plan(body: PlanCreate, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("plan.write")
+    plan, created = wf.create_plan(ctx.conn, ctx.tenant_id, ctx.user_id, ctx.role, body)
+    return JSONResponse(plain(plan), status_code=201 if created else 200)
+
+
+@router.get("/plans/{plan_id}")
+def get_plan(plan_id: str, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("tenant.read")
+    plan = get_or_404(ctx.conn, "action_plans", plan_id, "Plan")
+    plan["reviews"] = rows(ctx.conn, "SELECT reviewer_id, decision, outcome, comment, created_at FROM plan_reviews "
+                                     "WHERE plan_id = :p ORDER BY created_at", p=plan["id"])
+    return plan
+
+
+@router.post("/plans/{plan_id}/simulate")
+def simulate_plan(plan_id: str, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("plan.write")
+    get_or_404(ctx.conn, "action_plans", plan_id, "Plan")
+    return wf.simulate_plan(ctx.conn, ctx.tenant_id, ctx.user_id, ctx.role, plan_id)
+
+
+@router.post("/plans/{plan_id}/review")
+def review_plan(plan_id: str, body: PlanReview, ctx: Ctx = Depends(get_ctx)):
+    """Approve or reject the SIMULATION review. Refusals are persisted and audited, then returned as 409."""
+    ctx.require("plan.review")
+    get_or_404(ctx.conn, "action_plans", plan_id, "Plan")
+    plan, outcome = wf.review_plan(ctx.conn, ctx.tenant_id, ctx.user_id, ctx.role, plan_id, body)
+    ok = outcome in ("approved_verified", "rejected")
+    return JSONResponse({"outcome": outcome, "plan": plain(plan)}, status_code=200 if ok else 409)
+
+
+# ---- audit and export -----------------------------------------------------------------------
+@router.get("/audit")
+def list_audit(ctx: Ctx = Depends(get_ctx), limit: int = 100, before_seq: int | None = None,
+               action: str | None = None, object_id: str | None = None):
+    ctx.require("audit.read")
+    items = rows(ctx.conn, """SELECT a.*, u.email AS actor_email FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id
+                              WHERE (CAST(:b AS bigint) IS NULL OR a.seq < :b)
+                                AND (CAST(:ac AS text) IS NULL OR a.action LIKE :ac || '%')
+                                AND (CAST(:o AS text) IS NULL OR a.object_id = :o)
+                              ORDER BY a.seq DESC LIMIT :l""",
+                 b=before_seq, ac=action, o=object_id, l=max(1, min(limit, 500)))
+    return {"items": items, "next_before_seq": items[-1]["seq"] if len(items) == max(1, min(limit, 500)) else None}
+
+
+@router.get("/audit/verify")
+def audit_verify(ctx: Ctx = Depends(get_ctx)):
+    ctx.require("audit.read")
+    return verify_chain(ctx.conn)
+
+
+@router.post("/exports", status_code=201)
+def create_export(body: ExportCreate, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("export.create")
+    get_or_404(ctx.conn, "incidents", body.incident_id, "Incident")
+    out = cases.export_incident(ctx.conn, ctx.tenant_id, ctx.tenant["slug"], ctx.user_id, body.incident_id,
+                                ctx.settings.artifacts_dir, ctx.settings.export_signing_key)
+    out.pop("path")
+    return out
+
+
+@router.get("/exports/{export_id}/download")
+def download_export(export_id: str, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("export.create")
+    ex = get_or_404(ctx.conn, "exports", export_id, "Export")
+    audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="export.download", object_type="export",
+          object_id=str(ex["id"]), correlation_id=ctx.request_id)
+    return FileResponse(ex["path"], media_type="application/zip", filename=f"acip-export-{ex['id']}.zip")

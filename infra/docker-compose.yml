@@ -1,0 +1,46 @@
+# LOCAL DEVELOPMENT ONLY. Development credentials below are placeholders the API refuses in
+# production mode. The database is on a private network with no published port; the API is
+# published on localhost only.
+name: acip
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: acip_owner
+      POSTGRES_PASSWORD: acip_owner_dev
+      POSTGRES_DB: acip
+    volumes: [dbdata:/var/lib/postgresql/data]
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U acip_owner -d acip"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    deploy: {resources: {limits: {memory: 1g}}}
+  api:
+    build: {context: .., dockerfile: infra/Dockerfile}
+    environment:
+      ACIP_ENV: development
+      ACIP_DATABASE_URL: postgresql+psycopg://acip_app:acip_app_dev@db:5432/acip
+      ACIP_DATABASE_ADMIN_URL: postgresql+psycopg://acip_owner:acip_owner_dev@db:5432/acip
+      ACIP_APP_DB_PASSWORD: acip_app_dev
+      ACIP_ARTIFACTS_DIR: /app/var/artifacts
+      ACIP_INLINE_WORKER: "true"
+    # Migrations create the non-owner application role, so they run before the server starts.
+    command: ["sh", "-c", "python -m alembic upgrade head && python -m uvicorn apps.api.main:app --host 0.0.0.0 --port 8000"]
+    depends_on: {db: {condition: service_healthy}}
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: [artifacts:/app/var]
+    networks: [internal, edge]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready').status == 200 else 1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    deploy: {resources: {limits: {memory: 1g}}}
+networks:
+  internal: {internal: true}
+  edge: {}
+volumes:
+  dbdata: {}
+  artifacts: {}

@@ -1,0 +1,111 @@
+{
+ "additionalProperties": false,
+ "properties": {
+  "asset_type": {
+   "maxLength": 100,
+   "minLength": 1,
+   "title": "Asset Type",
+   "type": "string"
+  },
+  "criticality": {
+   "anyOf": [
+    {
+     "maximum": 5,
+     "minimum": 1,
+     "type": "integer"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Criticality"
+  },
+  "environment": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Environment"
+  },
+  "external_id": {
+   "maxLength": 200,
+   "minLength": 1,
+   "title": "External Id",
+   "type": "string"
+  },
+  "internet_exposed": {
+   "anyOf": [
+    {
+     "type": "boolean"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Internet Exposed"
+  },
+  "lifecycle": {
+   "default": "active",
+   "title": "Lifecycle",
+   "type": "string"
+  },
+  "name": {
+   "maxLength": 300,
+   "minLength": 1,
+   "title": "Name",
+   "type": "string"
+  },
+  "owner": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Owner"
+  },
+  "safety_class": {
+   "default": "standard",
+   "enum": [
+    "standard",
+    "ot",
+    "safety_critical"
+   ],
+   "title": "Safety Class",
+   "type": "string"
+  },
+  "services": {
+   "default": [],
+   "items": {
+    "type": "string"
+   },
+   "title": "Services",
+   "type": "array"
+  },
+  "tags": {
+   "default": [],
+   "items": {
+    "type": "string"
+   },
+   "title": "Tags",
+   "type": "array"
+  }
+ },
+ "required": [
+  "external_id",
+  "name",
+  "asset_type"
+ ],
+ "title": "AssetIn",
+ "type": "object"
+}

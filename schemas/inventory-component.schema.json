@@ -1,0 +1,79 @@
+{
+ "additionalProperties": false,
+ "properties": {
+  "asset": {
+   "title": "Asset",
+   "type": "string"
+  },
+  "cpe": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Cpe"
+  },
+  "name": {
+   "title": "Name",
+   "type": "string"
+  },
+  "product": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Product"
+  },
+  "purl": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Purl"
+  },
+  "vendor": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Vendor"
+  },
+  "version": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Version"
+  }
+ },
+ "required": [
+  "asset",
+  "name"
+ ],
+ "title": "ComponentIn",
+ "type": "object"
+}

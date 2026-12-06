@@ -1,0 +1,10 @@
+{
+  "source_id": "cisa-kev",
+  "source_url": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+  "file": "known_exploited_vulnerabilities.json",
+  "retrieved_at": "2026-12-06T07:59:00Z",
+  "sha256": "ae395f250f83324e35fc64c4622d654a16646d6e0de9db652c7c74efc796d7e6",
+  "classification": "public",
+  "license": "CC0 1.0 as stated on the CISA KEV catalog page at retrieval time; re-verify before redistribution",
+  "note": "Unmodified public snapshot. Not tenant data. KEV carries no CVSS, CPE or version applicability."
+}

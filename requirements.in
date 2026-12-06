@@ -1,0 +1,15 @@
+fastapi
+sqlalchemy>=2
+alembic
+psycopg[binary]
+pydantic>=2
+pydantic-settings
+pyjwt
+pyyaml
+uvicorn
+httpx
+# dev / test
+pytest
+hypothesis
+ruff
+pytest-cov

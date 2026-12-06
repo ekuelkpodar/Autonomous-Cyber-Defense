@@ -1,0 +1,73 @@
+{
+ "additionalProperties": false,
+ "properties": {
+  "criticality": {
+   "anyOf": [
+    {
+     "maximum": 5,
+     "minimum": 1,
+     "type": "integer"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Criticality"
+  },
+  "external_id": {
+   "maxLength": 200,
+   "minLength": 1,
+   "title": "External Id",
+   "type": "string"
+  },
+  "name": {
+   "title": "Name",
+   "type": "string"
+  },
+  "owner": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Owner"
+  },
+  "rpo_minutes": {
+   "anyOf": [
+    {
+     "minimum": 0,
+     "type": "integer"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Rpo Minutes"
+  },
+  "rto_minutes": {
+   "anyOf": [
+    {
+     "minimum": 0,
+     "type": "integer"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Rto Minutes"
+  }
+ },
+ "required": [
+  "external_id",
+  "name"
+ ],
+ "title": "ServiceIn",
+ "type": "object"
+}

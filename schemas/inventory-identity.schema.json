@@ -1,0 +1,59 @@
+{
+ "additionalProperties": false,
+ "properties": {
+  "authorized_assets": {
+   "default": [],
+   "items": {
+    "type": "string"
+   },
+   "title": "Authorized Assets",
+   "type": "array"
+  },
+  "display_name": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Display Name"
+  },
+  "external_id": {
+   "maxLength": 200,
+   "minLength": 1,
+   "title": "External Id",
+   "type": "string"
+  },
+  "principal_type": {
+   "enum": [
+    "human",
+    "service",
+    "agent"
+   ],
+   "title": "Principal Type",
+   "type": "string"
+  },
+  "roles": {
+   "default": [],
+   "items": {
+    "type": "string"
+   },
+   "title": "Roles",
+   "type": "array"
+  },
+  "status": {
+   "default": "active",
+   "title": "Status",
+   "type": "string"
+  }
+ },
+ "required": [
+  "external_id",
+  "principal_type"
+ ],
+ "title": "IdentityIn",
+ "type": "object"
+}

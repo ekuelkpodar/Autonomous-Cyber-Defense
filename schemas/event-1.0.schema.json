@@ -1,0 +1,105 @@
+{
+ "additionalProperties": false,
+ "description": "OCSF-inspired normalized event, schema version 1.0.",
+ "properties": {
+  "asset_external_id": {
+   "maxLength": 200,
+   "minLength": 1,
+   "title": "Asset External Id",
+   "type": "string"
+  },
+  "attributes": {
+   "additionalProperties": true,
+   "default": {},
+   "title": "Attributes",
+   "type": "object"
+  },
+  "classification": {
+   "enum": [
+    "synthetic",
+    "imported"
+   ],
+   "title": "Classification",
+   "type": "string"
+  },
+  "event_class": {
+   "title": "Event Class",
+   "type": "string"
+  },
+  "event_id": {
+   "maxLength": 200,
+   "minLength": 1,
+   "title": "Event Id",
+   "type": "string"
+  },
+  "evidence_ref": {
+   "anyOf": [
+    {
+     "maxLength": 500,
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Evidence Ref"
+  },
+  "observed_at": {
+   "format": "date-time",
+   "title": "Observed At",
+   "type": "string"
+  },
+  "outcome": {
+   "anyOf": [
+    {
+     "maxLength": 100,
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Outcome"
+  },
+  "schema_version": {
+   "title": "Schema Version",
+   "type": "string"
+  },
+  "severity": {
+   "title": "Severity",
+   "type": "string"
+  },
+  "source": {
+   "maxLength": 200,
+   "minLength": 1,
+   "title": "Source",
+   "type": "string"
+  },
+  "tenant_id": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Tenant Id"
+  }
+ },
+ "required": [
+  "schema_version",
+  "event_id",
+  "source",
+  "observed_at",
+  "event_class",
+  "asset_external_id",
+  "severity",
+  "classification"
+ ],
+ "title": "EventIn",
+ "type": "object"
+}

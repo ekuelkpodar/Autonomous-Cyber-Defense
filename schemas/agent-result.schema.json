@@ -1,0 +1,172 @@
+{
+ "$defs": {
+  "AgentOutput": {
+   "additionalProperties": false,
+   "description": "What a provider must return. Anything else is rejected.",
+   "properties": {
+    "claims": {
+     "items": {
+      "$ref": "#/$defs/Claim"
+     },
+     "maxItems": 50,
+     "title": "Claims",
+     "type": "array"
+    },
+    "hypotheses": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/Hypothesis"
+     },
+     "maxItems": 20,
+     "title": "Hypotheses",
+     "type": "array"
+    },
+    "output_schema_version": {
+     "title": "Output Schema Version",
+     "type": "string"
+    },
+    "recommendation_ids": {
+     "default": [],
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 10,
+     "title": "Recommendation Ids",
+     "type": "array"
+    },
+    "summary": {
+     "maxLength": 5000,
+     "title": "Summary",
+     "type": "string"
+    },
+    "uncertainties": {
+     "default": [],
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 20,
+     "title": "Uncertainties",
+     "type": "array"
+    }
+   },
+   "required": [
+    "summary",
+    "claims",
+    "output_schema_version"
+   ],
+   "title": "AgentOutput",
+   "type": "object"
+  },
+  "Claim": {
+   "additionalProperties": false,
+   "properties": {
+    "evidence_ids": {
+     "items": {
+      "type": "string"
+     },
+     "title": "Evidence Ids",
+     "type": "array"
+    },
+    "text": {
+     "maxLength": 2000,
+     "title": "Text",
+     "type": "string"
+    }
+   },
+   "required": [
+    "text",
+    "evidence_ids"
+   ],
+   "title": "Claim",
+   "type": "object"
+  },
+  "Hypothesis": {
+   "additionalProperties": false,
+   "properties": {
+    "contradicting_evidence_ids": {
+     "default": [],
+     "items": {
+      "type": "string"
+     },
+     "title": "Contradicting Evidence Ids",
+     "type": "array"
+    },
+    "supporting_evidence_ids": {
+     "default": [],
+     "items": {
+      "type": "string"
+     },
+     "title": "Supporting Evidence Ids",
+     "type": "array"
+    },
+    "text": {
+     "maxLength": 2000,
+     "title": "Text",
+     "type": "string"
+    }
+   },
+   "required": [
+    "text"
+   ],
+   "title": "Hypothesis",
+   "type": "object"
+  }
+ },
+ "additionalProperties": false,
+ "properties": {
+  "model": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "title": "Model"
+  },
+  "output": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/AgentOutput"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "problems": {
+   "default": [],
+   "items": {
+    "type": "string"
+   },
+   "title": "Problems",
+   "type": "array"
+  },
+  "provider": {
+   "title": "Provider",
+   "type": "string"
+  },
+  "status": {
+   "enum": [
+    "completed",
+    "review_required"
+   ],
+   "title": "Status",
+   "type": "string"
+  },
+  "tokens_used": {
+   "title": "Tokens Used",
+   "type": "integer"
+  }
+ },
+ "required": [
+  "status",
+  "output",
+  "provider",
+  "model",
+  "tokens_used"
+ ],
+ "title": "AgentResult",
+ "type": "object"
+}

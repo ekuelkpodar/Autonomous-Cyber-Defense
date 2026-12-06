@@ -1,0 +1,36 @@
+{
+ "additionalProperties": false,
+ "properties": {
+  "confidence": {
+   "default": 1.0,
+   "maximum": 1,
+   "minimum": 0,
+   "title": "Confidence",
+   "type": "number"
+  },
+  "dependency_type": {
+   "default": "runtime",
+   "title": "Dependency Type",
+   "type": "string"
+  },
+  "depends_on": {
+   "title": "Depends On",
+   "type": "string"
+  },
+  "redundant": {
+   "default": false,
+   "title": "Redundant",
+   "type": "boolean"
+  },
+  "service": {
+   "title": "Service",
+   "type": "string"
+  }
+ },
+ "required": [
+  "service",
+  "depends_on"
+ ],
+ "title": "DependencyIn",
+ "type": "object"
+}

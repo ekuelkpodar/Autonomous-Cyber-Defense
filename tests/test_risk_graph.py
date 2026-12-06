@@ -1,0 +1,172 @@
+"""T07 / T08 / T14 / T18 (graph rebuild part)."""
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from packages.core.db import execute, rows, scalar
+from packages.graph.projection import project_tenant, reconcile
+from packages.risk.scenario import simulate
+from packages.risk.scoring import MIN_COVERAGE, MODEL_VERSION, WEIGHTS, RiskInputs, score
+
+inputs = st.builds(
+    RiskInputs,
+    cvss_score=st.none() | st.floats(0, 10), epss=st.none() | st.floats(0, 1),
+    criticality=st.none() | st.integers(1, 5), internet_exposed=st.none() | st.booleans(),
+    control_gap=st.none() | st.floats(0, 1), kev_listed=st.booleans())
+
+
+def test_t07_score_is_deterministic_and_explains_missing_inputs():
+    full = RiskInputs(cvss_score=9.1, epss=0.42, criticality=5, internet_exposed=True, control_gap=1.0)
+    a, b = score(full), score(full)
+    assert a == b and a["model_version"] == MODEL_VERSION and a["coverage"] == 1.0 and a["uncertainty"] == "low"
+    assert a["score"] == round(100 * (0.25 * 0.91 + 0.25 * 0.42 + 0.20 * 1 + 0.15 * 1 + 0.15 * 1), 2) == 83.25
+    partial = score(RiskInputs(cvss_score=9.1, criticality=5, internet_exposed=True))
+    assert partial["missing_inputs"] == ["control_gap", "exploitability"] and partial["coverage"] == 0.6
+    assert partial["uncertainty"] == "high" and "Missing inputs: control_gap, exploitability" in partial["explanation"]
+    none = score(RiskInputs(cvss_score=9.1))
+    assert none["score"] is None and none["uncertainty"] == "insufficient_data" and none["coverage"] < MIN_COVERAGE
+    # KEV is a separate flag, never an invented probability.
+    assert score(RiskInputs(cvss_score=5, criticality=3, internet_exposed=False, kev_listed=True))["score"] == \
+        score(RiskInputs(cvss_score=5, criticality=3, internet_exposed=False))["score"]
+    # Unknown exposure is not treated as exposed or as not exposed.
+    assert score(RiskInputs(cvss_score=5, criticality=3, epss=0.1))["components"]["exposure"] is None
+    assert abs(sum(WEIGHTS.values()) - 1.0) < 1e-9
+
+
+@given(inputs)
+def test_t07_score_bounded_and_repeatable(i):
+    r = score(i)
+    assert r == score(i)
+    assert r["score"] is None or 0.0 <= r["score"] <= 100.0
+    assert 0.0 <= r["coverage"] <= 1.0
+
+
+@given(inputs, st.floats(0, 10))
+def test_t07_monotonic_in_severity(i, higher):
+    if i.cvss_score is None or higher < i.cvss_score:
+        return
+    lo, hi = score(i), score(RiskInputs(**{**i.__dict__, "cvss_score": higher}))
+    if lo["score"] is not None:
+        assert hi["score"] >= lo["score"] - 0.01
+
+
+def test_t07_api_exposes_coverage_and_uncertainty(tenant_a):
+    tenant_a.seed()
+    body = tenant_a.get("/risk/assessments").json()
+    r = body["items"][0]
+    assert r["model_version"] == MODEL_VERSION and r["coverage"] == 0.85 and r["inputs"]["missing_inputs"] == ["control_gap"]
+    assert r["kev_flag"] is True and r["uncertainty"] == "low" and "Not a probability" in body["model"]["disclaimer"]
+    first = r["score"]
+    # Confirming the reported drift on the SAME asset is the only thing that supplies control_gap.
+    with tenant_a.conn() as c:
+        from packages.risk.service import recompute
+        recompute(c, tenant_a.id)
+    assert tenant_a.get("/risk/assessments").json()["items"][0]["score"] == first
+
+
+SVC = {s: {"name": s.upper(), "criticality": 3} for s in "abcde"}
+
+
+def dep(s, d, redundant=False, confidence=1.0):
+    return {"service_id": s, "depends_on_id": d, "redundant": redundant, "confidence": confidence, "dependency_type": "runtime"}
+
+
+def test_t14_scenario_with_cycle_terminates_and_follows_documented_edges_only():
+    deps = [dep("b", "a"), dep("c", "b", confidence=0.5), dep("a", "c"), dep("d", "b", redundant=True)]  # a->b->c->a cycle
+    r = simulate(SVC, deps, ["a"])
+    got = {x["service_id"]: x for x in r["affected"]}
+    assert set(got) == {"a", "b", "c", "d"} and "e" not in got            # e has no documented dependency
+    assert got["c"]["path"] == ["a", "b", "c"] and got["c"]["confidence"] == 0.5 and got["c"]["depth"] == 2
+    assert got["d"]["impact"] == "degraded" and got["b"]["impact"] == "disrupted"
+    assert simulate(SVC, deps, ["a"], honor_redundancy=False)["degraded_count"] == 0
+    assert r == simulate(SVC, list(reversed(deps)), ["a"])                 # deterministic
+    shallow = simulate(SVC, deps, ["a"], max_depth=1)
+    assert {x["service_id"] for x in shallow["affected"]} == {"a", "b"} and shallow["truncated_at_max_depth"]
+    assert simulate(SVC, deps, ["unknown"])["affected"] == []
+
+
+def test_t14_scenario_api(tenant_a, tenant_b):
+    tenant_a.seed(events=False)
+    tenant_b.seed(events=False)
+    svc = {s["external_id"]: s["id"] for s in tenant_a.get("/services").json()["items"]}
+    r = tenant_a.post("/risk/scenarios", {"name": "identity outage", "disrupted_service_ids": [svc["svc-identity"]]})
+    assert r.status_code == 201
+    names = [(a["name"], a["impact"], a["confidence"]) for a in r.json()["with_redundancy"]["affected"]]
+    assert names == [("Identity Service (synthetic)", "disrupted", 1.0), ("Customer Portal (synthetic)", "disrupted", 0.9)]
+    assert "Not a prediction" in r.json()["disclaimer"]
+    assert tenant_b.post("/risk/scenarios", {"name": "cross tenant", "disrupted_service_ids": [svc["svc-identity"]]}).status_code == 404
+
+
+def test_t08_projection_replay_after_crash_is_consistent(tenant_a, engines):
+    tenant_a.seed()
+    _admin, app = engines
+    with tenant_a.conn() as c:
+        base = reconcile(c)
+        assert base["consistent"] and base["projected_nodes"] > 15
+        counts = (scalar(c, "SELECT count(*) FROM graph_nodes"), scalar(c, "SELECT count(*) FROM graph_edges"))
+    # Simulated crash: the projection transaction does its writes, then dies before commit.
+    with pytest.raises(RuntimeError), tenant_a.conn() as c:
+        execute(c, "DELETE FROM graph_edges")
+        project_tenant(c, tenant_a.id)
+        raise RuntimeError("worker crashed before commit")
+    for _ in range(3):  # replay any number of times
+        with tenant_a.conn() as c:
+            project_tenant(c, tenant_a.id)
+    with tenant_a.conn() as c:
+        assert (scalar(c, "SELECT count(*) FROM graph_nodes"), scalar(c, "SELECT count(*) FROM graph_edges")) == counts
+        assert reconcile(c)["consistent"]
+
+
+def test_t08_expired_lease_is_reclaimed(tenant_a, engines):
+    from packages.core.outbox import enqueue
+    from workers.outbox import run_once
+    _admin, app = engines
+    with tenant_a.conn() as c:
+        enqueue(c, tenant_a.id, "graph.project", dedup_key="graph.project")
+    with app.begin() as c:  # a worker claims the message and then dies
+        claimed = rows(c, "SELECT * FROM claim_outbox('dead-worker', 50, 60)")
+        assert any(str(m["tenant_id"]) == tenant_a.id for m in claimed)
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT status FROM outbox") == "processing"
+        # New changes enqueue a fresh message instead of being coalesced into the in-flight one.
+        enqueue(c, tenant_a.id, "graph.project", dedup_key="graph.project")
+        assert scalar(c, "SELECT count(*) FROM outbox") == 2
+        execute(c, "UPDATE outbox SET lease_until = now() - interval '1 second' WHERE status = 'processing'")
+    for m in [m for m in claimed if str(m["tenant_id"]) != tenant_a.id]:  # hand back anything else we grabbed
+        with app.begin() as c:
+            c.exec_driver_sql("SELECT set_config('app.tenant_id', %s, true)", (str(m["tenant_id"]),))
+            c.exec_driver_sql("UPDATE outbox SET status = 'pending', lease_until = NULL WHERE id = %s", (m["id"],))
+    run_once(app)
+    with tenant_a.conn() as c:
+        assert {r["status"] for r in rows(c, "SELECT status FROM outbox")} == {"done"}
+
+
+def test_t18_graph_can_be_rebuilt_from_source_tables(tenant_a):
+    tenant_a.seed()
+    with tenant_a.conn() as c:
+        execute(c, "DELETE FROM graph_edges")
+        execute(c, "DELETE FROM graph_nodes")
+        assert not reconcile(c)["consistent"]
+        project_tenant(c, tenant_a.id)
+        assert reconcile(c)["consistent"]
+
+
+def test_graph_queries_are_bounded_and_carry_provenance(tenant_a):
+    tenant_a.seed()
+    web = f"Asset:{tenant_a.asset_id('demo-web-01')}"
+    g = tenant_a.get("/graph/neighborhood", params={"node_key": web, "hops": 2}).json()
+    labels = {n["label"] for n in g["nodes"]}
+    assert {"Asset", "SoftwareComponent", "VulnerabilityFinding", "Vulnerability", "BusinessService", "Alert", "Identity"} <= labels
+    rels = {(e["src_key"].split(":")[0], e["rel"], e["dst_key"].split(":")[0]) for e in g["edges"]}
+    assert {("Asset", "HAS_FINDING", "VulnerabilityFinding"), ("VulnerabilityFinding", "REFERENCES", "Vulnerability"),
+            ("Asset", "SUPPORTS", "BusinessService"), ("BusinessService", "DEPENDS_ON", "BusinessService")} <= rels
+    vuln = next(n for n in g["nodes"] if n["label"] == "Vulnerability")
+    assert vuln["namespace"] == "synthetic" and vuln["data_label"] == "synthetic" and vuln["props"]["source"] == "synthetic-advisories"
+    finding_edge = next(e for e in g["edges"] if e["rel"] == "HAS_FINDING")
+    assert finding_edge["asserted"] is False and finding_edge["inference_rule_version"] == "matcher-1.0" and finding_edge["observed_at"]
+    small = tenant_a.get("/graph/neighborhood", params={"node_key": web, "hops": 5, "limit": 2}).json()
+    assert small["truncated"] is True and len(small["edges"]) == 2
+    assert tenant_a.get("/graph/neighborhood", params={"node_key": web, "hops": 6}).status_code == 422
+    assert tenant_a.get("/graph/neighborhood", params={"node_key": web, "limit": 501}).status_code == 422
+    only = tenant_a.get("/graph/neighborhood", params={"node_key": web, "rel": ["SUPPORTS"]}).json()
+    assert {e["rel"] for e in only["edges"]} == {"SUPPORTS"}

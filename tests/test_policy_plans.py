@@ -1,0 +1,271 @@
+"""T11 / T12 / T13 / T16: policy denial, approval integrity, idempotent plans, evidence export."""
+import io
+import zipfile
+
+import pytest
+
+from apps.api.settings import DEV_EXPORT_KEY
+from packages.core.cases import verify_bundle
+from packages.core.db import execute, rows, scalar
+from packages.domain.states import (
+    FUTURE_EXECUTION_STATES,
+    PLAN_TRANSITIONS,
+    InvalidTransition,
+    assert_transition,
+)
+from packages.policy.engine import PERMISSIONS, PolicyConfig, authorize, evaluate_plan
+from packages.policy.registry import ACTIONS
+
+pytestmark = pytest.mark.security
+STD = [{"id": "1", "safety_class": "standard"}]
+OT = [{"id": "2", "safety_class": "ot"}]
+
+
+def ev(action, targets=STD, role="analyst", n=None, stop=False, cfg=PolicyConfig()):
+    return evaluate_plan(action_type=action, actor_role=role, targets=targets,
+                         requested_target_count=len(targets) if n is None else n, emergency_stop=stop, config=cfg)
+
+
+def test_t11_policy_default_deny_matrix():
+    assert ev("request_account_review").allow and ev("request_account_review").rule == "r2_internal_simulation"
+    assert ev("no_such_action").rule == "unknown_action"
+    assert ev("isolate_endpoint").rule == "class_ceiling"                    # R3 denied in MVP
+    assert ev("modify_firewall_rule").rule == "class_ceiling"
+    assert ev("ot_setpoint_change").rule == "r4_prohibited"
+    assert ev("request_account_review", n=2).rule == "target_out_of_scope"   # a target outside the tenant
+    assert ev("request_account_review", targets=[]).rule == "target_out_of_scope"
+    for role in ("viewer", "auditor", "approver", None, "root"):
+        assert ev("request_account_review", role=role).rule == "role_denied"
+    assert ev("recommend_isolation_review", targets=OT).rule == "safety_observation_only"
+    # Even if a future build raised the class ceiling, these independent rules still deny.
+    future = PolicyConfig(max_allowed_class="R3")
+    assert ev("isolate_endpoint", cfg=future).allow
+    assert ev("isolate_endpoint", cfg=future, stop=True).rule == "emergency_stop"
+    assert ev("isolate_endpoint", cfg=future, targets=OT).rule == "safety_observation_only"
+    assert ev("ot_setpoint_change", cfg=PolicyConfig(max_allowed_class="R4")).rule == "r4_prohibited"
+    assert not authorize("analyst", "made.up").allow and not authorize(None, "tenant.read").allow
+    assert all(cls in ("R0", "R1", "R2") for cls, _ in PERMISSIONS.values())
+    assert not any(a.external_write for a in ACTIONS.values() if a.policy_class == "R2")
+
+
+def test_state_machine_has_no_execution_path():
+    for s in FUTURE_EXECUTION_STATES:
+        assert s not in PLAN_TRANSITIONS
+        with pytest.raises(InvalidTransition):
+            assert_transition("APPROVED", s)
+    with pytest.raises(InvalidTransition):
+        assert_transition("DRAFT", "APPROVED")
+    with pytest.raises(InvalidTransition):
+        assert_transition("VALIDATED", "VERIFIED_SIMULATION")
+    assert PLAN_TRANSITIONS["VERIFIED_SIMULATION"] == set()
+
+
+def body(t, action="recommend_isolation_review", asset="demo-web-01", key="plan-key-0001", **over):
+    return {"action_type": action, "target_asset_ids": [t.asset_id(asset)],
+            "rationale": "Synthetic test rationale for the proposed review.", "expected_outcome": "Owner reviews the asset.",
+            "rollback_description": "No external change is made; nothing to roll back.", "idempotency_key": key, **over}
+
+
+def to_review(t, **kw):
+    plan = t.post("/plans", body(t, **kw)).json()
+    assert plan["state"] == "VALIDATED", plan
+    plan = t.post(f"/plans/{plan['id']}/simulate").json()
+    assert plan["state"] == "REVIEW_REQUIRED", plan
+    return plan
+
+
+def test_happy_path_ends_in_verified_simulation_never_executed(tenant_a):
+    tenant_a.seed()
+    plan = to_review(tenant_a)
+    sim = plan["simulation_summary"]
+    assert sim["mode"] == "simulation" and sim["executed"] is False and sim["external_changes"] == "none"
+    assert [a["name"] for a in sim["impact"]["affected"]] == ["Customer Portal (synthetic)"]
+    r = tenant_a.post(f"/plans/{plan['id']}/review", {"decision": "approve", "digest": plan["approval_digest"]}, role="approver")
+    assert r.status_code == 200 and r.json()["outcome"] == "approved_verified"
+    assert r.json()["plan"]["state"] == "VERIFIED_SIMULATION"
+    trail = [a["action"] for a in tenant_a.get("/audit", role="auditor", params={"object_id": plan["id"]}).json()["items"]]
+    assert trail[::-1] == ["plan.draft", "plan.validated", "plan.simulated", "plan.review_required", "plan.approved", "plan.verified_simulation"]
+    assert not any(s in str(trail).upper() for s in ("EXECUT", "SUCCEEDED"))
+    # Terminal: cannot be simulated or reviewed again.
+    assert tenant_a.post(f"/plans/{plan['id']}/simulate").status_code == 409
+    again = tenant_a.post(f"/plans/{plan['id']}/review", {"decision": "approve", "digest": plan["approval_digest"]}, role="approver")
+    assert again.status_code == 409 and again.json()["outcome"] == "refused_invalid_state"
+
+
+def test_t11_external_ot_and_kill_switch_are_denied_via_api(tenant_a, tenant_b):
+    tenant_a.seed(events=False)
+    r = tenant_a.post("/plans", body(tenant_a, action="isolate_endpoint", key="t11-external-1")).json()
+    assert r["state"] == "DENIED" and r["policy_decision"]["rule"] == "class_ceiling"
+    r = tenant_a.post("/plans", body(tenant_a, action="ot_setpoint_change", key="t11-r4-0001")).json()
+    assert r["state"] == "DENIED" and r["policy_decision"]["rule"] == "r4_prohibited"
+    # Observation-only OT asset: denied, and an approver cannot override.
+    tenant_b.post("/imports/assets", {"assets": [{"external_id": "plc-1", "name": "PLC", "asset_type": "plc", "safety_class": "ot"}]})
+    r = tenant_b.post("/plans", body(tenant_b, asset="plc-1", key="t11-ot-00001")).json()
+    assert r["state"] == "DENIED" and r["policy_decision"]["rule"] == "safety_observation_only"
+    rv = tenant_b.post(f"/plans/{r['id']}/review", {"decision": "approve", "digest": "0" * 64}, role="tenant_admin")
+    assert rv.status_code == 409 and rv.json()["outcome"] == "refused_invalid_state" and rv.json()["plan"]["state"] == "DENIED"
+    assert tenant_b.post(f"/plans/{r['id']}/simulate").status_code == 409
+    # Asset reclassified as safety-critical AFTER validation: re-evaluation at simulate denies.
+    p = tenant_a.post("/plans", body(tenant_a, key="t11-reclass-1")).json()
+    with tenant_a.conn() as c:
+        execute(c, "UPDATE assets SET safety_class = 'safety_critical' WHERE external_id = 'demo-web-01'")
+    assert tenant_a.post(f"/plans/{p['id']}/simulate").json()["state"] == "DENIED"
+    denied = tenant_a.get("/audit", role="auditor", params={"action": "plan.denied"}).json()["items"]
+    assert len(denied) == 3 and all(d["decision"] == "deny" and d["policy_version"] for d in denied)
+    # Emergency stop is an admin-only, audited switch.
+    assert tenant_a.post("/admin/emergency-stop", {"active": True}, role="tenant_admin").json() == {"emergency_stop": True}
+    assert tenant_a.get("/overview").json()["emergency_stop"] is True
+    assert tenant_a.post("/plans", body(tenant_a, action="isolate_endpoint", asset="demo-idp-01", key="t11-stop-0001")).json()["state"] == "DENIED"
+    # No route exists that could execute anything.
+    paths = tenant_a.client.get("/api/v1/openapi.json").json()["paths"]
+    assert not [p for p in paths if "execute" in p or "rollback" in p]
+
+
+def test_t12_tampered_expired_same_actor_and_wrong_role_approvals(tenant_a, tenant_b):
+    tenant_a.seed()
+    tenant_b.seed(events=False)
+    # wrong digest
+    p1 = to_review(tenant_a, key="t12-digest-01")
+    r = tenant_a.post(f"/plans/{p1['id']}/review", {"decision": "approve", "digest": "f" * 64}, role="approver")
+    assert r.status_code == 409 and r.json()["outcome"] == "refused_digest_mismatch" and r.json()["plan"]["state"] == "INVALID"
+    # plan altered after simulation (targets widened directly in the database)
+    p2 = to_review(tenant_a, key="t12-tamper-01")
+    with tenant_a.conn() as c:
+        execute(c, "UPDATE action_plans SET target_asset_ids = target_asset_ids || CAST(:x AS jsonb) WHERE id = :i",
+                x=f'["{tenant_a.asset_id("demo-idp-01")}"]', i=p2["id"])
+    r = tenant_a.post(f"/plans/{p2['id']}/review", {"decision": "approve", "digest": p2["approval_digest"]}, role="approver")
+    assert r.json()["outcome"] == "refused_digest_mismatch" and r.json()["plan"]["state"] == "INVALID"
+    # author approving their own plan
+    p3 = tenant_a.post("/plans", body(tenant_a, key="t12-self-0001"), role="tenant_admin").json()
+    p3 = tenant_a.post(f"/plans/{p3['id']}/simulate", role="tenant_admin").json()
+    r = tenant_a.post(f"/plans/{p3['id']}/review", {"decision": "approve", "digest": p3["approval_digest"]}, role="tenant_admin")
+    assert r.json()["outcome"] == "refused_same_actor" and r.json()["plan"]["state"] == "REVIEW_REQUIRED"
+    # analyst role cannot review at all
+    assert tenant_a.post(f"/plans/{p3['id']}/review", {"decision": "approve", "digest": p3["approval_digest"]}).status_code == 403
+    # expired
+    p4 = to_review(tenant_a, key="t12-expire-01")
+    with tenant_a.conn() as c:
+        execute(c, "UPDATE action_plans SET expires_at = now() - interval '1 minute' WHERE id = :i", i=p4["id"])
+    r = tenant_a.post(f"/plans/{p4['id']}/review", {"decision": "approve", "digest": p4["approval_digest"]}, role="approver")
+    assert r.json()["outcome"] == "refused_expired" and r.json()["plan"]["state"] == "EXPIRED"
+    # wrong tenant: another tenant's approver, even with the right digest
+    p5 = to_review(tenant_a, key="t12-tenant-01")
+    r = tenant_b.post(f"/plans/{p5['id']}/review", {"decision": "approve", "digest": p5["approval_digest"]}, role="approver")
+    assert r.status_code == 404
+    assert tenant_a.get(f"/plans/{p5['id']}").json()["state"] == "REVIEW_REQUIRED"
+    # state changed between simulation and approval -> verification fails, never "verified"
+    with tenant_a.conn() as c:
+        execute(c, "DELETE FROM asset_services WHERE asset_id = :a", a=tenant_a.asset_id("demo-web-01"))
+    r = tenant_a.post(f"/plans/{p5['id']}/review", {"decision": "approve", "digest": p5["approval_digest"]}, role="approver")
+    assert r.json()["outcome"] == "approved_verification_failed" and r.json()["plan"]["state"] == "FAILED"
+    # every refusal is recorded and audited
+    with tenant_a.conn() as c:
+        outcomes = sorted(r["outcome"] for r in rows(c, "SELECT outcome FROM plan_reviews"))
+        assert outcomes == ["approved", "refused_digest_mismatch", "refused_digest_mismatch", "refused_expired", "refused_same_actor"]
+        assert scalar(c, "SELECT count(*) FROM audit_log WHERE action IN ('plan.invalid','plan.expired','plan.review_refused','plan.failed') AND decision = 'deny'") == 5
+    # explicit reject
+    p6 = to_review(tenant_a, asset="demo-idp-01", key="t12-reject-01")
+    r = tenant_a.post(f"/plans/{p6['id']}/review", {"decision": "reject", "digest": p6["approval_digest"], "comment": "not needed"}, role="approver")
+    assert r.status_code == 200 and r.json()["plan"]["state"] == "REJECTED"
+
+
+def test_t13_duplicate_plan_submission_is_one_logical_plan(tenant_a):
+    tenant_a.seed(events=False)
+    b = body(tenant_a, action="open_patch_review", key="t13-dup-00001")
+    first = tenant_a.post("/plans", b)
+    second = tenant_a.post("/plans", b)
+    assert (first.status_code, second.status_code) == (201, 200) and first.json()["id"] == second.json()["id"]
+    conflict = tenant_a.post("/plans", {**b, "rationale": "A different rationale under the same key."})
+    assert conflict.status_code == 409 and conflict.json()["error"]["code"] == "idempotency_conflict"
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM action_plans") == 1
+        assert scalar(c, "SELECT count(*) FROM audit_log WHERE action = 'plan.draft'") == 1
+    # Simulating twice does not create a second simulation or review cycle.
+    assert tenant_a.post(f"/plans/{first.json()['id']}/simulate").json()["state"] == "REVIEW_REQUIRED"
+    assert tenant_a.post(f"/plans/{first.json()['id']}/simulate").status_code == 409
+    # Unknown fields (e.g. a smuggled command) are rejected by the schema.
+    assert tenant_a.post("/plans", {**b, "idempotency_key": "t13-cmd-00001", "command": "rm -rf /"}).status_code == 422
+    # Precondition failure: no open finding on the target -> FAILED, not reviewable.
+    p = tenant_a.post("/plans", body(tenant_a, action="open_patch_review", asset="demo-idp-01", key="t13-pre-00001")).json()
+    assert tenant_a.post(f"/plans/{p['id']}/simulate").json()["state"] == "FAILED"
+
+
+def test_t16_export_manifest_verifies_and_contains_no_other_tenant_data(tenant_a, tenant_b):
+    tenant_a.seed()
+    tenant_b.seed()
+    def case(t):
+        alerts = t.get("/alerts").json()["items"]
+        inc = t.post("/incidents", {"title": f"Case for {t.slug}", "severity": "high", "alert_ids": [a["id"] for a in alerts]}).json()
+        t.post("/evidence", {"content_text": f"analyst note for {t.slug}", "classification": "internal", "incident_id": inc["id"]})
+        return inc
+    inc_a, inc_b = case(tenant_a), case(tenant_b)
+    plan = to_review(tenant_a, key="t16-plan-0001", incident_id=inc_a["id"])
+    exp = tenant_a.post("/exports", {"incident_id": inc_a["id"]})
+    assert exp.status_code == 201 and "path" not in exp.json()
+    dl = tenant_a.get(f"/exports/{exp.json()['id']}/download")
+    assert dl.status_code == 200 and dl.headers["content-type"] == "application/zip"
+    res = verify_bundle(dl.content, DEV_EXPORT_KEY)
+    assert res == {"ok": True, "problems": [], "signature_checked": True, "files": 7, "tenant_id": tenant_a.id}
+    z = zipfile.ZipFile(io.BytesIO(dl.content))
+    everything = b"".join(z.read(n) for n in z.namelist()).decode()
+    assert tenant_b.id not in everything and tenant_b.slug not in everything and inc_b["id"] not in everything
+    assert plan["id"] in everything and f"analyst note for {tenant_a.slug}" in everything and "fixture://auth/001" in everything
+    # Tampering is detected: by file hash, and by signature if the manifest is rewritten.
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as out:
+        for n in z.namelist():
+            out.writestr(n, z.read(n).replace(b"high", b"low ") if n == "incident.json" else z.read(n))
+    assert verify_bundle(buf.getvalue(), DEV_EXPORT_KEY)["problems"] == ["hash mismatch incident.json"]
+    assert verify_bundle(dl.content, "wrong-key")["problems"] == ["manifest signature invalid"]
+    # Other tenants cannot download it; viewers cannot export.
+    assert tenant_b.get(f"/exports/{exp.json()['id']}/download").status_code == 404
+    assert tenant_a.post("/exports", {"incident_id": inc_a["id"]}, role="viewer").status_code == 403
+
+
+def test_incident_workflow_and_timeline(tenant_a):
+    tenant_a.seed()
+    alerts = tenant_a.get("/alerts").json()["items"]
+    inc = tenant_a.post("/incidents", {"title": "Workflow case", "severity": "high", "alert_ids": [a["id"] for a in alerts]}).json()
+    d = tenant_a.get(f"/incidents/{inc['id']}").json()
+    kinds = [t["kind"] for t in d["timeline"]]
+    assert kinds.count("event") == 7 and kinds.count("alert") == 3 and "case" in kinds
+    assert d["timeline"] == sorted(d["timeline"], key=lambda t: t["at"])
+    assert all(t["evidence_ref"] for t in d["timeline"] if t["kind"] == "event")
+    assert all(a["status"] == "acknowledged" for a in d["alerts"])
+    assert tenant_a.patch(f"/incidents/{inc['id']}", {"status": "contained_simulated"}).status_code == 409
+    assert tenant_a.patch(f"/incidents/{inc['id']}", {"status": "investigating"}).status_code == 200
+    assert tenant_a.patch(f"/incidents/{inc['id']}", {"status": "closed", "disposition": "benign"}).json()["status"] == "closed"
+    ev = tenant_a.post("/evidence", {"uri": "s3://bucket/x", "sha256": "a" * 64, "classification": "internal",
+                                      "valid_until": "2020-01-01T00:00:00Z"}).json()
+    assert tenant_a.post("/evidence", {"classification": "internal"}).status_code == 422
+    assert tenant_a.post("/evidence", {"content_text": "x", "sha256": "b" * 64, "classification": "internal"}).status_code == 422
+    listed = {e["id"]: e for e in tenant_a.get("/evidence").json()["items"]}
+    assert listed[ev["id"]]["expired"] is True  # T15 groundwork: expired evidence is flagged, never a pass
+
+
+def test_api_contract_errors_pagination_and_catalogs(tenant_a):
+    tenant_a.seed()
+    r = tenant_a.get("/assets/not-a-uuid")
+    assert r.status_code == 404 and set(r.json()["error"]) == {"code", "message", "request_id", "details"}
+    assert r.headers["x-request-id"] == r.json()["error"]["request_id"]
+    p1 = tenant_a.get("/events", params={"limit": 3}).json()
+    p2 = tenant_a.get("/events", params={"limit": 3, "cursor": p1["next_cursor"]}).json()
+    p3 = tenant_a.get("/events", params={"limit": 3, "cursor": p2["next_cursor"]}).json()
+    ids = [e["id"] for p in (p1, p2, p3) for e in p["items"]]
+    assert len(ids) == len(set(ids)) == 8 and p3["next_cursor"] is None
+    assert tenant_a.get("/events", params={"cursor": "garbage"}).status_code == 400
+    assert len(tenant_a.get("/events", params={"q": "drift"}).json()["items"]) == 1
+    assert len(tenant_a.get("/events", params={"event_class": "authentication", "outcome": "failure"}).json()["items"]) == 6
+    caps = tenant_a.get("/capabilities").json()["items"]
+    assert len(caps) == 100 and {c["status"] for c in caps} == {"planned", "fixture-only"}
+    assert sum(c["status"] != "planned" for c in caps) == 16
+    assert all(c["implementation"] and c["acceptance_tests"] for c in caps if c["status"] != "planned")
+    tools = tenant_a.get("/tools").json()["items"]
+    assert len(tools) == 100 and [t["name"] for t in tools if t["integration_status"] != "planned"] == ["Known Exploited Vulnerabilities (KEV)"]
+    assert tenant_a.client.get("/api/v1/health/live").json() == {"status": "ok"}
+    assert tenant_a.client.get("/api/v1/health/ready").json()["status"] == "ready"
+    feeds = {f["connector_id"]: f for f in tenant_a.get("/connectors").json()["feeds"]}
+    assert feeds["synthetic-advisories"]["freshness"] == "static_fixture" and feeds["synthetic-advisories"]["data_classification"] == "synthetic"
+    r = tenant_a.post("/connectors/synthetic-advisories/sync", role="tenant_admin")
+    assert r.status_code == 200 and r.json()["status"] == "unchanged"
+    assert tenant_a.post("/connectors/nope/sync", role="tenant_admin").status_code == 404

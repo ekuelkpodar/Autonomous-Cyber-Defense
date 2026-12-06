@@ -1,0 +1,41 @@
+{
+ "data_label": "synthetic",
+ "source": "synthetic-fixture:demo-b-inventory",
+ "services": [
+  {
+   "external_id": "svc-b-plant-historian",
+   "name": "Plant Historian (synthetic)",
+   "owner": "ops",
+   "criticality": 4
+  }
+ ],
+ "assets": [
+  {
+   "external_id": "b-historian-01",
+   "name": "Tenant B historian 01",
+   "asset_type": "server",
+   "environment": "production",
+   "owner": "ops",
+   "criticality": 4,
+   "internet_exposed": false,
+   "tags": [
+    "synthetic"
+   ],
+   "services": [
+    "svc-b-plant-historian"
+   ]
+  },
+  {
+   "external_id": "b-plc-01",
+   "name": "Tenant B PLC 01 (observation-only)",
+   "asset_type": "plc",
+   "environment": "ot",
+   "owner": "ops",
+   "criticality": 5,
+   "safety_class": "ot",
+   "tags": [
+    "synthetic"
+   ]
+  }
+ ]
+}

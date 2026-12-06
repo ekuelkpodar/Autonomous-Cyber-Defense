@@ -1,0 +1,27 @@
+{
+  "source_id": "synthetic-advisories",
+  "dataset_version": "fixture-1",
+  "classification": "synthetic",
+  "license": "Project fixture, not real vulnerability data",
+  "note": "SYNTHETIC. These advisories, products and identifiers do not exist. The kev_listed flag on FIXTURE-ADV-0001 is a synthetic stand-in so the KEV detection rule can be demonstrated offline; it is NOT a CISA KEV entry.",
+  "advisories": [
+    {
+      "external_id": "FIXTURE-ADV-0001",
+      "title": "SYNTHETIC: authentication bypass in ExampleCorp Demo Web Server",
+      "description": "Synthetic fixture advisory for demonstration and tests. Not a real vulnerability.",
+      "cvss_score": 9.1, "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N", "cvss_source": "synthetic-fixture",
+      "epss": 0.42, "epss_date": "2026-12-01",
+      "kev_listed": true, "kev_date_added": "2026-11-20",
+      "affected": [{"vendor": "examplecorp", "product": "demo_web_server", "version_start_including": "2.0.0", "version_end_excluding": "2.4.5"}]
+    },
+    {
+      "external_id": "FIXTURE-ADV-0002",
+      "title": "SYNTHETIC: information disclosure in ExampleCorp Demo Agent",
+      "description": "Synthetic fixture advisory for demonstration and tests. Not a real vulnerability.",
+      "cvss_score": 5.3, "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N", "cvss_source": "synthetic-fixture",
+      "epss": null, "epss_date": null,
+      "kev_listed": false, "kev_date_added": null,
+      "affected": [{"vendor": "examplecorp", "product": "demo_agent", "version_start_including": "1.0.0", "version_end_excluding": "1.2.0"}]
+    }
+  ]
+}

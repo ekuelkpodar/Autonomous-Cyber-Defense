@@ -1,0 +1,83 @@
+{
+ "additionalProperties": false,
+ "properties": {
+  "action_type": {
+   "title": "Action Type",
+   "type": "string"
+  },
+  "expected_outcome": {
+   "maxLength": 2000,
+   "minLength": 5,
+   "title": "Expected Outcome",
+   "type": "string"
+  },
+  "expires_in_minutes": {
+   "default": 240,
+   "maximum": 10080,
+   "minimum": 5,
+   "title": "Expires In Minutes",
+   "type": "integer"
+  },
+  "idempotency_key": {
+   "maxLength": 200,
+   "minLength": 8,
+   "title": "Idempotency Key",
+   "type": "string"
+  },
+  "incident_id": {
+   "anyOf": [
+    {
+     "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Incident Id"
+  },
+  "rationale": {
+   "maxLength": 5000,
+   "minLength": 10,
+   "title": "Rationale",
+   "type": "string"
+  },
+  "rollback_description": {
+   "maxLength": 2000,
+   "minLength": 5,
+   "title": "Rollback Description",
+   "type": "string"
+  },
+  "supporting_evidence_ids": {
+   "default": [],
+   "items": {
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "type": "string"
+   },
+   "maxItems": 100,
+   "title": "Supporting Evidence Ids",
+   "type": "array"
+  },
+  "target_asset_ids": {
+   "items": {
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "type": "string"
+   },
+   "maxItems": 50,
+   "minItems": 1,
+   "title": "Target Asset Ids",
+   "type": "array"
+  }
+ },
+ "required": [
+  "action_type",
+  "target_asset_ids",
+  "rationale",
+  "expected_outcome",
+  "rollback_description",
+  "idempotency_key"
+ ],
+ "title": "PlanCreate",
+ "type": "object"
+}

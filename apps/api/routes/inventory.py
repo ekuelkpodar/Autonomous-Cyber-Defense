@@ -1,0 +1,154 @@
+import csv
+import io
+from typing import Any
+
+from fastapi import APIRouter, Depends, Query, Request
+
+from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
+from packages.connectors.ingest import import_events, import_inventory
+from packages.core.db import rows
+from packages.domain.contracts import EventBatch
+
+router = APIRouter(tags=["inventory and telemetry"])
+
+
+@router.get("/assets")
+def list_assets(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None,
+                q: str | None = Query(default=None, max_length=100), asset_type: str | None = None):
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, """
+        SELECT a.*, (SELECT count(*) FROM vulnerability_findings f WHERE f.asset_id = a.id AND f.status = 'open') AS open_findings,
+               (SELECT count(*) FROM alerts al WHERE al.asset_id = a.id AND al.status <> 'closed') AS active_alerts,
+               (SELECT coalesce(json_agg(s.name ORDER BY s.name), '[]') FROM asset_services x
+                  JOIN business_services s ON s.id = x.service_id WHERE x.asset_id = a.id) AS services
+        FROM assets a WHERE (CAST(:q AS text) IS NULL OR a.name ILIKE '%' || :q || '%' OR a.external_id ILIKE '%' || :q || '%')
+          AND (CAST(:ty AS text) IS NULL OR a.asset_type = :ty)""", {"q": q, "ty": asset_type}, limit, cursor, alias="a")
+
+
+@router.get("/assets/{asset_id}")
+def get_asset(asset_id: str, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("tenant.read")
+    a = get_or_404(ctx.conn, "assets", asset_id, "Asset")
+    a["components"] = rows(ctx.conn, "SELECT id, name, vendor, product, component_version, provenance FROM software_components WHERE asset_id = :a", a=a["id"])
+    a["risk"] = rows(ctx.conn, "SELECT * FROM risk_assessments WHERE asset_id = :a ORDER BY score DESC NULLS LAST", a=a["id"])
+    return a
+
+
+@router.get("/services")
+def list_services(ctx: Ctx = Depends(get_ctx)):
+    ctx.require("tenant.read")
+    return {"items": rows(ctx.conn, "SELECT * FROM business_services ORDER BY name"),
+            "dependencies": rows(ctx.conn, "SELECT service_id, depends_on_id, dependency_type, redundant, confidence FROM service_dependencies")}
+
+
+@router.post("/imports/assets", status_code=201)
+async def post_inventory(request: Request, ctx: Ctx = Depends(get_ctx)):
+    """Inventory bundle as JSON, or a CSV of assets (header: external_id,name,asset_type,...)."""
+    ctx.require("inventory.import")
+    ctype = request.headers.get("content-type", "").split(";")[0].strip()
+    raw = await request.body()
+    if len(raw) > ctx.settings.max_request_bytes:
+        raise ApiError(413, "payload_too_large", "Request body is too large.")
+    bundle: dict[str, Any]
+    if ctype == "text/csv":
+        try:
+            recs = list(csv.DictReader(io.StringIO(raw.decode("utf-8"))))
+        except UnicodeDecodeError:
+            raise ApiError(400, "invalid_body", "CSV must be UTF-8.") from None
+        for r in recs:
+            for k in ("criticality",):
+                if r.get(k):
+                    r[k] = int(r[k]) if r[k].isdigit() else r[k]
+            if r.get("internet_exposed") not in (None, ""):
+                r["internet_exposed"] = {"true": True, "false": False}.get(str(r["internet_exposed"]).lower(), r["internet_exposed"])
+            for k in ("tags", "services"):
+                r[k] = [x for x in (r.get(k) or "").split("|") if x]
+            for k in [k for k, v in r.items() if v == ""]:
+                del r[k]
+        bundle = {"assets": recs, "source": "csv-import"}
+    elif ctype == "application/json":
+        import json
+        try:
+            bundle = json.loads(raw)
+        except ValueError:
+            raise ApiError(400, "invalid_body", "Body is not valid JSON.") from None
+        if not isinstance(bundle, dict) or any(not isinstance(bundle.get(k, []), list) for k in
+                                               ("assets", "services", "dependencies", "identities", "components")):
+            raise ApiError(422, "validation_error", "Expected an object with list sections.")
+        if bundle.get("data_label", "imported") not in ("synthetic", "imported"):
+            raise ApiError(422, "validation_error", "data_label must be 'synthetic' or 'imported'.")
+    else:
+        raise ApiError(415, "unsupported_media_type", "Use application/json or text/csv.")
+    return import_inventory(ctx.conn, ctx.tenant_id, ctx.user_id, bundle, ctx.request_id)
+
+
+@router.post("/imports/events", status_code=201)
+def post_events(body: EventBatch, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("events.import")
+    return import_events(ctx.conn, ctx.tenant_id, ctx.tenant["slug"], ctx.user_id, body.events, ctx.request_id)
+
+
+@router.get("/imports")
+def list_imports(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None):
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, "SELECT * FROM import_jobs WHERE true", {}, limit, cursor)
+
+
+@router.get("/quarantine")
+def list_quarantine(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None):
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, "SELECT id, kind, reason, raw_sha256, import_job_id, resolved, created_at FROM quarantine WHERE true",
+                    {}, limit, cursor)
+
+
+@router.get("/events")
+def list_events(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None,
+                q: str | None = Query(default=None, max_length=200), event_class: str | None = None,
+                asset_id: str | None = None, outcome: str | None = None):
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, """
+        SELECT e.id, e.event_id, e.source, e.schema_version, e.observed_at, e.ingested_at, e.event_class, e.outcome,
+               e.severity, e.asset_id, a.name AS asset_name, a.external_id AS asset_external_id, e.attributes,
+               e.evidence_ref, e.classification, e.raw_sha256, e.created_at
+        FROM events e JOIN assets a ON a.id = e.asset_id
+        WHERE (CAST(:q AS text) IS NULL OR e.search @@ plainto_tsquery('simple', :q))
+          AND (CAST(:c AS text) IS NULL OR e.event_class = :c)
+          AND (CAST(:o AS text) IS NULL OR e.outcome = :o)
+          AND (CAST(:a AS text) IS NULL OR e.asset_id::text = :a)""",
+                    {"q": q, "c": event_class, "o": outcome, "a": asset_id}, limit, cursor, col="observed_at", alias="e")
+
+
+@router.get("/vulnerabilities")
+def list_vulns(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None,
+               q: str | None = Query(default=None, max_length=100), kev: bool | None = None,
+               namespace: str | None = None):
+    """Shared reference namespace (public and clearly labelled synthetic records). No tenant data."""
+    ctx.require("reference.read")
+    return paginate(ctx.conn, """
+        SELECT v.id, v.external_id, v.namespace, v.title, v.vendor, v.product, v.cvss_score, v.cvss_source, v.epss,
+               v.kev_listed, v.kev_date_added, v.kev_due_date, v.created_at, d.source_id, d.dataset_version, d.retrieved_at
+        FROM vulnerabilities v LEFT JOIN reference_datasets d ON d.id = v.dataset_id
+        WHERE (CAST(:q AS text) IS NULL OR v.external_id ILIKE '%' || :q || '%' OR v.title ILIKE '%' || :q || '%'
+               OR v.product ILIKE '%' || :q || '%')
+          AND (CAST(:kev AS boolean) IS NULL OR v.kev_listed = :kev)
+          AND (CAST(:ns AS text) IS NULL OR v.namespace = :ns)""", {"q": q, "kev": kev, "ns": namespace},
+                    limit, cursor, alias="v")
+
+
+@router.get("/findings")
+def list_findings(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None,
+                  status: str | None = None, asset_id: str | None = None):
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, """
+        SELECT f.id, f.status, f.match_basis, f.confidence, f.first_seen, f.last_seen, f.created_at, f.provenance,
+               f.asset_id, a.name AS asset_name, a.external_id AS asset_external_id, a.data_label AS asset_data_label,
+               c.name AS component_name, c.component_version,
+               v.external_id AS vulnerability, v.namespace AS vulnerability_namespace, v.title AS vulnerability_title,
+               v.cvss_score, v.epss, v.kev_listed, d.source_id AS vulnerability_source, d.retrieved_at AS source_retrieved_at,
+               r.score AS risk_score, r.coverage AS risk_coverage, r.uncertainty AS risk_uncertainty, r.explanation AS risk_explanation
+        FROM vulnerability_findings f JOIN assets a ON a.id = f.asset_id
+        JOIN software_components c ON c.id = f.component_id JOIN vulnerabilities v ON v.id = f.vulnerability_id
+        LEFT JOIN reference_datasets d ON d.id = v.dataset_id
+        LEFT JOIN risk_assessments r ON r.finding_id = f.id
+        WHERE (CAST(:s AS text) IS NULL OR f.status = :s) AND (CAST(:a AS text) IS NULL OR f.asset_id::text = :a)""",
+                    {"s": status, "a": asset_id}, limit, cursor, alias="f")

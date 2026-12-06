@@ -1,0 +1,107 @@
+{
+ "$defs": {
+  "EvidenceItem": {
+   "additionalProperties": false,
+   "properties": {
+    "data": {
+     "additionalProperties": true,
+     "title": "Data",
+     "type": "object"
+    },
+    "id": {
+     "title": "Id",
+     "type": "string"
+    },
+    "kind": {
+     "title": "Kind",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "kind",
+    "data"
+   ],
+   "title": "EvidenceItem",
+   "type": "object"
+  }
+ },
+ "additionalProperties": false,
+ "properties": {
+  "actor_id": {
+   "title": "Actor Id",
+   "type": "string"
+  },
+  "allowed_read_scope": {
+   "items": {
+    "type": "string"
+   },
+   "title": "Allowed Read Scope",
+   "type": "array"
+  },
+  "budget_tokens": {
+   "default": 4000,
+   "maximum": 20000,
+   "minimum": 1,
+   "title": "Budget Tokens",
+   "type": "integer"
+  },
+  "deadline_seconds": {
+   "default": 10.0,
+   "exclusiveMinimum": 0,
+   "maximum": 60,
+   "title": "Deadline Seconds",
+   "type": "number"
+  },
+  "evidence": {
+   "items": {
+    "$ref": "#/$defs/EvidenceItem"
+   },
+   "title": "Evidence",
+   "type": "array"
+  },
+  "evidence_ids": {
+   "items": {
+    "type": "string"
+   },
+   "title": "Evidence Ids",
+   "type": "array"
+  },
+  "model_policy": {
+   "default": "mock-only",
+   "enum": [
+    "mock-only",
+    "approved-provider"
+   ],
+   "title": "Model Policy",
+   "type": "string"
+  },
+  "request_id": {
+   "title": "Request Id",
+   "type": "string"
+  },
+  "task_type": {
+   "enum": [
+    "incident_summary",
+    "alert_triage"
+   ],
+   "title": "Task Type",
+   "type": "string"
+  },
+  "tenant_id": {
+   "title": "Tenant Id",
+   "type": "string"
+  }
+ },
+ "required": [
+  "tenant_id",
+  "request_id",
+  "actor_id",
+  "task_type",
+  "allowed_read_scope",
+  "evidence_ids",
+  "evidence"
+ ],
+ "title": "AgentRequest",
+ "type": "object"
+}

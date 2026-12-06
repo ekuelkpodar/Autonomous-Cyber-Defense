@@ -1,0 +1,35 @@
+"""Create two fresh, empty tenants for the browser test and write tenant-specific fixture copies.
+Prints JSON with the slugs and file paths. Uses whatever database ACIP_DATABASE_* points at."""
+import json
+import sys
+import tempfile
+import uuid
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from apps.api.settings import get_settings  # noqa: E402
+from packages.connectors.feeds import SyntheticAdvisoryConnector, sync_feed  # noqa: E402
+from packages.core.db import get_engine, tenant_conn  # noqa: E402
+from packages.core.provision import ensure_tenant, ensure_user  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+s = get_settings()
+admin, app = get_engine(s.database_admin_url), get_engine(s.database_url)
+out = {}
+tmp = Path(tempfile.mkdtemp(prefix="acip-e2e-"))
+for key in ("a", "b"):
+    slug = f"e2e-{key}-{uuid.uuid4().hex[:6]}"
+    tid = ensure_tenant(admin, slug, f"E2E tenant {key.upper()}", is_demo=True)
+    for local, role in (("analyst", "analyst"), ("approver", "approver"), ("auditor", "auditor")):
+        ensure_user(admin, tid, f"{local}@{slug}.example", local, role)
+    with tenant_conn(app, tid) as conn:
+        sync_feed(conn, tid, SyntheticAdvisoryConnector())
+    out[key] = slug
+events = json.loads((ROOT / "fixtures/synthetic/demo_a_events.json").read_text())
+for e in events["events"]:
+    e["tenant_id"] = out["a"]
+(tmp / "events.json").write_text(json.dumps(events))
+out["events"] = str(tmp / "events.json")
+out["inventory"] = str(ROOT / "fixtures/synthetic/demo_a_inventory.json")
+print(json.dumps(out))

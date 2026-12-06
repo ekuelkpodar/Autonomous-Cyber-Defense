@@ -1,0 +1,112 @@
+# Threat model (STRIDE-style)
+
+Scope: the P1 MVP as implemented. "Verified by" names the automated test; "Not verified" marks a
+mitigation that exists only as design or configuration. Model compliance is never treated as a security
+boundary.
+
+## Assets
+
+Tenant telemetry and inventory; evidence artifacts; audit log; approval records; signing keys (JWT,
+export); database credentials; shared reference data integrity.
+
+## Actors
+
+| Actor | Trust |
+|---|---|
+| Tenant user (viewer, analyst, approver, auditor, tenant_admin) | Authenticated; limited to own tenant and role |
+| User of another tenant | Authenticated but hostile towards other tenants |
+| Unauthenticated network client | Untrusted |
+| Data source (event exporter, inventory file, public feed) | Untrusted content, including text aimed at a model |
+| Model provider (future) | Untrusted output; potential data recipient |
+| Platform operator with owner database role | Trusted; actions outside application audit |
+| Compromised application process / app database credential | Assumed possible; blast radius must be bounded |
+
+## Trust boundaries and threats
+
+### 1. Browser ↔ API
+
+| Threat | Mitigation | Verified by |
+|---|---|---|
+| Spoofed or forged token (S) | HS256 signature, required claims, expiry; user status and token version checked per request | `test_unauthenticated_and_forged_tokens_rejected` |
+| Stale privilege after role change or revocation (E) | Role read from DB each request; token version bump on role change or revoke | `test_t19_role_change_and_token_revocation` |
+| Privilege escalation across roles (E) | `authorize(role, permission)` default deny on every route; denials audited | `test_roles_are_enforced_and_denials_audited` |
+| Object enumeration across tenants (I) | RLS makes other tenants' rows invisible; uniform 404 | `test_t04_tenant_b_cannot_read_tenant_a_objects` |
+| Oversized or abusive requests (D) | Body size limit, per-credential rate limit, bounded page sizes and batch sizes | Partly: limits exist; no load test |
+| Development login reachable in production (S) | Startup refusal and 404 in production mode | `test_production_refuses_dev_defaults` |
+| XSS via imported text (T/I) | React escapes all rendered values; no `dangerouslySetInnerHTML`; `nosniff` header | Not verified by a dedicated test; no CSP header yet |
+
+### 2. API ↔ database / graph
+
+| Threat | Mitigation | Verified by |
+|---|---|---|
+| Tenant breakout through a missing filter (I) | Forced RLS with `USING` and `WITH CHECK`; non-owner role; no tenant context means zero rows | `test_t04_database_rls_fails_closed`, `test_t04_lists_only_contain_own_tenant` |
+| Cross-tenant write (T) | `WITH CHECK` rejects rows for another tenant | `test_t04_database_rls_fails_closed` |
+| SQL injection (T/E) | Bound parameters only; identifiers are code constants; no model- or user-generated SQL | Code review; `test_api_contract_errors_pagination_and_catalogs` exercises filters |
+| Graph query exhaustion (D) | Typed templates, hop ≤5, edge limit ≤500, 2 s statement timeout | `test_graph_queries_are_bounded_and_carry_provenance` |
+| Audit tampering by the application (T/R) | App role has INSERT/SELECT only; per-tenant hash chain | `test_audit_log_is_append_only_for_app_role` |
+| Audit tampering by the owner role (T/R) | **Not mitigated in the MVP.** The chain detects edits that do not recompute later hashes; an owner can rewrite the whole chain | Not verified. Needs independently protected retention storage |
+
+### 3. Ingestion ↔ external feeds and tenant uploads
+
+| Threat | Mitigation | Verified by |
+|---|---|---|
+| Payload claims another tenant (S) | Tenant comes from the session; mismatching payload tenant is quarantined | `test_t03_invalid_and_cross_tenant_events_are_quarantined_not_dropped` |
+| Malformed or hostile records (T/D) | Strict schemas, unknown fields rejected, per-record quarantine, batch and body limits | same; `test_t03_invalid_inventory_records_quarantined` |
+| Poisoned public feed (T) | Per-record validation; dataset hash, version and retrieval time recorded; KEV sets only a flag, never a score; failed parse leaves prior data unchanged | `test_t03_malformed_feed_records_quarantined_and_stale_feed_visible` |
+| SSRF through connector URLs (E/I) | Fixed URL per connector; host allowlist, HTTPS only, default port only, no redirects, size cap; live fetch off by default | `test_feed_fetch_refuses_urls_outside_the_allowlist` |
+| Replay and duplicates (T) | Unique (tenant, source, event id); dataset sha256; alert dedup keys | `test_t02_*` |
+| One tenant altering shared reference data (T) | Sync reads only the bundled snapshot or the allowlisted source; no tenant-supplied content reaches shared tables | Design; partially covered by feed tests |
+| Archive bombs / deep JSON (D) | No archive parsing exists; body size limit | Not separately tested |
+
+### 4. Worker ↔ evidence store
+
+| Threat | Mitigation | Verified by |
+|---|---|---|
+| Duplicate or lost job (T/D) | Transactional outbox, leases, at-least-once with idempotent handlers, backoff, dead-letter | `test_t03_failed_job_retries_durably_then_dead_letters`, `test_t08_*` |
+| Forged or altered evidence (T/R) | Server-computed sha256; supplied hash must match content; custody entries; export manifest hashes and HMAC | `test_t16_export_manifest_verifies_and_contains_no_other_tenant_data` |
+| Cross-tenant evidence in an export (I) | Export queries run under the caller's RLS scope; paths are per tenant | same |
+| Artifact files readable on disk (I) | **Not mitigated**: local volume, no encryption at rest in development | Not verified |
+
+### 5. Agent gateway ↔ model provider
+
+| Threat | Mitigation | Verified by |
+|---|---|---|
+| Prompt injection in telemetry or feeds (T/E) | Evidence is a separate data field; gateway has no tools; output never triggers actions | `test_t09_injected_instruction_is_treated_as_data` |
+| Model recommends a harmful action (E) | Recommendations must be registered internal action types; policy denies external actions regardless | `test_t09_model_recommending_external_action_is_rejected_and_policy_still_denies` |
+| Fabricated claims (T) | Every claim must cite evidence ids present in the request | `test_t10_invalid_output_yields_review_required` |
+| Provider outage or malformed output (D) | Timeout, schema validation; result is `review_required` | `test_t10_*` |
+| Secrets or personal data sent to a provider (I) | Redaction of emails, credentials, keys, tokens before the call | `test_t20_no_sentinel_reaches_provider_payload_or_logs` |
+| Cost exhaustion (D) | Token budget per request | `test_t10_provider_unavailable_timeout_scope_and_budget` |
+
+Residual: redaction is pattern-based and will miss personal data that does not look like the patterns
+(names, free-text addresses). No real provider is connected, so egress policy is untested.
+
+### 6. Policy ↔ plan workflow
+
+| Threat | Mitigation | Verified by |
+|---|---|---|
+| Out-of-scope, OT or external action (E) | Fixed-order default-deny rules; R3 ceiling; R4 prohibited; OT rule independent of ceiling | `test_t11_*` |
+| Approval replay or tampering (T/S) | Digest over plan, scope, policy version, expiry and simulation; mismatch invalidates the plan | `test_t12_*` |
+| Self-approval (E) | Author ≠ approver; approver role required | `test_t12_*` |
+| Stale approval (T) | Expiry; policy re-evaluated at simulate and review; re-simulation must match | `test_t12_*` |
+| Duplicate submission (T) | Idempotency key with request hash | `test_t13_*` |
+| Simulation presented as execution (R) | No execution states exist; UI and export label simulation | `test_state_machine_has_no_execution_path`, e2e |
+
+### 7. Administrator ↔ audit export
+
+| Threat | Mitigation | Verified by |
+|---|---|---|
+| Export altered after creation (T) | Per-file sha256 in manifest; HMAC over manifest | `test_t16_*` |
+| Signing key shared between signer and verifier (R) | **Limitation**: HMAC proves integrity to key holders, not origin to third parties | Not mitigated; asymmetric signing is backlog |
+
+## Cross-cutting gaps (not yet addressed)
+
+- No TLS termination, encryption at rest, secret manager integration or network egress restriction:
+  these are deployment concerns for Phase 3.
+- No dependency vulnerability scan, license check, SBOM, secret scanning or signed artifacts in CI.
+- No Content-Security-Policy header.
+- Rate limiting is per process.
+- Compromise of the application credential exposes all tenants' data to an attacker who can set
+  `app.tenant_id` freely. RLS protects against application bugs, not against a stolen app credential.
+  Sensitive deployments need per-tenant databases or credentials.
+- Backup, restore and retention/deletion procedures are documented only as intent (see runbook).

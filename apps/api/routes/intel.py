@@ -1,0 +1,211 @@
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import JSONResponse
+
+from apps.api.deps import ApiError, Ctx, get_ctx, paginate
+from apps.api.settings import Settings, get_settings
+from packages.connectors.feeds import FEED_IDS, get_connector, sync_feed
+from packages.connectors.ingest import match_findings
+from packages.core.audit import audit
+from packages.core.db import get_engine, jdump, one, plain, rows, scalar
+from packages.core.outbox import enqueue
+from packages.detection.rules import RULES
+from packages.domain.contracts import ScenarioCreate
+from packages.graph import query as gq
+from packages.graph.projection import reconcile
+from packages.policy.engine import POLICY_VERSION
+from packages.risk.scenario import simulate
+from packages.risk.scoring import MODEL_VERSION, WEIGHTS
+
+router = APIRouter(tags=["intelligence"])
+ROOT = Path(__file__).resolve().parents[3]
+
+
+@router.get("/health/live")
+def live():
+    return {"status": "ok"}
+
+
+@router.get("/health/ready")
+def ready(settings: Settings = Depends(get_settings)):
+    checks = {}
+    try:
+        with get_engine(settings.database_url).connect() as conn:
+            checks["database"] = "ok" if scalar(conn, "SELECT 1") == 1 else "failed"
+            checks["schema"] = "ok" if scalar(conn, "SELECT to_regclass('public.audit_log') IS NOT NULL") else "not migrated"
+    except Exception:  # noqa: BLE001
+        checks["database"] = "unreachable"
+    ok = all(v == "ok" for v in checks.values())
+    return JSONResponse({"status": "ready" if ok else "not_ready", "checks": checks}, 200 if ok else 503)
+
+
+@router.get("/capabilities")
+def capabilities(ctx: Ctx = Depends(get_ctx)):
+    ctx.require("reference.read")
+    return json.loads((ROOT / "catalog/capabilities.json").read_text())
+
+
+@router.get("/tools")
+def tools(ctx: Ctx = Depends(get_ctx)):
+    ctx.require("reference.read")
+    return json.loads((ROOT / "catalog/tools.json").read_text())
+
+
+@router.get("/detection-rules")
+def detection_rules(ctx: Ctx = Depends(get_ctx)):
+    ctx.require("reference.read")
+    return {"items": [r.__dict__ for r in RULES]}
+
+
+@router.get("/overview")
+def overview(ctx: Ctx = Depends(get_ctx)):
+    """Real counts from the tenant's records. Nothing here is hard-coded."""
+    ctx.require("tenant.read")
+    c = ctx.conn
+    grouped = lambda sql: {r["k"]: r["n"] for r in rows(c, sql)}  # noqa: E731
+    return {
+        "generated_at": datetime.now(UTC),
+        "assets": scalar(c, "SELECT count(*) FROM assets"),
+        "assets_with_owner_and_criticality": scalar(c, "SELECT count(*) FROM assets WHERE owner IS NOT NULL AND criticality IS NOT NULL"),
+        "services": scalar(c, "SELECT count(*) FROM business_services"),
+        "events": scalar(c, "SELECT count(*) FROM events"),
+        "latest_event_observed_at": scalar(c, "SELECT max(observed_at) FROM events"),
+        "latest_event_ingested_at": scalar(c, "SELECT max(ingested_at) FROM events"),
+        "findings_by_status": grouped("SELECT status AS k, count(*) AS n FROM vulnerability_findings GROUP BY 1"),
+        "alerts_by_status": grouped("SELECT status AS k, count(*) AS n FROM alerts GROUP BY 1"),
+        "open_alerts_by_severity": grouped("SELECT severity AS k, count(*) AS n FROM alerts WHERE status <> 'closed' GROUP BY 1"),
+        "incidents_by_status": grouped("SELECT status AS k, count(*) AS n FROM incidents GROUP BY 1"),
+        "plans_by_state": grouped("SELECT state AS k, count(*) AS n FROM action_plans GROUP BY 1"),
+        "quarantined_unresolved": scalar(c, "SELECT count(*) FROM quarantine WHERE NOT resolved"),
+        "outbox_backlog": scalar(c, "SELECT count(*) FROM outbox WHERE status IN ('pending','processing')"),
+        "outbox_dead": scalar(c, "SELECT count(*) FROM outbox WHERE status = 'dead'"),
+        "data_labels": grouped("SELECT data_label AS k, count(*) AS n FROM assets GROUP BY 1"),
+        "emergency_stop": ctx.tenant["emergency_stop"],
+        "policy_version": POLICY_VERSION,
+        "reference_datasets": _datasets(ctx),
+    }
+
+
+def _datasets(ctx: Ctx) -> list[dict]:
+    out = []
+    for cid in FEED_IDS:
+        spec = get_connector(cid).spec
+        ds = one(ctx.conn, "SELECT * FROM reference_datasets WHERE source_id = :s ORDER BY loaded_at DESC LIMIT 1", s=cid)
+        state = one(ctx.conn, "SELECT status, last_sync_at, last_error FROM connector_state WHERE connector_id = :c", c=cid)
+        age_h = (datetime.now(UTC) - ds["retrieved_at"]).total_seconds() / 3600 if ds else None
+        if ds is None:
+            freshness = "never_loaded"
+        elif spec.freshness_slo_hours is None:
+            freshness = "static_fixture"
+        else:
+            freshness = "fresh" if age_h <= spec.freshness_slo_hours else "stale"
+        out.append({"connector_id": cid, "title": spec.title, "mode": "live" if ctx.settings.allow_live_feeds and spec.allowed_hosts else spec.mode,
+                    "data_classification": spec.data_classification, "integration_status": spec.integration_status,
+                    "license": spec.license, "freshness_slo_hours": spec.freshness_slo_hours,
+                    "freshness": freshness, "age_hours": round(age_h, 1) if age_h is not None else None,
+                    "dataset": plain(ds) if ds else None, "tenant_sync": plain(state) if state else None})
+    return out
+
+
+@router.get("/connectors")
+def connectors(ctx: Ctx = Depends(get_ctx)):
+    ctx.require("tenant.read")
+    catalog = json.loads((ROOT / "catalog/tools.json").read_text())
+    return {"feeds": _datasets(ctx),
+            "imports": [
+                {"connector_id": "tenant-inventory-import", "title": "Tenant inventory (JSON / CSV import)",
+                 "integration_status": "fixture-only", "mode": "import",
+                 "last_job": one(ctx.conn, "SELECT status, accepted, quarantined, finished_at FROM import_jobs WHERE kind = 'inventory' ORDER BY created_at DESC LIMIT 1")},
+                {"connector_id": "normalized-event-import", "title": "Security events (normalized JSON v1.0)",
+                 "integration_status": "fixture-only", "mode": "import",
+                 "last_job": one(ctx.conn, "SELECT status, accepted, duplicates, quarantined, finished_at FROM import_jobs WHERE kind = 'events' ORDER BY created_at DESC LIMIT 1")}],
+            "planned": [t for t in catalog["items"] if t["integration_status"] == "planned" and t.get("priority")]}
+
+
+@router.post("/connectors/{connector_id}/sync")
+def sync(connector_id: str, ctx: Ctx = Depends(get_ctx)):
+    """Approved read-only refresh of a shared reference feed from its bundled snapshot (or the
+    allowlisted live source when ACIP_ALLOW_LIVE_FEEDS=true)."""
+    ctx.require("connector.sync")
+    if connector_id not in FEED_IDS:
+        raise ApiError(404, "not_found", "Connector not found.")
+    connector = get_connector(connector_id, live=ctx.settings.allow_live_feeds)
+    try:
+        result = sync_feed(ctx.conn, ctx.tenant_id, connector)
+    except Exception as e:  # noqa: BLE001 - source failure is reported, never faked as success
+        raise ApiError(502, "source_unavailable", "The source could not be read; previous data is unchanged.",
+                       details={"error_type": type(e).__name__}) from None
+    result["finding_matches"] = match_findings(ctx.conn, ctx.tenant_id)
+    for topic in ("detect.findings", "risk.recompute", "graph.project"):
+        enqueue(ctx.conn, ctx.tenant_id, topic, dedup_key=topic)
+    audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="connector.sync", object_type="connector",
+          object_id=connector_id, reason=result["status"], after={"sha256": result["sha256"]}, correlation_id=ctx.request_id)
+    return result
+
+
+# ---- graph ----------------------------------------------------------------------------------
+@router.get("/graph/nodes")
+def graph_nodes(ctx: Ctx = Depends(get_ctx), label: str | None = None, q: str | None = Query(default=None, max_length=100),
+                limit: int = 50):
+    ctx.require("tenant.read")
+    return {"items": gq.search_nodes(ctx.conn, label, q, limit)}
+
+
+@router.get("/graph/neighborhood")
+def graph_neighborhood(node_key: str = Query(max_length=200), ctx: Ctx = Depends(get_ctx),
+                       hops: int = Query(default=gq.DEFAULT_HOPS, ge=1, le=gq.MAX_HOPS),
+                       limit: int = Query(default=gq.DEFAULT_LIMIT, ge=1, le=gq.MAX_LIMIT),
+                       rel: list[str] | None = Query(default=None)):
+    ctx.require("tenant.read")
+    result = gq.neighborhood(ctx.conn, node_key, hops, limit, rel)
+    if result is None:
+        raise ApiError(404, "not_found", "Graph node not found.")
+    return result
+
+
+@router.get("/graph/reconcile")
+def graph_reconcile(ctx: Ctx = Depends(get_ctx)):
+    ctx.require("tenant.read")
+    return reconcile(ctx.conn)
+
+
+# ---- risk -----------------------------------------------------------------------------------
+@router.get("/risk/assessments")
+def risk_assessments(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None):
+    ctx.require("tenant.read")
+    out = paginate(ctx.conn, """
+        SELECT r.*, a.name AS asset_name, a.external_id AS asset_external_id, v.external_id AS vulnerability,
+               v.namespace AS vulnerability_namespace, f.status AS finding_status
+        FROM risk_assessments r JOIN assets a ON a.id = r.asset_id
+        JOIN vulnerability_findings f ON f.id = r.finding_id JOIN vulnerabilities v ON v.id = f.vulnerability_id
+        WHERE true""", {}, limit, cursor, alias="r")
+    out["model"] = {"version": MODEL_VERSION, "weights": WEIGHTS,
+                    "disclaimer": "Heuristic priority for ordering review work. Not a probability or financial estimate."}
+    return out
+
+
+@router.post("/risk/scenarios", status_code=201)
+def risk_scenario(body: ScenarioCreate, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("risk.simulate")
+    services = {str(s["id"]): s for s in rows(ctx.conn, "SELECT id, name, criticality, rto_minutes FROM business_services")}
+    unknown = [s for s in body.disrupted_service_ids if s not in services]
+    if unknown:
+        raise ApiError(404, "not_found", "One or more services were not found.")
+    deps = [{"service_id": str(d["service_id"]), "depends_on_id": str(d["depends_on_id"]), "redundant": d["redundant"],
+             "confidence": float(d["confidence"]), "dependency_type": d["dependency_type"]}
+            for d in rows(ctx.conn, "SELECT * FROM service_dependencies")]
+    result = {"seed": body.seed, "deterministic": True,
+              "with_redundancy": simulate(services, deps, body.disrupted_service_ids, body.max_depth, True),
+              "without_redundancy": simulate(services, deps, body.disrupted_service_ids, body.max_depth, False),
+              "recommended_investigation": "Confirm the documented dependencies with service owners before relying on this result.",
+              "disclaimer": "What-if over documented dependencies. Not a prediction of real cascading failure."}
+    row = one(ctx.conn, """INSERT INTO risk_scenarios (tenant_id, name, request, result, model_version, actor_id)
+                           VALUES (:t, :n, CAST(:rq AS jsonb), CAST(:rs AS jsonb), :mv, :a) RETURNING id, created_at""",
+              t=ctx.tenant_id, n=body.name, rq=jdump(body.model_dump()), rs=jdump(result),
+              mv=result["with_redundancy"]["model_version"], a=ctx.user_id)
+    audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="risk.scenario", object_type="risk_scenario",
+          object_id=str(row["id"]), correlation_id=ctx.request_id)
+    return {"id": row["id"], "name": body.name, **result}

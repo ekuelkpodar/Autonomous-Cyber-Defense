@@ -1,0 +1,99 @@
+"""Outbox worker: leased, idempotent, at-least-once processing with dead-lettering.
+
+Messages are claimed across tenants through a narrow SECURITY DEFINER function; every handler
+then runs inside that message's tenant RLS scope. Handler work and the acknowledgement commit
+together, so a crash before commit simply lets the lease expire and the message be replayed.
+"""
+import logging
+import os
+import socket
+import threading
+import time
+from collections.abc import Callable
+from typing import Any
+
+from sqlalchemy import Connection, Engine
+
+from packages.core.db import execute, rows, tenant_conn
+from packages.detection.engine import detect_events, detect_findings
+from packages.graph.projection import project_tenant
+from packages.risk.service import recompute
+
+log = logging.getLogger("acip.worker")
+MAX_ATTEMPTS = 5
+LEASE_SECONDS = 60
+
+Handler = Callable[[Connection, str, dict[str, Any]], Any]
+HANDLERS: dict[str, Handler] = {
+    "detect.events": lambda c, t, p: detect_events(c, t, p["import_job_id"]),
+    "detect.findings": lambda c, t, p: detect_findings(c, t),
+    "risk.recompute": lambda c, t, p: recompute(c, t),
+    "graph.project": lambda c, t, p: project_tenant(c, t),
+}
+
+
+def run_once(engine: Engine, worker_id: str | None = None, limit: int = 20,
+             handlers: dict[str, Handler] | None = None) -> int:
+    """Claim and process up to ``limit`` messages. Returns the number processed successfully."""
+    handlers = handlers or HANDLERS
+    worker_id = worker_id or f"{socket.gethostname()}:{os.getpid()}"
+    with engine.begin() as conn:
+        claimed = rows(conn, "SELECT * FROM claim_outbox(:w, :l, :s)", w=worker_id, l=limit, s=LEASE_SECONDS)
+    done = 0
+    for msg in claimed:
+        tenant_id = str(msg["tenant_id"])
+        try:
+            with tenant_conn(engine, tenant_id) as conn:
+                handler = handlers.get(msg["topic"])
+                if handler is None:
+                    raise KeyError(f"no handler for topic {msg['topic']}")
+                handler(conn, tenant_id, msg["payload"])
+                execute(conn, "UPDATE outbox SET status = 'done', processed_at = now(), lease_owner = NULL, "
+                              "lease_until = NULL, updated_at = now() WHERE id = :i", i=msg["id"])
+            done += 1
+        except Exception as e:  # noqa: BLE001 - failure is recorded and retried with backoff
+            log.warning("outbox message %s failed (attempt %s): %s", msg["id"], msg["attempts"], type(e).__name__)
+            with tenant_conn(engine, tenant_id) as conn:
+                dead = msg["attempts"] >= MAX_ATTEMPTS
+                execute(conn, """UPDATE outbox SET status = :st, last_error = :err, lease_owner = NULL,
+                                   lease_until = NULL, updated_at = now(),
+                                   available_at = now() + make_interval(secs => :backoff) WHERE id = :i""",
+                        st="dead" if dead else "pending", err=f"{type(e).__name__}: {e}"[:500],
+                        backoff=min(2 ** msg["attempts"], 300), i=msg["id"])
+    return done
+
+
+def drain(engine: Engine, max_rounds: int = 50) -> int:
+    """Process until no immediately-available message remains (used by tests, seed and demo)."""
+    total = 0
+    for _ in range(max_rounds):
+        n = run_once(engine)
+        total += n
+        if n == 0:
+            break
+    return total
+
+
+def run_forever(engine: Engine, stop: threading.Event, interval: float = 1.0) -> None:
+    while not stop.is_set():
+        try:
+            if run_once(engine) == 0:
+                stop.wait(interval)
+        except Exception:  # noqa: BLE001
+            log.exception("worker loop error")
+            stop.wait(interval * 5)
+
+
+if __name__ == "__main__":
+    from apps.api.settings import get_settings
+    from packages.core.db import get_engine
+
+    logging.basicConfig(level=logging.INFO)
+    s = get_settings()
+    s.assert_safe()
+    ev = threading.Event()
+    try:
+        run_forever(get_engine(s.database_url), ev)
+    except KeyboardInterrupt:
+        ev.set()
+        time.sleep(0.1)

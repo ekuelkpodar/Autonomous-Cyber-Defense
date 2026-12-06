@@ -1,0 +1,50 @@
+from typing import Any
+
+from sqlalchemy import Connection
+
+from packages.core.db import execute, jdump, rows, scalar
+from packages.risk.scoring import RiskInputs, score
+
+
+def recompute(conn: Connection, tenant_id: str) -> int:
+    """Recompute risk assessments for every open or candidate finding of the tenant."""
+    n = 0
+    for f in rows(conn, """
+        SELECT f.id, f.asset_id, f.status, f.match_basis, a.criticality, a.internet_exposed,
+               v.external_id, v.cvss_score, v.epss, v.epss_date, v.kev_listed, v.namespace, v.updated_at AS vuln_updated
+        FROM vulnerability_findings f JOIN assets a ON a.id = f.asset_id
+        JOIN vulnerabilities v ON v.id = f.vulnerability_id WHERE f.status IN ('open','candidate')"""):
+        # Control gap counts only when an analyst confirmed a reported drift on the asset.
+        confirmed_drift = scalar(conn, """SELECT 1 FROM alerts WHERE asset_id = :a
+              AND rule_id = 'control-drift-reported' AND disposition = 'true_positive' AND status <> 'closed'
+              LIMIT 1""", a=f["asset_id"])
+        inputs = RiskInputs(
+            cvss_score=float(f["cvss_score"]) if f["cvss_score"] is not None else None,
+            epss=float(f["epss"]) if f["epss"] is not None else None,
+            criticality=f["criticality"], internet_exposed=f["internet_exposed"],
+            control_gap=1.0 if confirmed_drift else None, kev_listed=bool(f["kev_listed"]))
+        r = score(inputs)
+        explanation = r["explanation"]
+        if f["status"] == "candidate":
+            explanation = (f"CANDIDATE match ({f['match_basis']}): applicability is unverified and needs "
+                           f"review. " + explanation)
+        raw_inputs: dict[str, Any] = {
+            "vulnerability": f["external_id"], "vulnerability_namespace": f["namespace"],
+            "cvss_score": inputs.cvss_score, "epss": inputs.epss, "epss_date": f["epss_date"],
+            "criticality": inputs.criticality, "internet_exposed": inputs.internet_exposed,
+            "control_gap": inputs.control_gap, "kev_listed": inputs.kev_listed,
+            "finding_status": f["status"], "vulnerability_updated_at": f["vuln_updated"],
+            "missing_inputs": r["missing_inputs"]}
+        execute(conn, """
+            INSERT INTO risk_assessments (tenant_id, asset_id, finding_id, score, model_version, inputs,
+               components, coverage, kev_flag, explanation, uncertainty)
+            VALUES (:t, :a, :f, :s, :mv, CAST(:i AS jsonb), CAST(:c AS jsonb), :cov, :kev, :ex, :un)
+            ON CONFLICT (tenant_id, finding_id, model_version) DO UPDATE SET score = EXCLUDED.score,
+               inputs = EXCLUDED.inputs, components = EXCLUDED.components, coverage = EXCLUDED.coverage,
+               kev_flag = EXCLUDED.kev_flag, explanation = EXCLUDED.explanation,
+               uncertainty = EXCLUDED.uncertainty, computed_at = now(), updated_at = now()""",
+                t=tenant_id, a=f["asset_id"], f=f["id"], s=r["score"], mv=r["model_version"],
+                i=jdump(raw_inputs), c=jdump(r["components"]), cov=r["coverage"], kev=r["kev_flag"],
+                ex=explanation, un=r["uncertainty"])
+        n += 1
+    return n

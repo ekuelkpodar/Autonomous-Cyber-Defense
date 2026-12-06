@@ -1,0 +1,53 @@
+# Overrides applied on top of the 100-capability table parsed from docs/spec/platform-implementation-spec.md.
+# Allowed status values: planned | fixture-only | integrated read-only | validated | operationally approved
+# Anything not listed here is "planned". "fixture-only" means: implemented and tested against synthetic
+# fixtures and/or a bundled public snapshot; NOT validated on real tenant data or in production.
+defaults:
+  status: planned
+  owner: unassigned
+overrides:
+  "001": {status: fixture-only, policy_class: R1, inputs: [events, alerts], outputs: [alert queue, incident case],
+          implementation: [apps/api/routes/operations.py, packages/core/cases.py], tests: [T05, T17],
+          limitations: "Queue and case trace only; no autonomous disposition."}
+  "002": {status: fixture-only, policy_class: R1, inputs: [normalized events v1.0], outputs: [filtered event search],
+          implementation: [apps/api/routes/inventory.py], tests: [T04],
+          limitations: "PostgreSQL full-text over normalized events. Not a SIEM replacement; no retention tiers."}
+  "003": {status: fixture-only, policy_class: R2, inputs: [action plan], outputs: [audited state transitions],
+          implementation: [packages/workflows/plans.py, packages/domain/states.py], tests: [T11, T12, T13],
+          limitations: "Simulation only. No playbook performs an external action."}
+  "004": {status: fixture-only, policy_class: R2, inputs: [alerts], outputs: [deduplicated prioritized alerts with reasons],
+          implementation: [packages/detection/engine.py, packages/detection/rules.py], tests: [T02, T05]}
+  "005": {status: fixture-only, policy_class: R1, inputs: [incident], outputs: [timeline with evidence refs],
+          implementation: [packages/core/cases.py], tests: [T05, T17]}
+  "006": {status: fixture-only, policy_class: R0, inputs: [CISA KEV snapshot, synthetic advisories], outputs: [versioned vulnerabilities, freshness],
+          implementation: [packages/connectors/feeds.py], tests: [T02, T03],
+          limitations: "KEV is loaded from a bundled public snapshot (retrieval date recorded). Live fetch code exists behind an allowlist but is off by default and not covered by automated tests. NVD, EPSS and ATT&CK are not integrated."}
+  "010": {status: fixture-only, policy_class: R1, inputs: [inventory, findings], outputs: [asset-finding-vulnerability-service graph],
+          implementation: [packages/graph/projection.py, packages/graph/query.py], tests: [T04, T08],
+          limitations: "Control relationships are not modelled yet (P2)."}
+  "036": {status: fixture-only, policy_class: R1, inputs: [software components, advisories with affected ranges], outputs: [open or candidate findings],
+          implementation: [packages/detection/matching.py, packages/connectors/ingest.py], tests: [T06],
+          limitations: "Matches only advisories that declare vendor/product/version ranges (synthetic fixtures today). No NVD CPE applicability data."}
+  "040": {status: fixture-only, policy_class: R1, inputs: [finding, asset, vulnerability], outputs: [score, components, coverage, missing inputs],
+          implementation: [packages/risk/scoring.py, packages/risk/service.py], tests: [T07],
+          limitations: "Heuristic; not evaluated against historical analyst dispositions."}
+  "052": {status: fixture-only, policy_class: R2, inputs: [agent request], outputs: [validated result or review_required],
+          implementation: [packages/agents/gateway.py], tests: [T09, T10],
+          limitations: "Only a deterministic mock provider exists. The gateway exposes no tools."}
+  "071": {status: fixture-only, policy_class: R2, inputs: [alerts], outputs: [case state machine, simulated containment proposal],
+          implementation: [packages/core/cases.py, packages/workflows/plans.py], tests: [T17]}
+  "075": {status: fixture-only, policy_class: R2, inputs: [incident], outputs: [evidence bundle with manifest and signature],
+          implementation: [packages/core/cases.py, scripts/verify_export.py], tests: [T16],
+          limitations: "Machine-readable JSON bundle; no formatted human report yet. HMAC signature with a shared key."}
+  "080": {status: fixture-only, policy_class: R2, inputs: [service dependency graph], outputs: [scenario comparison with/without redundancy],
+          implementation: [packages/risk/scenario.py], tests: [T14],
+          limitations: "Delivered early (spec phase P2) because plan simulation needs it."}
+  "085": {status: fixture-only, policy_class: R2, inputs: [server-side context], outputs: [allow/deny decision records],
+          implementation: [packages/policy/engine.py, packages/policy/registry.py], tests: [T11],
+          limitations: "Deterministic Python engine, default deny. OPA/Rego is deferred (ADR 0003)."}
+  "097": {status: fixture-only, policy_class: R1, inputs: [domain tables], outputs: [tenant-scoped rebuildable projection],
+          implementation: [packages/graph/projection.py], tests: [T04, T08],
+          limitations: "Projection is stored in PostgreSQL, not Neo4j (ADR 0002)."}
+  "100": {status: fixture-only, policy_class: R2, inputs: [risk, scenario, plan simulation], outputs: [options, expected impact, constraints, review],
+          implementation: [packages/workflows/plans.py, packages/risk/scenario.py], tests: [T11, T14],
+          limitations: "Options are limited to the three registered internal action types."}

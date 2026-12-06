@@ -1,0 +1,287 @@
+import { FormEvent, useState } from "react";
+import type { Me } from "./App";
+import { api, download, qs } from "./api";
+import { Async, KV, Label, More, Page, Sev, State, Table, num, short, useAction, useFetch, useSession, when } from "./ui";
+
+type P = { me: Me; arg?: string };
+const isAnalyst = (me: Me) => ["analyst", "tenant_admin"].includes(me.user.role);
+const isApprover = (me: Me) => ["approver", "tenant_admin"].includes(me.user.role);
+
+export function Alerts({ me }: P) {
+  const [f, setF] = useSession("alerts", { status: "", severity: "", cursor: "" });
+  const [sel, setSel] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const q = useFetch(`/alerts${qs(f)}`);
+  const detail = useFetch(sel ? `/alerts/${sel}` : null);
+  const act = useAction();
+  const triage = (a: any, body: object) => act.run(async () => { await api(`/alerts/${a.id}`, { method: "PATCH", body: { ...body, expected_version: a.version } }); q.reload(); detail.reload(); return "Alert updated."; });
+  const open = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget);
+    act.run(async () => {
+      const inc = await api("/incidents", { method: "POST", body: { title: fd.get("title"), severity: fd.get("severity"), alert_ids: picked } });
+      window.location.hash = `#/incidents/${inc.id}`;
+    });
+  };
+  return (
+    <Page title="Alert triage" sub="Deduplicated alerts from deterministic rules, with the reasons each one fired.">
+      <div className="filters">
+        <label>Status<select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value, cursor: "" })}><option value="">All</option><option>open</option><option>acknowledged</option><option>closed</option></select></label>
+        <label>Severity<select value={f.severity} onChange={(e) => setF({ ...f, severity: e.target.value, cursor: "" })}><option value="">All</option><option>critical</option><option>high</option><option>medium</option><option>low</option></select></label>
+      </div>
+      {act.status}
+      <div className="split">
+        <div>
+          <Async q={q} empty="No alerts match. Alerts are created when imported events or findings satisfy a detection rule.">{(d) => (
+            <Table caption="Alerts" rows={d.items} selected={sel} onRow={(a: any) => setSel(a.id)} cols={[
+              { h: "Select", r: (a: any) => <input type="checkbox" aria-label={`Select alert ${a.title}`} checked={picked.includes(a.id)} disabled={!!a.incident_id || !isAnalyst(me)}
+                  onClick={(e) => e.stopPropagation()} onChange={(e) => setPicked(e.target.checked ? [...picked, a.id] : picked.filter((x) => x !== a.id))} /> },
+              { h: "Priority", r: (a: any) => a.priority ?? <span className="muted">n/a</span> }, { h: "Severity", r: (a: any) => <Sev v={a.severity} /> },
+              { h: "Alert", r: (a: any) => <>{a.title} {a.kev_escalation && <span className="tag s-high">KEV flag</span>}<br /><span className="muted">{a.rule_id}@{a.rule_version}</span></> },
+              { h: "Asset", r: (a: any) => a.asset_name }, { h: "Events", r: (a: any) => a.event_count }, { h: "Status", r: (a: any) => <State v={a.status} /> },
+              { h: "Incident", r: (a: any) => a.incident_id ? <a href={`#/incidents/${a.incident_id}`} onClick={(e) => e.stopPropagation()}>open case</a> : "—" },
+              { h: "Created", r: (a: any) => when(a.created_at) }]} />
+          )}</Async>
+          <More q={q} onMore={(c) => setF({ ...f, cursor: c })} />
+          {isAnalyst(me) && picked.length > 0 && (
+            <form className="card inline" onSubmit={open}>
+              <strong>Open incident from {picked.length} alert(s)</strong>
+              <label>Title<input name="title" required minLength={3} defaultValue="Investigation" /></label>
+              <label>Severity<select name="severity" defaultValue="medium"><option>low</option><option>medium</option><option>high</option><option>critical</option></select></label>
+              <button className="primary" disabled={act.busy}>Open incident</button>
+            </form>
+          )}
+        </div>
+        {sel && <aside className="card" aria-label="Alert detail"><Async q={detail}>{(a) => (
+          <>
+            <h2>{a.title}</h2>
+            <p><Sev v={a.severity} /> <State v={a.status} /> <Label v="inferred" /> {a.disposition && <State v={a.disposition} />}</p>
+            <h3>Why this fired</h3><ul>{a.reasons.map((r: string) => <li key={r}>{r}</li>)}</ul>
+            <h3>Priority</h3><p className="small">{a.priority_detail?.explanation ?? "Not scored."}</p>
+            <h3>Evidence ({a.events.length} event(s))</h3>
+            {a.events.length ? <ul className="small">{a.events.map((e: any) => <li key={e.id}>{when(e.observed_at)} · {e.event_class} {e.outcome} · <code>{e.evidence_ref}</code> <Label v={e.classification} /></li>)}</ul>
+              : <p className="muted small">No raw events; derived from finding {JSON.stringify(a.evidence)}.</p>}
+            {isAnalyst(me) && a.status !== "closed" && (
+              <div className="actions wrap">
+                {a.status === "open" && <button disabled={act.busy} onClick={() => triage(a, { status: "acknowledged" })}>Acknowledge</button>}
+                <button disabled={act.busy} onClick={() => triage(a, { status: "acknowledged", disposition: "true_positive" })}>Confirm true positive</button>
+                <button disabled={act.busy} onClick={() => triage(a, { status: "closed", disposition: "false_positive" })}>Close as false positive</button>
+                <button disabled={act.busy} onClick={() => triage(a, { status: "closed", disposition: "benign" })}>Close as benign</button>
+              </div>
+            )}
+          </>
+        )}</Async></aside>}
+      </div>
+    </Page>
+  );
+}
+
+export function Incidents({ me, arg }: P) {
+  return arg ? <IncidentDetail me={me} id={arg} /> : <IncidentList />;
+}
+
+function IncidentList() {
+  const q = useFetch("/incidents");
+  return (
+    <Page title="Incidents" sub="Cases opened from alerts. Open a case from the Alert triage page.">
+      <Async q={q} empty="No incidents. Select alerts on the Alert triage page to open one.">{(d) => (
+        <Table caption="Incidents" rows={d.items} onRow={(i: any) => (window.location.hash = `#/incidents/${i.id}`)} cols={[
+          { h: "Title", r: (i: any) => i.title }, { h: "Severity", r: (i: any) => <Sev v={i.severity} /> }, { h: "Status", r: (i: any) => <State v={i.status} /> },
+          { h: "Alerts", r: (i: any) => i.alert_count }, { h: "Opened", r: (i: any) => when(i.created_at) }]} />
+      )}</Async>
+    </Page>
+  );
+}
+
+const NEXT: Record<string, string[]> = { open: ["investigating", "closed"], investigating: ["contained_simulated", "closed"], contained_simulated: ["investigating", "closed"], closed: [] };
+
+function IncidentDetail({ me, id }: { me: Me; id: string }) {
+  const q = useFetch(`/incidents/${id}`);
+  const [run, setRun] = useState<any>(null);
+  const act = useAction();
+  const analyst = isAnalyst(me);
+  const analyse = () => act.run(async () => { setRun(await api("/agent-runs", { method: "POST", body: { task_type: "incident_summary", incident_id: id } })); q.reload(); });
+  const addEvidence = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    const form = ev.currentTarget; const fd = new FormData(form);
+    act.run(async () => { await api("/evidence", { method: "POST", body: { content_text: fd.get("note"), description: fd.get("description"), classification: "internal", incident_id: id } }); form.reset(); q.reload(); return "Evidence registered and hashed."; });
+  };
+  const exportIt = () => act.run(async () => {
+    const e = await api("/exports", { method: "POST", body: { incident_id: id } });
+    await download(`/exports/${e.id}/download`, `acip-export-${e.id}.zip`);
+    return `Export ${short(e.id)} created: ${Object.keys(e.manifest.files).length} files, manifest signed (${e.signature_algorithm}). Verify with scripts/verify_export.py.`;
+  });
+  return (
+    <Page title="Incident workspace" sub={<a href="#/incidents">All incidents</a>}>
+      {act.status}
+      <Async q={q}>{(i) => (
+        <>
+          <div className="card">
+            <h2>{i.title}</h2>
+            <p><Sev v={i.severity} /> <State v={i.status} /> opened {when(i.created_at)}</p>
+            <div className="actions wrap">
+              {analyst && NEXT[i.status].map((s) => <button key={s} disabled={act.busy} onClick={() => act.run(async () => { await api(`/incidents/${id}`, { method: "PATCH", body: { status: s } }); q.reload(); })}>Mark {s.replace("_", " ")}</button>)}
+              {analyst && <button disabled={act.busy} onClick={analyse}>Run evidence-backed summary</button>}
+              {analyst && <a className="button" href={`#/plans/new-${id}`}>Draft response plan</a>}
+              {["analyst", "auditor", "tenant_admin"].includes(me.user.role) && <button disabled={act.busy} onClick={exportIt}>Export evidence bundle</button>}
+            </div>
+          </div>
+          {run && <AgentResult run={run} />}
+          <div className="split even">
+            <div>
+              <h2>Timeline</h2>
+              <ol className="timeline">{i.timeline.map((t: any, n: number) => (
+                <li key={n}><time>{when(t.at)}</time> <Label v={t.source_type} /> {t.description} {t.evidence_ref && <code>{t.evidence_ref}</code>}</li>))}</ol>
+            </div>
+            <div>
+              <h2>Alerts</h2>
+              <Table caption="Incident alerts" rows={i.alerts} cols={[{ h: "Alert", r: (a: any) => a.title }, { h: "Asset", r: (a: any) => <a href={`#/graph/${encodeURIComponent(`Asset:${a.asset_id}`)}`}>{a.asset_name}</a> }, { h: "Severity", r: (a: any) => <Sev v={a.severity} /> }]} />
+              <h2>Plans</h2>
+              {i.plans.length ? <Table caption="Plans" rows={i.plans} onRow={(p: any) => (window.location.hash = `#/plans/${p.id}`)} cols={[{ h: "Action", r: (p: any) => p.action_type }, { h: "State", r: (p: any) => <State v={p.state} /> }, { h: "Created", r: (p: any) => when(p.created_at) }]} /> : <p className="muted">No plans drafted.</p>}
+              <h2>Evidence</h2>
+              {i.evidence.length ? <Table caption="Evidence" rows={i.evidence} cols={[{ h: "Description", r: (e: any) => e.description ?? e.uri }, { h: "SHA-256", r: (e: any) => <code title={e.sha256}>{short(e.sha256, 16)}</code> }, { h: "Collected", r: (e: any) => when(e.collected_at) }]} /> : <p className="muted">No evidence registered.</p>}
+              {analyst && <form className="card" onSubmit={addEvidence}><strong>Add analyst note as evidence</strong>
+                <label>Description<input name="description" required maxLength={200} /></label>
+                <label>Note<textarea name="note" required rows={3} /></label><button disabled={act.busy}>Register evidence</button></form>}
+            </div>
+          </div>
+        </>
+      )}</Async>
+    </Page>
+  );
+}
+
+function AgentResult({ run }: { run: any }) {
+  const out = run.result?.output;
+  return (
+    <div className="card" aria-label="Agent analysis">
+      <h2>Analysis <State v={run.status} /></h2>
+      <p className="muted small">Provider: {run.provider} ({run.model ?? "none"}) · {run.tokens_used} tokens (estimate) · template-generated, not reviewed. It cannot take actions.</p>
+      {!out ? <div className="banner warn">No usable analysis: {run.error}. Review the evidence manually.</div> : (
+        <>
+          <p>{out.summary}</p>
+          <h3>Claims (each cites evidence)</h3><ul>{out.claims.map((c: any, n: number) => <li key={n}>{c.text} <span className="muted small">[{c.evidence_ids.length} evidence item(s)]</span></li>)}</ul>
+          <h3>Hypotheses (unverified)</h3><ul>{out.hypotheses.map((h: any, n: number) => <li key={n}>{h.text}</li>)}</ul>
+          <h3>Uncertainties</h3><ul>{out.uncertainties.map((u: string) => <li key={u}>{u}</li>)}</ul>
+          {out.recommendation_ids.length > 0 && <p>Suggested internal review actions: {out.recommendation_ids.map((r: string) => <code key={r}>{r} </code>)} (draft a plan to proceed; nothing happens automatically).</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
+export function Plans({ me, arg }: P) {
+  if (arg?.startsWith("new")) return <PlanNew me={me} incidentId={arg.length > 4 ? arg.slice(4) : undefined} />;
+  return arg ? <PlanDetail me={me} id={arg} /> : <PlanList me={me} />;
+}
+
+function PlanList({ me }: { me: Me }) {
+  const q = useFetch("/plans");
+  return (
+    <Page title="Plans and approval" sub="Simulated response plans. Nothing on this page changes an external system." actions={isAnalyst(me) && <a className="button" href="#/plans/new">Draft plan</a>}>
+      <Async q={q} empty="No plans yet.">{(d) => (
+        <Table caption="Plans" rows={d.items} onRow={(p: any) => (window.location.hash = `#/plans/${p.id}`)} cols={[
+          { h: "Action", r: (p: any) => p.action_type }, { h: "State", r: (p: any) => <State v={p.state} /> }, { h: "Targets", r: (p: any) => p.target_asset_ids.length },
+          { h: "Policy", r: (p: any) => p.policy_decision?.rule ?? "—" }, { h: "Expires", r: (p: any) => when(p.expires_at) }, { h: "Created", r: (p: any) => when(p.created_at) }]} />
+      )}</Async>
+    </Page>
+  );
+}
+
+function PlanNew({ me, incidentId }: { me: Me; incidentId?: string }) {
+  const types = useFetch("/action-types");
+  const assets = useFetch("/assets?limit=200");
+  const act = useAction();
+  const [key] = useState(() => `ui-${crypto.randomUUID()}`);
+  const submit = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget);
+    act.run(async () => {
+      const p = await api("/plans", { method: "POST", body: { incident_id: incidentId, action_type: fd.get("action_type"), target_asset_ids: fd.getAll("targets"),
+        rationale: fd.get("rationale"), expected_outcome: fd.get("expected_outcome"), rollback_description: fd.get("rollback"), idempotency_key: key } });
+      window.location.hash = `#/plans/${p.id}`;
+    });
+  };
+  if (!isAnalyst(me)) return <Page title="Draft plan"><div className="banner">Your role cannot draft plans.</div></Page>;
+  return (
+    <Page title="Draft plan" sub={incidentId ? `Linked to incident ${short(incidentId)}` : "Not linked to an incident"}>
+      {act.status}
+      <Async q={types}>{(t) => <Async q={assets}>{(a) => (
+        <form className="card form" onSubmit={submit}>
+          <label>Action type (versioned registry {t.registry_version})
+            <select name="action_type" required>{t.items.map((x: any) => <option key={x.id} value={x.id}>{x.title} · {x.policy_class} · {x.mvp_handling}</option>)}</select></label>
+          <p className="muted small">External-change actions (R3/R4) are listed so you can see the policy deny them. There is no free-form command field.</p>
+          <label>Target assets<select name="targets" multiple required size={Math.min(6, Math.max(2, a.items.length))}>{a.items.map((x: any) => <option key={x.id} value={x.id}>{x.name} ({x.external_id}){x.safety_class !== "standard" ? ` · ${x.safety_class}` : ""}</option>)}</select></label>
+          <label>Rationale<textarea name="rationale" required minLength={10} rows={3} /></label>
+          <label>Expected outcome<input name="expected_outcome" required minLength={5} /></label>
+          <label>Rollback description<input name="rollback" required minLength={5} defaultValue="No external change is made; nothing to roll back." /></label>
+          <button className="primary" disabled={act.busy}>Validate plan against policy</button>
+        </form>
+      )}</Async>}</Async>
+    </Page>
+  );
+}
+
+function PlanDetail({ me, id }: { me: Me; id: string }) {
+  const q = useFetch(`/plans/${id}`);
+  const act = useAction();
+  const review = (p: any, decision: string) => act.run(async () => {
+    const r = await api(`/plans/${id}/review`, { method: "POST", body: { decision, digest: p.approval_digest } });
+    q.reload();
+    return `Review outcome: ${r.outcome.replace(/_/g, " ")}.`;
+  });
+  return (
+    <Page title="Plan" sub={<a href="#/plans">All plans</a>}>
+      {act.status}
+      <Async q={q}>{(p) => {
+        const sim = p.simulation_summary;
+        const own = p.requested_by === me.user.id;
+        return (
+          <>
+            <div className="card">
+              <h2>{p.action_type} <State v={p.state} /></h2>
+              <div className="banner">Simulation only. {p.state === "VERIFIED_SIMULATION" ? "The simulation was approved and re-verified. Nothing was executed against any external system." : "No state on this page means an action was carried out."}</div>
+              <KV items={[["Rationale", p.rationale], ["Expected outcome", p.expected_outcome], ["Rollback", p.rollback_description], ["Targets", p.target_asset_ids.length],
+                ["Policy decision", p.policy_decision?.rule ? `${p.policy_decision.allow ? "allow" : "DENY"} · ${p.policy_decision.rule}: ${p.policy_decision.reason}` : "—"],
+                ["Policy version", p.policy_version], ["Scope hash", <code>{short(p.scope_hash, 16)}</code>], ["Expires", when(p.expires_at)],
+                ["Incident", p.incident_id ? <a href={`#/incidents/${p.incident_id}`}>{short(p.incident_id)}</a> : "—"]]} />
+              {p.state === "VALIDATED" && isAnalyst(me) && <button className="primary" disabled={act.busy} onClick={() => act.run(async () => { await api(`/plans/${id}/simulate`, { method: "POST" }); q.reload(); })}>Run simulation</button>}
+            </div>
+            {sim && (
+              <div className="card">
+                <h2>Simulation result <span className="tag l-inferred">mode: {sim.mode} · executed: {String(sim.executed)}</span></h2>
+                <h3>Preconditions</h3><ul>{sim.preconditions.map((c: any) => <li key={c.name}>{c.passed ? "✓" : "✗"} {c.name}: {c.detail}</li>)}</ul>
+                <h3>Service impact if carried out</h3><p className="small">{sim.impact.interpretation}</p>
+                {sim.impact.affected?.length ? <Table caption="Affected services" rows={sim.impact.affected} cols={[{ h: "Service", r: (s: any) => s.name }, { h: "Impact", r: (s: any) => <State v={s.impact} /> }, { h: "Path", r: (s: any) => s.path_names.join(" → ") }, { h: "Confidence", r: (s: any) => num(s.confidence, 2) }]} /> : <p className="muted">No services affected.</p>}
+              </div>
+            )}
+            {p.state === "REVIEW_REQUIRED" && (
+              <div className="card">
+                <h2>Independent review</h2>
+                <p className="small">Approval is bound to digest <code>{short(p.approval_digest, 16)}</code> (plan, scope, policy version, expiry, simulation). Any change invalidates it.</p>
+                {!isApprover(me) ? <p className="muted">Waiting for a user with the approver role.</p> : own ? <p className="muted">You drafted this plan; a different person must review it.</p> : (
+                  <div className="actions"><button className="primary" disabled={act.busy} onClick={() => review(p, "approve")}>Approve simulation review</button><button disabled={act.busy} onClick={() => review(p, "reject")}>Reject</button></div>)}
+              </div>
+            )}
+            {p.reviews.length > 0 && <><h2>Review history</h2><Table caption="Reviews" rows={p.reviews} cols={[{ h: "When", r: (r: any) => when(r.created_at) }, { h: "Decision", r: (r: any) => r.decision }, { h: "Outcome", r: (r: any) => <State v={r.outcome} /> }, { h: "Reviewer", r: (r: any) => short(r.reviewer_id) }]} /></>}
+          </>
+        );
+      }}</Async>
+    </Page>
+  );
+}
+
+export function Evidence(_: P) {
+  const q = useFetch("/evidence");
+  return (
+    <Page title="Evidence" sub="Registered evidence with content hashes. Missing or expired evidence is never treated as a pass.">
+      <Async q={q} empty="No evidence registered. Add evidence from an incident workspace.">{(d) => (
+        <Table caption="Evidence" rows={d.items} cols={[
+          { h: "Description", r: (e: any) => e.description ?? "—" }, { h: "URI", r: (e: any) => <code>{e.uri}</code> }, { h: "SHA-256", r: (e: any) => <code title={e.sha256}>{short(e.sha256, 16)}</code> },
+          { h: "Classification", r: (e: any) => e.classification }, { h: "Collected", r: (e: any) => when(e.collected_at) },
+          { h: "Validity", r: (e: any) => e.expired ? <State v="expired" /> : e.valid_until ? `until ${when(e.valid_until)}` : "no expiry set" },
+          { h: "Incident", r: (e: any) => e.incident_id ? <a href={`#/incidents/${e.incident_id}`}>{short(e.incident_id)}</a> : "—" }]} />
+      )}</Async>
+    </Page>
+  );
+}

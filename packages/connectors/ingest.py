@@ -1,0 +1,252 @@
+"""Tenant inventory and event ingestion. Tenant scope always comes from the authenticated
+connection (RLS), never from the payload. Invalid records are quarantined, not discarded."""
+from typing import Any
+
+from pydantic import ValidationError
+from sqlalchemy import Connection
+
+from packages.core.audit import audit
+from packages.core.db import execute, jdump, one, rows, scalar
+from packages.core.hashing import sha256_json
+from packages.core.outbox import enqueue
+from packages.detection.matching import MATCHER_VERSION, match_component
+from packages.domain.contracts import AssetIn, ComponentIn, DependencyIn, EventIn, IdentityIn, ServiceIn
+
+
+def _reason(e: ValidationError) -> str:
+    # Field paths and messages only: never echo submitted values back.
+    return "; ".join(f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in e.errors()[:5])
+
+
+def _quarantine(conn: Connection, tenant_id: str, kind: str, reason: str, raw: Any, job_id: str) -> bool:
+    h = sha256_json(raw)
+    if scalar(conn, "SELECT 1 FROM quarantine WHERE kind = :k AND raw_sha256 = :h AND NOT resolved", k=kind, h=h):
+        return False
+    execute(conn, """INSERT INTO quarantine (tenant_id, kind, reason, raw, raw_sha256, import_job_id)
+                     VALUES (:t, :k, :r, CAST(:raw AS jsonb), :h, :j)""",
+            t=tenant_id, k=kind, r=reason[:1000], raw=jdump(raw), h=h, j=job_id)
+    return True
+
+
+def _start_job(conn: Connection, tenant_id: str, kind: str, actor_id: str | None, total: int) -> str:
+    return str(scalar(conn, """INSERT INTO import_jobs (tenant_id, kind, status, actor_id, total)
+                               VALUES (:t, :k, 'running', :a, :n) RETURNING id""",
+                      t=tenant_id, k=kind, a=actor_id, n=total))
+
+
+def _finish_job(conn: Connection, job_id: str, accepted: int, duplicates: int, quarantined: int,
+                detail: dict[str, Any]) -> dict[str, Any]:
+    return one(conn, """UPDATE import_jobs SET status = 'completed', accepted = :a, duplicates = :d,
+                          quarantined = :q, detail = CAST(:detail AS jsonb), finished_at = now(),
+                          updated_at = now(), version = version + 1
+                        WHERE id = :id RETURNING *""",
+               id=job_id, a=accepted, d=duplicates, q=quarantined, detail=jdump(detail)) or {}
+
+
+def match_findings(conn: Connection, tenant_id: str) -> dict[str, int]:
+    """(Re)match all tenant components against advisories that declare affected products."""
+    advisories = rows(conn, "SELECT id, external_id, affected FROM vulnerabilities "
+                            "WHERE jsonb_array_length(affected) > 0")
+    counts = {"open": 0, "candidate": 0}
+    for comp in rows(conn, "SELECT * FROM software_components"):
+        for adv in advisories:
+            m = match_component(comp, adv)
+            if not m:
+                continue
+            counts[m["status"]] += 1
+            execute(conn, """
+              INSERT INTO vulnerability_findings (tenant_id, asset_id, component_id, vulnerability_id,
+                 match_basis, confidence, status, provenance)
+              VALUES (:t, :a, :c, :v, :mb, :conf, :st, CAST(:prov AS jsonb))
+              ON CONFLICT (tenant_id, component_id, vulnerability_id) DO UPDATE SET
+                 last_seen = now(), updated_at = now(), match_basis = EXCLUDED.match_basis,
+                 confidence = EXCLUDED.confidence,
+                 status = CASE WHEN vulnerability_findings.status IN ('resolved','false_positive')
+                               THEN vulnerability_findings.status ELSE EXCLUDED.status END""",
+                    t=tenant_id, a=comp["asset_id"], c=comp["id"], v=adv["id"], mb=m["match_basis"],
+                    conf=m["confidence"], st=m["status"],
+                    prov=jdump({"matcher_version": MATCHER_VERSION, "advisory": adv["external_id"]}))
+    return counts
+
+
+def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, bundle: dict[str, Any],
+                     correlation_id: str | None = None) -> dict[str, Any]:
+    label = bundle.get("data_label", "imported")
+    source = str(bundle.get("source", "manual-import"))[:200]
+    sections = {k: bundle.get(k) or [] for k in ("services", "assets", "dependencies", "identities", "components")}
+    total = sum(len(v) for v in sections.values())
+    job_id = _start_job(conn, tenant_id, "inventory", actor_id, total)
+    prov = jdump({"source": source, "import_job_id": job_id, "parser_version": "inventory-1.0"})
+    accepted = quarantined = 0
+
+    def bad(kind: str, reason: str, raw: Any) -> None:
+        nonlocal quarantined
+        _quarantine(conn, tenant_id, f"inventory:{kind}", reason, raw, job_id)
+        quarantined += 1
+
+    def lookup(table: str, ext: str) -> Any:
+        return scalar(conn, f"SELECT id FROM {table} WHERE external_id = :e", e=ext)
+
+    for raw in sections["services"]:
+        try:
+            s = ServiceIn.model_validate(raw)
+        except ValidationError as e:
+            bad("service", _reason(e), raw)
+            continue
+        execute(conn, """INSERT INTO business_services (tenant_id, external_id, name, owner, criticality,
+                           rto_minutes, rpo_minutes, data_label, provenance)
+                         VALUES (:t, :e, :n, :o, :c, :rto, :rpo, :l, CAST(:p AS jsonb))
+                         ON CONFLICT (tenant_id, external_id) DO UPDATE SET name = EXCLUDED.name,
+                           owner = EXCLUDED.owner, criticality = EXCLUDED.criticality,
+                           rto_minutes = EXCLUDED.rto_minutes, rpo_minutes = EXCLUDED.rpo_minutes,
+                           updated_at = now(), version = business_services.version + 1""",
+                t=tenant_id, e=s.external_id, n=s.name, o=s.owner, c=s.criticality, rto=s.rto_minutes,
+                rpo=s.rpo_minutes, l=label, p=prov)
+        accepted += 1
+
+    for raw in sections["assets"]:
+        try:
+            a = AssetIn.model_validate(raw)
+        except ValidationError as e:
+            bad("asset", _reason(e), raw)
+            continue
+        missing = [s for s in a.services if not lookup("business_services", s)]
+        if missing:
+            bad("asset", f"unknown service reference(s): {len(missing)}", raw)
+            continue
+        asset_id = scalar(conn, """INSERT INTO assets (tenant_id, external_id, name, asset_type, environment,
+                    owner, criticality, lifecycle, tags, internet_exposed, safety_class, data_label, provenance)
+                  VALUES (:t, :e, :n, :ty, :env, :o, :c, :lc, CAST(:tags AS jsonb), :ie, :sc, :l, CAST(:p AS jsonb))
+                  ON CONFLICT (tenant_id, external_id) DO UPDATE SET name = EXCLUDED.name,
+                    asset_type = EXCLUDED.asset_type, environment = EXCLUDED.environment, owner = EXCLUDED.owner,
+                    criticality = EXCLUDED.criticality, lifecycle = EXCLUDED.lifecycle, tags = EXCLUDED.tags,
+                    internet_exposed = EXCLUDED.internet_exposed, safety_class = EXCLUDED.safety_class,
+                    updated_at = now(), version = assets.version + 1
+                  RETURNING id""",
+                  t=tenant_id, e=a.external_id, n=a.name, ty=a.asset_type, env=a.environment, o=a.owner,
+                  c=a.criticality, lc=a.lifecycle, tags=jdump(a.tags), ie=a.internet_exposed,
+                  sc=a.safety_class, l=label, p=prov)
+        for s in a.services:
+            execute(conn, """INSERT INTO asset_services (tenant_id, asset_id, service_id, provenance)
+                             VALUES (:t, :a, :s, CAST(:p AS jsonb)) ON CONFLICT DO NOTHING""",
+                    t=tenant_id, a=asset_id, s=lookup("business_services", s), p=prov)
+        accepted += 1
+
+    for raw in sections["dependencies"]:
+        try:
+            d = DependencyIn.model_validate(raw)
+        except ValidationError as e:
+            bad("dependency", _reason(e), raw)
+            continue
+        sid, did = lookup("business_services", d.service), lookup("business_services", d.depends_on)
+        if not sid or not did or sid == did:
+            bad("dependency", "unknown or self-referencing service reference", raw)
+            continue
+        execute(conn, """INSERT INTO service_dependencies (tenant_id, service_id, depends_on_id, dependency_type,
+                           redundant, confidence, provenance)
+                         VALUES (:t, :s, :d, :ty, :r, :c, CAST(:p AS jsonb))
+                         ON CONFLICT (tenant_id, service_id, depends_on_id) DO UPDATE SET
+                           dependency_type = EXCLUDED.dependency_type, redundant = EXCLUDED.redundant,
+                           confidence = EXCLUDED.confidence, updated_at = now()""",
+                t=tenant_id, s=sid, d=did, ty=d.dependency_type, r=d.redundant, c=d.confidence, p=prov)
+        accepted += 1
+
+    for raw in sections["identities"]:
+        try:
+            i = IdentityIn.model_validate(raw)
+        except ValidationError as e:
+            bad("identity", _reason(e), raw)
+            continue
+        asset_ids = [lookup("assets", x) for x in i.authorized_assets]
+        if not all(asset_ids):
+            bad("identity", "unknown asset reference in authorized_assets", raw)
+            continue
+        iid = scalar(conn, """INSERT INTO identities (tenant_id, external_id, principal_type, display_name,
+                       status, roles, provenance)
+                     VALUES (:t, :e, :pt, :dn, :st, CAST(:r AS jsonb), CAST(:p AS jsonb))
+                     ON CONFLICT (tenant_id, external_id) DO UPDATE SET principal_type = EXCLUDED.principal_type,
+                       display_name = EXCLUDED.display_name, status = EXCLUDED.status, roles = EXCLUDED.roles,
+                       updated_at = now(), version = identities.version + 1 RETURNING id""",
+                     t=tenant_id, e=i.external_id, pt=i.principal_type, dn=i.display_name, st=i.status,
+                     r=jdump(i.roles), p=prov)
+        for aid in asset_ids:
+            execute(conn, """INSERT INTO identity_assets (tenant_id, identity_id, asset_id, provenance)
+                             VALUES (:t, :i, :a, CAST(:p AS jsonb)) ON CONFLICT DO NOTHING""",
+                    t=tenant_id, i=iid, a=aid, p=prov)
+        accepted += 1
+
+    for raw in sections["components"]:
+        try:
+            c = ComponentIn.model_validate(raw)
+        except ValidationError as e:
+            bad("component", _reason(e), raw)
+            continue
+        aid = lookup("assets", c.asset)
+        if not aid:
+            bad("component", "unknown asset reference", raw)
+            continue
+        execute(conn, """INSERT INTO software_components (tenant_id, asset_id, name, vendor, product,
+                           component_version, purl, cpe, provenance)
+                         VALUES (:t, :a, :n, :v, :pr, :ver, :purl, :cpe, CAST(:p AS jsonb))
+                         ON CONFLICT (tenant_id, asset_id, name, vendor, product, component_version)
+                         DO UPDATE SET updated_at = now(), purl = EXCLUDED.purl, cpe = EXCLUDED.cpe""",
+                t=tenant_id, a=aid, n=c.name, v=c.vendor, pr=c.product, ver=c.version, purl=c.purl,
+                cpe=c.cpe, p=prov)
+        accepted += 1
+
+    matches = match_findings(conn, tenant_id)
+    enqueue(conn, tenant_id, "detect.findings", dedup_key="detect.findings")
+    enqueue(conn, tenant_id, "risk.recompute", dedup_key="risk.recompute")
+    enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
+    job = _finish_job(conn, job_id, accepted, 0, quarantined, {"finding_matches": matches, "source": source})
+    audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="inventory.import", object_type="import_job",
+          object_id=job_id, reason=f"accepted={accepted} quarantined={quarantined}",
+          after={"accepted": accepted, "quarantined": quarantined}, correlation_id=correlation_id)
+    return job
+
+
+def import_events(conn: Connection, tenant_id: str, tenant_slug: str, actor_id: str | None,
+                  raw_events: list[Any], correlation_id: str | None = None) -> dict[str, Any]:
+    job_id = _start_job(conn, tenant_id, "events", actor_id, len(raw_events))
+    accepted = duplicates = quarantined = 0
+    for raw in raw_events:
+        try:
+            ev = EventIn.model_validate(raw)
+        except ValidationError as e:
+            quarantined += 1
+            _quarantine(conn, tenant_id, "event", "schema: " + _reason(e), raw, job_id)
+            continue
+        if ev.tenant_id is not None and ev.tenant_id not in (tenant_slug, str(tenant_id)):
+            quarantined += 1
+            _quarantine(conn, tenant_id, "event", "cross_tenant_reference: payload tenant_id does not match "
+                        "the authenticated tenant", raw, job_id)
+            continue
+        asset_id = scalar(conn, "SELECT id FROM assets WHERE external_id = :e", e=ev.asset_external_id)
+        if not asset_id:
+            quarantined += 1
+            _quarantine(conn, tenant_id, "event", "unknown_asset_reference", raw, job_id)
+            continue
+        n = execute(conn, """
+            INSERT INTO events (tenant_id, event_id, source, schema_version, observed_at, event_class, outcome,
+               severity, asset_id, attributes, evidence_ref, classification, raw_sha256, import_job_id, provenance)
+            VALUES (:t, :eid, :src, :sv, :obs, :cls, :out, :sev, :aid, CAST(:attrs AS jsonb), :ref, :clf, :h, :j,
+               CAST(:p AS jsonb))
+            ON CONFLICT (tenant_id, source, event_id) DO NOTHING""",
+                    t=tenant_id, eid=ev.event_id, src=ev.source, sv=ev.schema_version, obs=ev.observed_at,
+                    cls=ev.event_class, out=ev.outcome, sev=ev.severity, aid=asset_id,
+                    attrs=jdump(ev.attributes), ref=ev.evidence_ref, clf=ev.classification,
+                    h=sha256_json(raw), j=job_id,
+                    p=jdump({"source": ev.source, "import_job_id": job_id, "parser_version": "event-1.0"}))
+        if n:
+            accepted += 1
+        else:
+            duplicates += 1
+    if accepted:
+        enqueue(conn, tenant_id, "detect.events", {"import_job_id": job_id})
+        enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
+    job = _finish_job(conn, job_id, accepted, duplicates, quarantined, {})
+    audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="events.import", object_type="import_job",
+          object_id=job_id, reason=f"accepted={accepted} duplicates={duplicates} quarantined={quarantined}",
+          after={"accepted": accepted, "duplicates": duplicates, "quarantined": quarantined},
+          correlation_id=correlation_id)
+    return job

@@ -1,0 +1,26 @@
+[project]
+name = "acip"
+version = "0.1.0"
+description = "Autonomous Cybersecurity Intelligence Platform - defensive, read-only, local-first MVP"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["security: tenant isolation, policy and privacy regression tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 150
+target-version = "py312"
+extend-exclude = ["apps/web", "migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S101", "B008", "S608"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "E501"]
+"apps/api/routes/*" = ["E501"]
+"packages/graph/projection.py" = ["E501"]
+"scripts/*" = ["S"]

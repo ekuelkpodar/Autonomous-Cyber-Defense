@@ -1,0 +1,59 @@
+# Developer commands. Two ways to run:
+#   Docker Compose (make up / make demo)  - needs Docker. NOT exercised in the authoring environment.
+#   Local PostgreSQL (make bootstrap, make migrate, make seed-demo, make api) - the verified path.
+PY ?= .venv/bin/python
+COMPOSE ?= docker compose -f infra/docker-compose.yml
+
+.PHONY: bootstrap up down migrate seed-demo reset-demo demo api worker web-build test test-security test-e2e lint catalog
+
+bootstrap:            ## Create venv, install locked Python deps, install and build the web app
+	python3 -m venv .venv
+	.venv/bin/pip install -q -r requirements.lock
+	cd apps/web && npm ci --no-audit --no-fund && npm run build
+	@test -f .env || cp .env.example .env
+
+up:                   ## Start PostgreSQL + API (serves the web console) with Docker Compose
+	$(COMPOSE) up -d --build --wait
+
+down:
+	$(COMPOSE) down
+
+migrate:              ## Apply migrations as the owner role (ACIP_DATABASE_ADMIN_URL)
+	$(PY) -m alembic upgrade head
+
+seed-demo:            ## Seed two isolated synthetic demo tenants (idempotent)
+	$(PY) scripts/seed_demo.py
+
+reset-demo:           ## Delete and re-seed ONLY the demo tenants; other tenants are untouched
+	$(PY) scripts/seed_demo.py --reset
+
+demo:                 ## Compose: start, migrate, seed. Then open http://localhost:8000
+	$(COMPOSE) up -d --build --wait
+	$(COMPOSE) exec api python -m alembic upgrade head
+	$(COMPOSE) exec api python scripts/seed_demo.py
+	@echo "Open http://localhost:8000 and sign in as analyst@demo-a.example (tenant demo-a)"
+
+api:                  ## Run the API locally on 127.0.0.1:8000 (serves apps/web/dist if built)
+	$(PY) -m uvicorn apps.api.main:app --host 127.0.0.1 --port 8000
+
+worker:               ## Run a standalone outbox worker (only needed when ACIP_INLINE_WORKER=false)
+	$(PY) -m workers.outbox
+
+web-build:
+	cd apps/web && npm run build
+
+test:                 ## Unit, contract, integration and security tests (needs the acip_test database)
+	$(PY) -m pytest
+
+test-security:        ## Tenant isolation, policy, approval-integrity and privacy regression tests
+	$(PY) -m pytest -m security
+
+test-e2e:             ## Browser workflow (T17). Needs Playwright + Chromium and a built web app
+	./scripts/e2e.sh
+
+lint:                 ## Python lint + web typecheck
+	.venv/bin/ruff check .
+	cd apps/web && npm run typecheck
+
+catalog:              ## Regenerate catalog/*.json and docs/capability-matrix.md from the spec + status file
+	$(PY) scripts/build_catalog.py
