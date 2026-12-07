@@ -11,6 +11,7 @@ from packages.connectors.sbom import SbomError
 from packages.core.audit import audit
 from packages.core.db import execute, one, rows, scalar
 from packages.core.outbox import enqueue
+from packages.detection.alias_suggest import suggest_aliases
 from packages.detection.matching import normalize_alias_token
 from packages.domain.contracts import EventBatch, ProductAliasIn
 
@@ -204,6 +205,14 @@ def list_aliases(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
     items = rows(ctx.conn, "SELECT * FROM product_aliases ORDER BY match_product, match_vendor LIMIT 1000")
     return {"items": [_alias_view(ctx.conn, a) for a in items], "note": ALIAS_NOTE}
+
+
+@router.get("/product-aliases/suggestions")
+def alias_suggestions(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Aliases the loaded advisories make plausible for this tenant's inventory names. Read-only:
+    an alias exists only after a person adds it."""
+    ctx.require("tenant.read")
+    return suggest_aliases(ctx.conn)
 
 
 @router.post("/product-aliases", status_code=201)

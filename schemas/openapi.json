@@ -4019,6 +4019,26 @@
     ]
    }
   },
+  "/api/v1/product-aliases/suggestions": {
+   "get": {
+    "description": "Aliases the loaded advisories make plausible for this tenant's inventory names. Read-only:\nan alias exists only after a person adds it.",
+    "operationId": "alias_suggestions_api_v1_product_aliases_suggestions_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Alias Suggestions",
+    "tags": [
+     "inventory and telemetry"
+    ]
+   }
+  },
   "/api/v1/product-aliases/{alias_id}": {
    "delete": {
     "operationId": "delete_alias_api_v1_product_aliases__alias_id__delete",

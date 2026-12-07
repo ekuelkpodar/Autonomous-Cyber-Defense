@@ -186,6 +186,12 @@ Inventory names rarely equal CPE names (`Apache Software Foundation` / `httpd` v
 once, those that rely on the alias are marked `alias` with confidence capped at 0.85, and removing the
 alias closes them. Aliases are per tenant and audited.
 
+Below the form, "Suggested aliases" lists inventory names that resemble a product in the loaded
+advisories, each with the rule that produced it; "Fill in form" copies one into the form for you to
+check and add. Nothing is applied by itself. Names that are simply different words (`httpd` /
+`http_server`) are not found, and where several vendors publish a product of the same name all are
+listed for you to choose.
+
 ## Telemetry (OpenTelemetry)
 
 Off by default: with `ACIP_OTEL_ENDPOINT` empty nothing is collected and nothing leaves the process.

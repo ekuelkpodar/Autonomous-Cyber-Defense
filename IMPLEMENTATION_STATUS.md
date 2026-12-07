@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **187 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **189 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -152,8 +152,13 @@ Correctness and scale
     under its CVE id (NVD) and once under its OSV id, because aliases are not merged. SBOM signatures and hashes are not verified, so capability 066 (provenance
     checks) remains planned.
 8c. Product aliases are tenant statements, not verified facts: a wrong alias produces wrong findings
-    (marked `alias`, confidence capped at 0.85) until it is removed. No alias list is bundled, and
-    nothing suggests aliases from the reference data. After an offline NVD import, tenants see new
+    (marked `alias`, confidence capped at 0.85) until it is removed. No alias list is bundled.
+    Aliases are suggested from the loaded advisories (`alias-suggest-1.0`, Imports page) by four narrow
+    spelling rules: same product name with a different or missing vendor, separator variants, the vendor's
+    first word removed, a trailing version removed. A suggestion is never applied by itself. It cannot
+    find a product whose CPE name is a different word (`httpd` / `http_server`), knows only products in
+    loaded advisories (very few with the bundled subset), and has not been tried on a real inventory, so
+    how many suggestions are right is unknown. After an offline NVD import, tenants see new
     matches only once re-matching has run (`--rematch` queues it for every tenant).
 8b. ATT&CK and D3FEND are small bundled subsets. A technique shown on an alert is the rule author's
     mapping ("resembles"), not an observation, and a listed countermeasure is a published relationship,
@@ -227,7 +232,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 | # | Item | Capability IDs | Why first |
 |---|---|---|---|
 | 1 | Import a real public-domain catalog (NIST CSF 2.0) from its official machine-readable source with provenance | 081, 082 | Compliance is tested on a synthetic catalog only |
-| 2 | Run the live NVD window once with live feeds enabled; load every NVD year with the offline importer and schedule it; suggest aliases from the reference data; live EPSS | 006, 036, 040 | The importer exists and ran on one real year; coverage is still what an operator loads |
+| 2 | Run the live NVD window once with live feeds enabled; load every NVD year with the offline importer and schedule it; live EPSS | 006, 036, 040 | The importer exists and ran on one real year; coverage is still what an operator loads |
 | 3 | Full ATT&CK and D3FEND offline import; map more rules to techniques; link countermeasures to tenant controls | 006, 010, 096 | Subsets with one mapped rule exist; coverage is the gap |
 | 4 | Load real OSV data (operator download or an approved fetch) and schedule it; merge OSV aliases with CVE records; ecosystem version ordering (pre-releases, Debian/RPM); SBOM signature and hash verification | 066, 067 | Package-URL matching exists and is tested on synthetic records only |
 | 5 | Scope the projection for the remaining change types (incidents, plans, controls); load test from separate machines and for longer | 097, 010 | Whole-tenant projections remain for those changes; all load figures come from one shared machine |

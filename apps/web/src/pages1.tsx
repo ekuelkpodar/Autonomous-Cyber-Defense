@@ -142,6 +142,7 @@ export function Imports({ me }: P) {
   };
   const assets = useFetch("/assets?limit=200");
   const aliases = useFetch("/product-aliases");
+  const suggestions = useFetch("/product-aliases/suggestions");
   const blank = { match_vendor: "", match_product: "", cpe_vendor: "", cpe_product: "", note: "" };
   const [alias, setAlias] = useState(blank);
   const aliasField = (k: keyof typeof blank, label: string, required = true) => (
@@ -150,13 +151,13 @@ export function Imports({ me }: P) {
     ev.preventDefault();
     await act.run(async () => {
       const r = await api("/product-aliases", { method: "POST", body: { ...alias, match_vendor: alias.match_vendor || null, note: alias.note || null } });
-      setAlias(blank); aliases.reload();
+      setAlias(blank); aliases.reload(); suggestions.reload();
       return `Alias added. All findings after re-matching: ${r.finding_matches.open} confirmed, ${r.finding_matches.candidate} candidate; ${r.finding_matches.resolved} closed.`;
     });
   };
   const removeAlias = (id: string) => act.run(async () => {
     const r = await api(`/product-aliases/${id}`, { method: "DELETE" });
-    aliases.reload();
+    aliases.reload(); suggestions.reload();
     return `Alias removed. ${r.finding_matches.resolved} finding(s) that depended on it were closed.`;
   });
   const [sbomAsset, setSbomAsset] = useState("");
@@ -218,6 +219,17 @@ export function Imports({ me }: P) {
           <button type="submit" disabled={act.busy}>Add alias</button>
         </form>
       )}
+      <Async q={suggestions} empty="No suggestions: no inventory name resembles a product in the loaded advisories.">{(d) => (
+        <>
+          <Table caption="Suggested aliases" rows={d.items.map((x: any) => ({ ...x, id: `${x.match_vendor}/${x.match_product}/${x.cpe_vendor}/${x.cpe_product}` }))} cols={[
+            { h: "Inventory name", r: (x: any) => `${x.match_vendor ? `${x.match_vendor} / ` : ""}${x.match_product}` },
+            { h: "Looks like (CPE)", r: (x: any) => <code>{x.cpe_vendor} / {x.cpe_product}</code> },
+            { h: "Why", r: (x: any) => `${x.basis.replace(/_/g, " ")}${x.ambiguous ? " · several vendors publish this name" : ""}` },
+            { h: "Components", r: (x: any) => x.components }, { h: "Advisories loaded", r: (x: any) => x.advisories_loaded },
+            { h: "", r: (x: any) => (canWrite(me) ? <button type="button" aria-label={`Fill in alias ${x.match_product} as ${x.cpe_vendor} ${x.cpe_product}`} onClick={() => setAlias({ match_vendor: x.match_vendor ?? "", match_product: x.match_product, cpe_vendor: x.cpe_vendor, cpe_product: x.cpe_product, note: `suggested: ${x.basis.replace(/_/g, " ")}` })}>Fill in form</button> : null) }]} />
+          <p className="muted small">{d.note}{d.truncated ? " The list is cut short; add aliases and reload to see more." : ""}</p>
+        </>
+      )}</Async>
       <Async q={aliases} empty="No aliases. Components are matched by the names in the inventory only.">{(d) => (
         <Table caption="Product aliases" rows={d.items} cols={[
           { h: "Inventory name", r: (a: any) => `${a.match_vendor ? `${a.match_vendor} / ` : ""}${a.match_product}` },
