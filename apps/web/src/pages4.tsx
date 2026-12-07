@@ -1,0 +1,183 @@
+import { FormEvent } from "react";
+import type { Me } from "./App";
+import { api, download } from "./api";
+import { Async, KV, Label, Page, State, Table, short, useAction, useFetch, when } from "./ui";
+
+type P = { me: Me; arg?: string };
+const canWrite = (me: Me) => ["analyst", "tenant_admin"].includes(me.user.role);
+const canReview = (me: Me) => ["approver", "tenant_admin"].includes(me.user.role);
+const canExport = (me: Me) => ["analyst", "auditor", "tenant_admin"].includes(me.user.role);
+const ORDER = ["fail", "expired", "unknown", "not_assessed", "exception", "pass"];
+const endOfDay = (d: FormDataEntryValue | null) => new Date(`${d}T23:59:59`).toISOString();
+
+export function Compliance({ me, arg }: P) {
+  if (arg?.startsWith("c-")) return <ControlDetail me={me} id={arg.slice(2)} />;
+  if (arg?.startsWith("o-")) return <ObligationDetail me={me} id={arg.slice(2)} />;
+  return <Matrix me={me} />;
+}
+
+function Matrix({ me }: { me: Me }) {
+  const sum = useFetch("/compliance/summary");
+  const obligations = useFetch("/obligations");
+  const controls = useFetch("/controls");
+  const act = useAction();
+  const exportIt = () => act.run(async () => {
+    const e = await api("/exports/compliance", { method: "POST" });
+    await download(`/exports/${e.id}/download`, `acip-compliance-${e.id}.zip`);
+    return `Export ${short(e.id)} created: ${Object.keys(e.manifest.files).length} files, manifest signed (${e.signature_algorithm}).`;
+  });
+  return (
+    <Page title="Controls and obligations" sub="Status is worked out from reviewed evidence each time this page loads. Missing, unreviewed or expired evidence never counts as a pass."
+          actions={canExport(me) && <button disabled={act.busy} onClick={exportIt}>Export compliance bundle</button>}>
+      {act.status}
+      <Async q={sum}>{(s) => (
+        <>
+          <div className="banner">{s.disclaimer}</div>
+          {s.controls.total > 0 && (
+            <div className="card">
+              <h2>Controls by status</h2>
+              <p>{ORDER.map((k) => <span key={k} style={{ marginRight: 14 }}><State v={k} /> <strong data-status={k}>{s.controls.by_status[k]}</strong></span>)}</p>
+              <p className="muted small">{s.controls.total} controls · {s.controls.pending_evidence_reviews} evidence item(s) awaiting review · {s.obligations.applicability_not_reviewed} of {s.obligations.total} obligations without an applicability review · rules {s.rules_version}</p>
+            </div>
+          )}
+        </>
+      )}</Async>
+      <h2>Obligations</h2>
+      <Async q={obligations} empty="No obligations. Import a control catalog (POST /imports/compliance) to begin.">{(d) => (
+        <Table caption="Obligations" rows={d.items} onRow={(o: any) => { window.location.hash = `#/compliance/o-${o.id}`; }} cols={[
+          { h: "Obligation", r: (o: any) => <><strong>{o.obligation_ref}</strong> {o.title} <Label v={o.data_label} /></> },
+          { h: "Kind", r: (o: any) => o.kind.replace(/_/g, " ") }, { h: "Version", r: (o: any) => o.obligation_version },
+          { h: "Applicability", r: (o: any) => <State v={o.applicability} /> },
+          { h: "Reviewed mappings", r: (o: any) => `${o.reviewed_mappings} of ${o.mapped_controls}` },
+          { h: "Status", r: (o: any) => <State v={o.status} /> }, { h: "Why", r: (o: any) => <span className="small">{o.reason}</span> }]} />
+      )}</Async>
+      <h2>Controls</h2>
+      <Async q={controls} empty="No controls.">{(d) => (
+        <Table caption="Controls" rows={d.items} onRow={(c: any) => { window.location.hash = `#/compliance/c-${c.id}`; }} cols={[
+          { h: "Control", r: (c: any) => <><strong>{c.control_ref}</strong> {c.title} <Label v={c.data_label} /></> },
+          { h: "Catalog", r: (c: any) => `${c.framework} ${c.framework_version}` }, { h: "Owner", r: (c: any) => c.owner ?? "—" },
+          { h: "Status", r: (c: any) => <State v={c.status} /> },
+          { h: "Counts until", r: (c: any) => c.status_valid_until ? when(c.status_valid_until) : "—" },
+          { h: "Why", r: (c: any) => <span className="small">{c.reason}</span> }]} />
+      )}</Async>
+    </Page>
+  );
+}
+
+function ControlDetail({ me, id }: { me: Me; id: string }) {
+  const q = useFetch(`/controls/${id}`);
+  const act = useAction();
+  const outcome = (r: any) => `Review outcome: ${String(r.outcome).replace(/_/g, " ")}.`;
+  const review = (path: string, decision: string) => act.run(async () => { const r = await api(path, { method: "POST", body: { decision } }); q.reload(); return outcome(r); });
+  const submit = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    const form = ev.currentTarget, fd = new FormData(form);
+    act.run(async () => {
+      const e = await api("/evidence", { method: "POST", body: { content_text: fd.get("content"), description: fd.get("description"), classification: "internal", valid_until: endOfDay(fd.get("valid_until")) } });
+      await api(`/controls/${id}/evidence`, { method: "POST", body: { evidence_id: e.id, result: fd.get("result") } });
+      form.reset(); q.reload();
+      return "Evidence submitted. It does not count until a different person accepts it.";
+    });
+  };
+  const requestException = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    const form = ev.currentTarget, fd = new FormData(form);
+    act.run(async () => { await api(`/controls/${id}/exceptions`, { method: "POST", body: { reason: fd.get("reason"), expires_at: endOfDay(fd.get("expires_at")) } }); form.reset(); q.reload(); return "Exception requested. It has no effect until a different person approves it."; });
+  };
+  const buttons = (path: string, row: any) => row.review_status !== "pending" ? null
+    : !canReview(me) ? <span className="muted small">awaiting a reviewer</span>
+    : row.submitted_by === me.user.id ? <span className="muted small">a different person must review this</span>
+    : <span className="actions"><button className="primary" disabled={act.busy} onClick={() => review(path, "accept")}>Accept</button><button disabled={act.busy} onClick={() => review(path, "reject")}>Reject</button></span>;
+  return (
+    <Page title="Control" sub={<a href="#/compliance">All controls and obligations</a>}>
+      {act.status}
+      <Async q={q}>{(c) => (
+        <>
+          <div className="card">
+            <h2>{c.control_ref} {c.title} <State v={c.status} /> <Label v={c.data_label} /></h2>
+            <KV items={[["Why this status", c.reason], ["Counts until", c.status_valid_until ? when(c.status_valid_until) : "—"], ["Evaluated", when(c.evaluated_at)],
+              ["Catalog", `${c.framework} ${c.framework_version}`], ["Owner", c.owner], ["Description", c.description],
+              ["Source", c.source_url ? <a href={c.source_url} rel="noreferrer noopener" target="_blank">{c.source_url}</a> : "—"],
+              ["Required by", c.obligations.length ? c.obligations.map((o: any) => <span key={o.id}><a href={`#/compliance/o-${o.id}`}>{o.obligation_ref}</a> <span className="muted small">({o.mapping_status} mapping)</span> </span>) : "no obligation"]]} />
+          </div>
+          <h2>Evidence</h2>
+          {c.evidence.length ? <Table caption="Evidence linked to this control" rows={c.evidence} cols={[
+            { h: "Evidence", r: (e: any) => e.description ?? e.uri }, { h: "Says", r: (e: any) => <State v={e.result} /> },
+            { h: "Review", r: (e: any) => <State v={e.review_status} /> },
+            { h: "Validity", r: (e: any) => e.expired ? <State v="expired" /> : `until ${when(e.valid_until)}` },
+            { h: "Content", r: (e: any) => e.integrity_ok === false ? <State v="hash mismatch" /> : e.integrity_ok ? "hash verified" : <code title={e.sha256}>{short(e.sha256, 12)}</code> },
+            { h: "Decision", r: (e: any) => buttons(`/control-evidence/${e.id}/review`, e) }]} />
+            : <p className="state">No evidence linked. This control is not assessed.</p>}
+          {canWrite(me) && (
+            <form className="card form" onSubmit={submit}>
+              <strong>Submit evidence</strong>
+              <label>Description<input name="description" required maxLength={300} /></label>
+              <label>Evidence text or reference<textarea name="content" required rows={3} /></label>
+              <label>What it shows<select name="result"><option value="pass">The control is met (pass)</option><option value="fail">The control is not met (fail)</option></select></label>
+              <label>Valid until<input name="valid_until" type="date" required /></label>
+              <button disabled={act.busy}>Submit for review</button>
+            </form>
+          )}
+          <h2>Exceptions</h2>
+          {c.exceptions.length ? <Table caption="Exceptions" rows={c.exceptions} cols={[
+            { h: "Reason", r: (e: any) => e.reason }, { h: "Review", r: (e: any) => <State v={e.review_status} /> },
+            { h: "Expires", r: (e: any) => e.expired ? <State v="expired" /> : when(e.expires_at) },
+            { h: "Decision", r: (e: any) => buttons(`/control-exceptions/${e.id}/review`, e) }]} /> : <p className="muted">No exceptions.</p>}
+          {canWrite(me) && (
+            <form className="card form" onSubmit={requestException}>
+              <strong>Request a time-limited exception</strong>
+              <label>Reason<textarea name="reason" required minLength={10} rows={2} /></label>
+              <label>Expires on (at most a year ahead)<input name="expires_at" type="date" required /></label>
+              <button disabled={act.busy}>Request exception</button>
+            </form>
+          )}
+        </>
+      )}</Async>
+    </Page>
+  );
+}
+
+function ObligationDetail({ me, id }: { me: Me; id: string }) {
+  const q = useFetch(`/obligations/${id}`);
+  const act = useAction();
+  const submit = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget);
+    act.run(async () => {
+      await api(`/obligations/${id}/review`, { method: "POST", body: { applicability: fd.get("applicability"), rationale: fd.get("rationale"), reviewed_control_ids: fd.getAll("controls") } });
+      q.reload();
+      return "Review recorded.";
+    });
+  };
+  return (
+    <Page title="Obligation" sub={<a href="#/compliance">All controls and obligations</a>}>
+      {act.status}
+      <Async q={q}>{(o) => (
+        <>
+          <div className="card">
+            <h2>{o.obligation_ref} {o.title} <State v={o.status} /> <Label v={o.data_label} /></h2>
+            <KV items={[["Why this status", o.reason], ["Kind", o.kind.replace(/_/g, " ")], ["Version", o.obligation_version], ["Jurisdiction", o.jurisdiction], ["Effective", o.effective_date],
+              ["Citation", o.citation], ["Scope", o.scope], ["Owner", o.owner], ["Source", o.source_url ? <a href={o.source_url} rel="noreferrer noopener" target="_blank">{o.source_url}</a> : "—"],
+              ["Applicability", <><State v={o.applicability} /> {o.applicability_rationale}</>], ["Reviewed", o.reviewed_at ? when(o.reviewed_at) : "not yet"]]} />
+          </div>
+          <h2>Required controls</h2>
+          <Table caption="Controls required by this obligation" rows={o.controls} onRow={(c: any) => { window.location.hash = `#/compliance/c-${c.id}`; }} cols={[
+            { h: "Control", r: (c: any) => <><strong>{c.control_ref}</strong> {c.title}</> }, { h: "Mapping", r: (c: any) => <State v={c.mapping_status} /> },
+            { h: "Control status", r: (c: any) => <State v={c.status} /> }, { h: "Why", r: (c: any) => <span className="small">{c.reason}</span> }]} />
+          {canReview(me) ? (
+            <form className="card form" onSubmit={submit}>
+              <strong>Review applicability and mappings</strong>
+              <p className="muted small">Only mappings you tick count towards this obligation. Whether an obligation applies is a judgement for a qualified person; the platform records it and does not make it.</p>
+              <label>Applicability<select name="applicability" defaultValue={o.applicability === "not_applicable" ? "not_applicable" : "applicable"}><option value="applicable">Applicable</option><option value="not_applicable">Not applicable</option></select></label>
+              <label>Rationale<textarea name="rationale" required minLength={10} rows={2} defaultValue={o.applicability_rationale ?? ""} /></label>
+              <fieldset><legend>Reviewed control mappings</legend>
+                {o.controls.map((c: any) => <label key={c.id}><input type="checkbox" name="controls" value={c.id} defaultChecked={c.mapping_status === "reviewed"} /> {c.control_ref} {c.title}</label>)}
+              </fieldset>
+              <button className="primary" disabled={act.busy}>Record review</button>
+            </form>
+          ) : <p className="muted">Applicability and mappings are reviewed by a user with the approver role.</p>}
+        </>
+      )}</Async>
+    </Page>
+  );
+}

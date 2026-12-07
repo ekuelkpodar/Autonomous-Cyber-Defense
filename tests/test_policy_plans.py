@@ -240,7 +240,7 @@ def test_incident_workflow_and_timeline(tenant_a):
     assert tenant_a.post("/evidence", {"classification": "internal"}).status_code == 422
     assert tenant_a.post("/evidence", {"content_text": "x", "sha256": "b" * 64, "classification": "internal"}).status_code == 422
     listed = {e["id"]: e for e in tenant_a.get("/evidence").json()["items"]}
-    assert listed[ev["id"]]["expired"] is True  # T15 groundwork: expired evidence is flagged, never a pass
+    assert listed[ev["id"]]["expired"] is True  # expired evidence is flagged; T15 itself is in test_compliance.py
 
 
 def test_api_contract_errors_pagination_and_catalogs(tenant_a):
@@ -258,7 +258,7 @@ def test_api_contract_errors_pagination_and_catalogs(tenant_a):
     assert len(tenant_a.get("/events", params={"event_class": "authentication", "outcome": "failure"}).json()["items"]) == 6
     caps = tenant_a.get("/capabilities").json()["items"]
     assert len(caps) == 100 and {c["status"] for c in caps} == {"planned", "fixture-only"}
-    assert sum(c["status"] != "planned" for c in caps) == 16
+    assert sum(c["status"] != "planned" for c in caps) == 19
     assert all(c["implementation"] and c["acceptance_tests"] for c in caps if c["status"] != "planned")
     tools = tenant_a.get("/tools").json()["items"]
     assert len(tools) == 100 and [t["name"] for t in tools if t["integration_status"] != "planned"] == ["Known Exploited Vulnerabilities (KEV)", "Neo4j", "NIST National Vulnerability Database"]

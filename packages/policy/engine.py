@@ -9,7 +9,7 @@ from typing import Any
 
 from packages.policy.registry import ACTIONS
 
-POLICY_VERSION = "mvp-2026.12.1"
+POLICY_VERSION = "mvp-2026.12.2"
 CLASS_ORDER = {"R0": 0, "R1": 1, "R2": 2, "R3": 3, "R4": 4}
 
 # permission -> (policy class, roles allowed)
@@ -26,6 +26,8 @@ PERMISSIONS: dict[str, tuple[str, frozenset[str]]] = {
     "plan.write": ("R2", frozenset({"analyst", "tenant_admin"})),
     "plan.review": ("R2", frozenset({"approver", "tenant_admin"})),
     "risk.simulate": ("R2", frozenset({"analyst", "tenant_admin"})),
+    "compliance.write": ("R2", frozenset({"analyst", "tenant_admin"})),
+    "compliance.review": ("R2", frozenset({"approver", "tenant_admin"})),
     "export.create": ("R2", frozenset({"analyst", "auditor", "tenant_admin"})),
     "connector.sync": ("R2", frozenset({"tenant_admin"})),
     "tenant.admin": ("R2", frozenset({"tenant_admin"})),

@@ -46,6 +46,9 @@ The initial migration creates the `acip_app` role using `ACIP_APP_DB_PASSWORD`, 
 6. Draft a response plan with `isolate_endpoint`: policy denies it. Draft `recommend_isolation_review`,
    validate, simulate.
 7. Sign in as `approver@demo-a.example`, open the plan, approve: state becomes VERIFIED SIMULATION.
+7a. Controls and obligations: the seeded synthetic catalog shows one control passing, one expired and one
+   awaiting review. As `approver@demo-a.example`, open SB-03 and accept the evidence, then open an
+   obligation and record its applicability. Nothing passes until both are done.
 8. Sign in as `auditor@demo-a.example`: Audit shows every step and the chain verification.
 9. Sign in as `analyst@demo-b.example`: none of tenant A's data is visible. Drafting any isolation plan
    against the PLC there is denied (`safety_observation_only`).

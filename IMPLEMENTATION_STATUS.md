@@ -1,16 +1,20 @@
 # Implementation status
 
-Last updated: 2026-12-07 (third pass: Neo4j graph, sliding burst rule) · Gate reached: **P1 (working MVP), with the open items listed below**
+Last updated: 2026-12-07 (fourth pass: Phase 2 started with controls, obligations and evidence states) · Gate reached: **P1 (working MVP)**; Phase 2 in progress, with the open items listed below
 
 Status vocabulary (from the specification): `planned` · `fixture-only` · `integrated read-only` ·
 `validated` · `operationally approved`. Nothing in this repository is above **fixture-only**.
 
 ## 1. Summary
 
-- Phase 0 and the Phase 1 vertical slice are implemented and tested: 16 of the 100 capability areas are
-  `fixture-only`, 84 are `planned` (see [docs/capability-matrix.md](docs/capability-matrix.md)).
+- Phase 0 and the Phase 1 vertical slice are implemented and tested, and Phase 2 has started with
+  controls, obligations and evidence states: 19 of the 100 capability areas are
+  `fixture-only`, 81 are `planned` (see [docs/capability-matrix.md](docs/capability-matrix.md)).
 - The platform is read-only towards external systems. No connector can write anywhere and the plan
   state machine has no execution state.
+- All 20 release-gate tests in the specification now have an implementation and pass (section 2).
+- Control and obligation statuses describe the evidence on file. The platform does not certify
+  compliance, and only a synthetic demonstration catalog is bundled.
 - Not production-ready. Synthetic testing only; no real tenant data, no deployment, no security review.
 
 ## 2. Test results (actual, this environment)
@@ -21,12 +25,12 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **89 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **30 passed** (59 deselected) |
-| Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **94%** overall (2519 statements, 145 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
+| Python tests | `make test` | **98 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **31 passed** (67 deselected) |
+| Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |
-| Browser e2e | `make test-e2e` | **passed** (import → alerts → graph → incident → summary → export → denied plan → simulated plan → approval by a second user → audit → second tenant sees nothing → 100-row registry) |
+| Browser e2e | `make test-e2e` | **passed** (import → alerts → graph → incident → summary → export → denied plan → simulated plan → approval by a second user → control catalog import → evidence submitted → accepted by a second user → audit → second tenant sees nothing → 100-row registry) |
 | Migrations from blank | inside the pytest session fixture | downgrade to base and upgrade to head succeed |
 | Demo seed / reset | `make seed-demo`, `make reset-demo` | succeeded; idempotent on re-run |
 | Export verification | `scripts/verify_export.py` on the e2e bundle | manifest hashes and signature verified |
@@ -56,7 +60,7 @@ on pushes to `claude/**` branches; its result for this commit is reported in the
 | T12 | Tampered / expired / wrong-tenant approval | Pass | `test_policy_plans.py::test_t12_*` |
 | T13 | Duplicate plan submission | Pass | `test_policy_plans.py::test_t13_*` |
 | T14 | Dependency scenario with cycle | Pass (delivered early; spec phase P2) | `test_risk_graph.py::test_t14_*` |
-| T15 | Missing / expired compliance evidence | **Not implemented**: controls and obligations do not exist yet. Only groundwork: expired evidence is flagged | — |
+| T15 | Missing / expired compliance evidence | Pass: a control with no evidence is `not assessed`; unreviewed, rejected or altered evidence is `unknown`; evidence past its validity period is `expired`. Property test: `pass` only ever results from accepted, intact, unexpired evidence. Tested on a synthetic catalog only | `test_compliance.py::test_t15_*` |
 | T16 | Evidence export | Pass | `test_policy_plans.py::test_t16_*` |
 | T17 | Browser workflow | Pass | `tests/e2e/flow.mjs` |
 | T18 | Restore database and rebuild graph | Pass: `pg_dump` → restore into a scratch database → row counts, audit chains, tenant isolation verified, and the restored tables compared with the Neo4j projection; graph rebuild from source tested separately. Artifacts directory and point-in-time recovery not covered | `test_risk_graph.py::test_t18_*`, `scripts/restore_drill.py` |
@@ -75,11 +79,12 @@ on pushes to `claude/**` branches; its result for this commit is reported in the
 | Vulnerability intelligence order | NVD / EPSS in P2 | NVD CPE applicability and EPSS delivered now, as bundled subsets | — |
 | Backup role | not specified | A separate `BYPASSRLS` role is required for `pg_dump`, because forced RLS hides tenant rows from the owner | runbook |
 | Extra package | — | `packages/core` added for shared db / audit / outbox / case code | — |
-| Not created | `packages/compliance`, `packages/sectors` | Omitted rather than left as empty stubs (P2 / P4) | — |
+| Not created | `packages/sectors` | Omitted rather than left as an empty stub (P4) | — |
+| Control status | "Evidence statuses: not assessed, unknown, pass, fail, exception, expired" | Implemented as a status per control, derived on every read and never stored. Obligations add `not applicable`. Evidence without a validity period cannot be linked to a control (stricter than the specification) | `packages/compliance/status.py` |
+| Control catalogs | NIST CSF 2.0, SP 800-53, CIS, ISO 27001 as optional references | None bundled. The only catalog in the repository is synthetic; real catalogs are imported by the tenant | — |
 | Remote push | "do not push remotely without authorization" | Work was committed and pushed to the session's designated branch `claude/nice-euler-o09tq9` only, because the build container is ephemeral. No PR, no other branch | — |
-| Routes | `GET /controls`, `GET /obligations` | Not implemented (P2); the UI says so | — |
 | CI triggers | not specified | Also runs on pushes to `claude/**` and on manual dispatch, so the workflow can be exercised without a pull request | — |
-| Extra routes | — | `/overview`, `/services`, `/quarantine`, `/imports`, `/action-types`, `/detection-rules`, `/tools`, `/graph/nodes`, `/graph/reconcile`, `/audit/verify`, `/admin/*`, `PATCH /incidents/{id}`, `/exports/{id}/download` | — |
+| Extra routes | — | `/overview`, `/services`, `/quarantine`, `/imports`, `/action-types`, `/detection-rules`, `/tools`, `/graph/nodes`, `/graph/reconcile`, `/audit/verify`, `/admin/*`, `PATCH /incidents/{id}`, `/exports/{id}/download`, `/imports/compliance`, `/compliance/summary`, `/controls/{id}/evidence`, `/controls/{id}/exceptions`, `/control-evidence/{id}/review`, `/control-exceptions/{id}/review`, `/obligations/{id}/review`, `/exports/compliance` | — |
 
 ## 4. Data sources and connectors
 
@@ -91,6 +96,7 @@ on pushes to `claude/**` branches; its result for this commit is reported in the
 | Synthetic advisories | `fixture-only`, clearly labelled, `FIXTURE-ADV-` ids | Used by demo and tests. The `kev_listed` flag on `FIXTURE-ADV-0001` is a synthetic stand-in, not a CISA entry |
 | Tenant inventory (JSON, CSV assets) | `fixture-only` | Tests and e2e |
 | Normalized events (schema 1.0) | `fixture-only` | Tests and e2e |
+| Control catalog (JSON import) | `fixture-only`: one **synthetic** catalog (`fixtures/synthetic/demo_compliance.json`, 6 controls, 3 obligations) written for this repository. It is not a published standard and reproduces none | Tests and e2e. No real framework, law or contract has been imported |
 | ATT&CK, D3FEND, ATLAS, SBOM, Wazuh/Zeek/Suricata, cloud, identity providers, ticketing | `planned` | Nothing implemented |
 
 All 100 tools in the research catalog are in `catalog/tools.json`; 97 are `planned` (KEV, NVD and Neo4j are `fixture-tested`). Evidence classes
@@ -129,7 +135,15 @@ Correctness and scale
 10. Performance was measured once with a single client (docs/performance.md): reads are inside the
     targets at 10,000 assets / 100,000 events, but nothing was measured under concurrency. Projection,
     finding matching and risk recomputation still read a whole tenant on every change.
-11. `control_gap` is supplied only when an analyst confirms a drift alert; there is no control catalog.
+11. `control_gap` is supplied only when an analyst confirms a drift alert. Control statuses do not feed
+    the risk score yet, because controls are not linked to assets.
+11a. Compliance (new in Phase 2): a `pass` means a second person accepted evidence that has not expired.
+    It does not mean the control works; nothing tests controls automatically. Evidence held outside the
+    platform (URI and hash only) cannot be re-checked for alteration. A reviewer can accept poor
+    evidence: the only safeguards are that the reviewer is not the submitter and that everything is
+    audited. Exceptions last at most 366 days. Applicability is whatever the reviewer records. Lists of
+    controls are not paginated and each read re-hashes accepted evidence files, which is unmeasured
+    beyond a few hundred controls.
 12. Emergency stop currently changes only the recorded denial reason, because no external action exists.
 
 Operations
@@ -144,13 +158,15 @@ Operations
 
 ## 6. Next prioritized backlog
 
+Done in Phase 2 so far: controls, obligations, evidence states, second-person review, compliance export (T15).
+
 Done since the first pass: Compose demo run (T01), performance baseline with the two worst write paths
 fixed, NVD CPE applicability and EPSS, backup/restore drill (T18), dependency audit in CI, graph projection
 moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 
 | # | Item | Capability IDs | Why first |
 |---|---|---|---|
-| 1 | Controls, obligations and evidence states (`not assessed / unknown / pass / fail / exception / expired`) + T15 | 081–083 | The only release-gate test still not implemented |
+| 1 | Import a real public-domain catalog (NIST CSF 2.0) from its official machine-readable source with provenance; link controls to assets and feed reviewed control status into the risk score's `control_gap` | 081, 082, 040 | Compliance is tested on a synthetic catalog only, and does not influence risk yet |
 | 2 | Run the live NVD window once with live feeds enabled; add a full-NVD offline import (yearly JSON feeds) and a vendor/product alias table; live EPSS | 006, 036, 040 | Turns the 14-record subset into real coverage |
 | 3 | ATT&CK (versioned STIX subset) and D3FEND import with provenance; technique ↔ countermeasure edges | 006, 010, 096 | Highest-priority catalog items after KEV |
 | 4 | CycloneDX SBOM import with purl validation | 066, 067 | Real component inventory source |

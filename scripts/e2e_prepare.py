@@ -32,4 +32,5 @@ for e in events["events"]:
 (tmp / "events.json").write_text(json.dumps(events))
 out["events"] = str(tmp / "events.json")
 out["inventory"] = str(ROOT / "fixtures/synthetic/demo_a_inventory.json")
+out["compliance"] = str(ROOT / "fixtures/synthetic/demo_compliance.json")
 print(json.dumps(out))

@@ -170,10 +170,18 @@ def export_incident(conn: Connection, tenant_id: str, tenant_slug: str, actor_id
         p = Path(ev["content_path"])
         if p.is_file():
             files[f"artifacts/{ev['sha256']}"] = p.read_bytes()
-    manifest = {"format": "acip-evidence-export-1", "tenant_id": str(tenant_id), "tenant": tenant_slug,
+    return write_bundle(conn, tenant_id, tenant_slug, actor_id, files, artifacts_dir, signing_key,
+                        incident_id=incident_id,
+                        note="Plans in this bundle are simulations. Nothing was executed against external systems.")
+
+
+def write_bundle(conn: Connection, tenant_id: str, tenant_slug: str, actor_id: str, files: dict[str, bytes],
+                 artifacts_dir: str, signing_key: str, *, note: str, incident_id: str | None = None,
+                 kind: str = "incident") -> dict[str, Any]:
+    """Zip ``files`` with a manifest of sha256 checksums and an HMAC signature over the manifest."""
+    manifest = {"format": "acip-evidence-export-1", "kind": kind, "tenant_id": str(tenant_id), "tenant": tenant_slug,
                 "incident_id": incident_id, "generated_at": datetime.now(UTC).isoformat(),
-                "generated_by": str(actor_id),
-                "note": "Plans in this bundle are simulations. Nothing was executed against external systems.",
+                "generated_by": str(actor_id), "note": note,
                 "files": {name: {"sha256": sha256_bytes(data), "bytes": len(data)} for name, data in sorted(files.items())}}
     manifest_bytes = json.dumps(manifest, sort_keys=True, indent=1).encode()
     signature = sign_manifest(manifest_bytes, signing_key)
@@ -185,14 +193,14 @@ def export_incident(conn: Connection, tenant_id: str, tenant_slug: str, actor_id
         z.writestr("manifest.sig", signature)
     d = Path(artifacts_dir) / str(tenant_id) / "exports"
     d.mkdir(parents=True, exist_ok=True)
-    row = one(conn, """INSERT INTO exports (tenant_id, incident_id, actor_id, path, manifest, signature)
-                       VALUES (:t, CAST(:i AS uuid), :a, '', CAST(:m AS jsonb), :s) RETURNING id""",
-              t=tenant_id, i=incident_id, a=actor_id, m=jdump(manifest), s=signature) or {}
+    row = one(conn, """INSERT INTO exports (tenant_id, incident_id, actor_id, path, manifest, signature, kind)
+                       VALUES (:t, CAST(:i AS uuid), :a, '', CAST(:m AS jsonb), :s, :k) RETURNING id""",
+              t=tenant_id, i=incident_id, a=actor_id, m=jdump(manifest), s=signature, k=kind) or {}
     path = d / f"{row['id']}.zip"
     path.write_bytes(buf.getvalue())
     execute(conn, "UPDATE exports SET path = :p WHERE id = :i", p=str(path), i=row["id"])
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="export.create", object_type="export",
-          object_id=str(row["id"]), after=plain(manifest["files"]), evidence_refs=[incident_id])
+          object_id=str(row["id"]), after=plain(manifest["files"]), evidence_refs=[incident_id] if incident_id else [])
     return {"id": str(row["id"]), "manifest": manifest, "signature": signature,
             "signature_algorithm": "HMAC-SHA256 over manifest.json", "path": str(path)}
 

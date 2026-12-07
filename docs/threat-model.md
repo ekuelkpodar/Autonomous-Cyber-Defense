@@ -68,6 +68,8 @@ export); database credentials; shared reference data integrity.
 |---|---|---|
 | Duplicate or lost job (T/D) | Transactional outbox, leases, at-least-once with idempotent handlers, backoff, dead-letter | `test_t03_failed_job_retries_durably_then_dead_letters`, `test_t08_*` |
 | Forged or altered evidence (T/R) | Server-computed sha256; supplied hash must match content; custody entries; export manifest hashes and HMAC | `test_t16_export_manifest_verifies_and_contains_no_other_tenant_data` |
+| Compliance status inflated by missing, stale or altered evidence (T/R) | Status is derived on every read and never stored; only evidence accepted by someone other than its submitter, inside its validity period and still matching its hash counts; the database also refuses a self-review | `test_t15_*`, `test_exception_needs_second_person_and_expires` |
+| A reviewer accepts evidence that proves nothing (R) | **Not mitigated** beyond separation of submitter and reviewer and the audit trail | Not verified |
 | Cross-tenant evidence in an export (I) | Export queries run under the caller's RLS scope; paths are per tenant | same |
 | Artifact files readable on disk (I) | **Not mitigated**: local volume, no encryption at rest in development | Not verified |
 

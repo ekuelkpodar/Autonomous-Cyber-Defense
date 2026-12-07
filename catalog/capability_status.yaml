@@ -24,7 +24,7 @@ overrides:
           limitations: "Bundled public snapshots with recorded retrieval dates: the full KEV catalog, and SUBSETS of NVD (14 CVE records) and EPSS (the same 14). Live KEV and NVD fetch code exists behind an allowlist, is off by default, and is tested only with a stubbed fetcher. EPSS has no live mode. ATT&CK is not integrated."}
   "010": {status: fixture-only, policy_class: R1, inputs: [inventory, findings], outputs: [asset-finding-vulnerability-service graph],
           implementation: [packages/graph/projection.py, packages/graph/query.py, packages/graph/store.py], tests: [T04, T08],
-          limitations: "Control relationships are not modelled yet (P2)."}
+          limitations: "Control relationships cover obligation-requires-control and reviewed evidence for or against a control. Techniques, countermeasures and control-to-asset links are not modelled."}
   "036": {status: fixture-only, policy_class: R1, inputs: [software components, advisories with affected ranges], outputs: [open or candidate findings],
           implementation: [packages/detection/matching.py, packages/connectors/cpe.py, packages/connectors/ingest.py], tests: [T06, tests/test_nvd.py],
           limitations: "Matches NVD CPE applicability (ranges, exact versions, all-versions) and synthetic advisories. Only the 14 bundled NVD records are loaded by default. Versions that are not dotted numbers (optionally one trailing letter), platform combinations, editions and update levels are never auto-confirmed; they stay candidates. Not evaluated against a real inventory, so false-positive and false-negative rates are unknown."}
@@ -42,6 +42,15 @@ overrides:
   "080": {status: fixture-only, policy_class: R2, inputs: [service dependency graph], outputs: [scenario comparison with/without redundancy],
           implementation: [packages/risk/scenario.py], tests: [T14],
           limitations: "Delivered early (spec phase P2) because plan simulation needs it."}
+  "081": {status: fixture-only, policy_class: R2, inputs: [control catalog import], outputs: [versioned obligations with source link, citation, kind and applicability review],
+          implementation: [packages/compliance/service.py, apps/api/routes/compliance.py], tests: [T15, tests/test_compliance.py],
+          limitations: "Only a synthetic demonstration catalog is bundled; no published framework, law or contract is loaded. Nothing monitors sources for change: a new version exists only when someone imports it. Applicability is a recorded human decision."}
+  "082": {status: fixture-only, policy_class: R1, inputs: [controls, reviewed evidence links, exceptions], outputs: [not assessed / unknown / pass / fail / exception / expired per control and obligation, with the reason],
+          implementation: [packages/compliance/status.py, packages/compliance/service.py], tests: [T15],
+          limitations: "Evaluates evidence that people submit and review; nothing is collected or tested automatically, so 'continuous' means re-evaluated on every read, not continuously measured. A pass means accepted, unexpired evidence is on file, not that the control is effective."}
+  "083": {status: fixture-only, policy_class: R2, inputs: [evidence links, exceptions, obligations], outputs: [second-person review records, signed compliance bundle],
+          implementation: [packages/compliance/service.py, packages/core/cases.py, apps/web/src/pages4.tsx], tests: [T15, T17, tests/test_compliance.py],
+          limitations: "Review is accept or reject by one second person; no audit plans, sampling, findings tracking or reviewer assignment. HMAC signature with a shared key."}
   "085": {status: fixture-only, policy_class: R2, inputs: [server-side context], outputs: [allow/deny decision records],
           implementation: [packages/policy/engine.py, packages/policy/registry.py], tests: [T11],
           limitations: "Deterministic Python engine, default deny. OPA/Rego is not adopted (owner decision, ADR 0003)."}

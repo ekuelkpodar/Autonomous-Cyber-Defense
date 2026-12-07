@@ -1,5 +1,5 @@
 """Typed import and API contracts. Unknown fields are rejected."""
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
@@ -181,3 +181,61 @@ class ScenarioCreate(Strict):
 
 class ExportCreate(Strict):
     incident_id: Uuid
+
+
+# ---- compliance -----------------------------------------------------------------------------
+HttpUrl = Annotated[str, StringConstraints(pattern=r"^https?://[^\s]+$", max_length=1000)]
+
+
+class ControlIn(Strict):
+    control_ref: str = Field(min_length=1, max_length=100)
+    title: str = Field(min_length=1, max_length=500)
+    description: str | None = Field(default=None, max_length=5000)
+    source_url: HttpUrl | None = None
+    owner: str | None = Field(default=None, max_length=200)
+
+
+class ObligationIn(Strict):
+    obligation_ref: str = Field(min_length=1, max_length=100)
+    obligation_version: str = Field(min_length=1, max_length=50)
+    title: str = Field(min_length=1, max_length=500)
+    kind: Literal["binding_law", "contract", "voluntary_framework", "internal_policy"]
+    jurisdiction: str | None = Field(default=None, max_length=200)
+    source_url: HttpUrl | None = None
+    citation: str | None = Field(default=None, max_length=500)
+    effective_date: date | None = None
+    scope: str | None = Field(default=None, max_length=2000)
+    owner: str | None = Field(default=None, max_length=200)
+    requires: list[str] = Field(default=[], max_length=500)  # control_ref values of this catalog
+
+
+class ComplianceImport(Strict):
+    """One control catalog (a framework at one version) and the obligations that point at it."""
+    framework: str = Field(min_length=1, max_length=200)
+    framework_version: str = Field(min_length=1, max_length=50)
+    data_label: Literal["synthetic", "imported"] = "imported"
+    note: str | None = Field(default=None, max_length=2000)
+    controls: list[ControlIn] = Field(default=[], max_length=2000)
+    obligations: list[ObligationIn] = Field(default=[], max_length=500)
+
+
+class ControlEvidenceLink(Strict):
+    evidence_id: Uuid
+    result: Literal["pass", "fail"]
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class ReviewDecision(Strict):
+    decision: Literal["accept", "reject"]
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+class ControlExceptionCreate(Strict):
+    reason: str = Field(min_length=10, max_length=2000)
+    expires_at: datetime
+
+
+class ObligationReview(Strict):
+    applicability: Literal["applicable", "not_applicable"]
+    rationale: str = Field(min_length=10, max_length=2000)
+    reviewed_control_ids: list[Uuid] = Field(default=[], max_length=500)

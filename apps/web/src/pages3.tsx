@@ -6,7 +6,7 @@ import { Async, KV, Label, Page, State, Table, num, short, useAction, useFetch, 
 
 type P = { me: Me; arg?: string };
 const COLORS: Record<string, string> = { Asset: "#2563eb", BusinessService: "#7c3aed", Identity: "#0891b2", SoftwareComponent: "#64748b", VulnerabilityFinding: "#d97706",
-  Vulnerability: "#dc2626", Alert: "#e11d48", Event: "#94a3b8", Incident: "#059669", ActionPlan: "#4f46e5" };
+  Vulnerability: "#dc2626", Alert: "#e11d48", Event: "#94a3b8", Incident: "#059669", ActionPlan: "#4f46e5", Control: "#0d9488", Obligation: "#9333ea", Evidence: "#ca8a04" };
 
 export function Graph({ arg }: P) {
   const [f, setF] = useSession("graph", { root: "", hops: 2, label: "Asset", hide: [] as string[] });
@@ -224,7 +224,7 @@ export function Settings({ me }: P) {
         <p>Status: <State v={me.tenant.emergency_stop ? "active" : "inactive"} />. When active, every external action is denied by policy, independently of any model or workflow. The MVP has no external actions, so this currently only changes the recorded denial reason.</p>
         {me.user.role === "tenant_admin" ? <button disabled={act.busy} onClick={() => stop(!me.tenant.emergency_stop)}>{me.tenant.emergency_stop ? "Deactivate" : "Activate"} emergency stop</button> : <p className="muted">Only a tenant administrator can change this.</p>}</div>
       {users.data && <div className="card"><h2>Users</h2><Table caption="Users" rows={users.data.items} cols={[{ h: "Email", r: (u: any) => u.email }, { h: "Role", r: (u: any) => u.role }, { h: "Status", r: (u: any) => <State v={u.status} /> }]} /></div>}
-      <div className="card"><h2>Not available yet</h2><p className="small">Control and obligation matrix, OIDC sign-in, and real model providers are planned and not implemented. See the capability registry and IMPLEMENTATION_STATUS.md.</p></div>
+      <div className="card"><h2>Not available yet</h2><p className="small">OIDC sign-in and real model providers are planned and not implemented. See the capability registry and IMPLEMENTATION_STATUS.md.</p></div>
     </Page>
   );
 }

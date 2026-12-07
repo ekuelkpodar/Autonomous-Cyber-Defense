@@ -1,0 +1,19 @@
+{
+  "framework": "ACIP Synthetic Baseline",
+  "framework_version": "0.1",
+  "data_label": "synthetic",
+  "note": "Synthetic demonstration catalog written for this repository. It is not a published standard, law or contract, and it does not reproduce one.",
+  "controls": [
+    {"control_ref": "SB-01", "title": "Asset inventory is reviewed", "description": "Synthetic control: the asset inventory is reviewed by its owner on a defined schedule.", "owner": "it-operations"},
+    {"control_ref": "SB-02", "title": "Known exploited vulnerabilities are tracked to closure", "description": "Synthetic control: findings that reference a known-exploited vulnerability have an owner and a due date.", "owner": "security-engineering"},
+    {"control_ref": "SB-03", "title": "Administrative sign-in uses multi-factor authentication", "description": "Synthetic control: administrative accounts require a second factor.", "owner": "identity-team"},
+    {"control_ref": "SB-04", "title": "Security events are retained", "description": "Synthetic control: security events are retained for the period the organization has set.", "owner": "security-operations"},
+    {"control_ref": "SB-05", "title": "Backups are restored in a test", "description": "Synthetic control: a restore test is carried out and recorded on a defined schedule.", "owner": "it-operations"},
+    {"control_ref": "SB-06", "title": "Incident response plan is exercised", "description": "Synthetic control: the incident response plan is exercised and the result recorded.", "owner": "security-operations"}
+  ],
+  "obligations": [
+    {"obligation_ref": "SYN-POLICY-1", "obligation_version": "2026.1", "title": "Synthetic internal security policy", "kind": "internal_policy", "citation": "Synthetic policy, sections 2-4", "scope": "All synthetic demo systems", "owner": "ciso-office", "requires": ["SB-01", "SB-02", "SB-03"]},
+    {"obligation_ref": "SYN-CONTRACT-7", "obligation_version": "1.0", "title": "Synthetic customer contract security schedule", "kind": "contract", "citation": "Synthetic schedule B, clauses 3 and 5", "scope": "Customer Portal (synthetic)", "owner": "legal", "effective_date": "2026-01-01", "requires": ["SB-04", "SB-05"]},
+    {"obligation_ref": "SYN-FRAMEWORK-A", "obligation_version": "0.1", "title": "Synthetic voluntary framework profile", "kind": "voluntary_framework", "jurisdiction": "none (voluntary)", "scope": "Organization-wide", "owner": "ciso-office", "requires": ["SB-05", "SB-06"]}
+  ]
+}

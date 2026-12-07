@@ -1,4 +1,7 @@
 """T04 / T19: tenant isolation at the API and at the database, role enforcement, revocation."""
+import json
+from pathlib import Path
+
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -9,7 +12,7 @@ from packages.core.db import rows
 pytestmark = pytest.mark.security
 
 LISTS = ["/assets", "/findings", "/events", "/alerts", "/incidents", "/evidence", "/plans", "/imports",
-         "/quarantine", "/risk/assessments", "/graph/nodes"]
+         "/quarantine", "/risk/assessments", "/graph/nodes", "/controls", "/obligations"]
 
 
 def _incident(t):
@@ -80,8 +83,10 @@ def test_t04_tenant_b_cannot_read_tenant_a_objects(tenant_a, tenant_b):
 def test_t04_lists_only_contain_own_tenant(tenant_a, tenant_b):
     tenant_a.seed()
     tenant_b.seed()
+    catalog = json.loads((Path(__file__).resolve().parents[1] / "fixtures/synthetic/demo_compliance.json").read_text())
     for t in (tenant_a, tenant_b):
         _incident(t)
+        assert t.post("/imports/compliance", catalog).status_code == 201
     for path in LISTS:
         for me, other in ((tenant_a, tenant_b), (tenant_b, tenant_a)):
             body = me.get(path).json()
@@ -98,7 +103,8 @@ def test_t04_database_rls_fails_closed(tenant_a, tenant_b, engines):
     tenant_b.seed(events=False)
     _admin, app = engines
     with app.begin() as conn:  # no tenant context set at all
-        for table in ("assets", "events", "alerts", "audit_log", "evidence", "users", "tenants", "outbox"):
+        for table in ("assets", "events", "alerts", "audit_log", "evidence", "users", "tenants", "outbox",
+                      "controls", "obligations", "obligation_controls", "control_evidence", "control_exceptions"):
             assert rows(conn, f"SELECT 1 FROM {table}") == [], table
     with tenant_b.conn() as conn:
         assert all(str(r["tenant_id"]) == tenant_b.id for r in rows(conn, "SELECT tenant_id FROM assets"))

@@ -18,5 +18,8 @@
   `service postgresql start` in cloud containers.
 - The restore-drill test needs a role that bypasses RLS; without one it is skipped. Locally:
   `CREATE ROLE acip_backup LOGIN BYPASSRLS CREATEDB PASSWORD 'acip_backup_dev'; GRANT pg_read_all_data TO acip_backup;`
+- Compliance: a control or obligation status is never stored; it is derived in `packages/compliance/status.py`
+  on every read. Keep it that way, and keep every non-pass path explicit. Do not bundle text of published
+  standards; the bundled catalog is synthetic and must stay labelled so.
 - Reference feeds: each source owns its own columns of `vulnerabilities` (see `upsert_sql` in
   `packages/connectors/feeds.py`). Bundled NVD and EPSS data are subsets; never describe them as complete.

@@ -244,7 +244,7 @@
     "packages/graph/query.py",
     "packages/graph/store.py"
    ],
-   "limitations": "Control relationships are not modelled yet (P2)."
+   "limitations": "Control relationships cover obligation-requires-control and reviewed evidence for or against a control. Techniques, countermeasures and control-to-asset links are not modelled."
   },
   {
    "id": "011",
@@ -1434,15 +1434,27 @@
    "phase": "P2",
    "domain": "Governance, risk and compliance",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "control catalog import"
+   ],
+   "outputs": [
+    "versioned obligations with source link",
+    "citation",
+    "kind and applicability review"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Versioned obligations and source links",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "T15",
+    "tests/test_compliance.py"
+   ],
+   "implementation": [
+    "packages/compliance/service.py",
+    "apps/api/routes/compliance.py"
+   ],
+   "limitations": "Only a synthetic demonstration catalog is bundled; no published framework, law or contract is loaded. Nothing monitors sources for change: a new version exists only when someone imports it. Applicability is a recorded human decision."
   },
   {
    "id": "082",
@@ -1450,15 +1462,27 @@
    "phase": "P2",
    "domain": "Governance, risk and compliance",
    "owner": "unassigned",
-   "status": "planned",
-   "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "status": "fixture-only",
+   "policy_class": "R1",
+   "inputs": [
+    "controls",
+    "reviewed evidence links",
+    "exceptions"
+   ],
+   "outputs": [
+    "not assessed / unknown / pass / fail / exception / expired per control and obligation",
+    "with the reason"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Control evaluation with pass/fail/unknown states",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "T15"
+   ],
+   "implementation": [
+    "packages/compliance/status.py",
+    "packages/compliance/service.py"
+   ],
+   "limitations": "Evaluates evidence that people submit and review; nothing is collected or tested automatically, so 'continuous' means re-evaluated on every read, not continuously measured. A pass means accepted, unexpired evidence is on file, not that the control is effective."
   },
   {
    "id": "083",
@@ -1466,15 +1490,30 @@
    "phase": "P2",
    "domain": "Governance, risk and compliance",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "evidence links",
+    "exceptions",
+    "obligations"
+   ],
+   "outputs": [
+    "second-person review records",
+    "signed compliance bundle"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Evidence export and reviewer workflow",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "T15",
+    "T17",
+    "tests/test_compliance.py"
+   ],
+   "implementation": [
+    "packages/compliance/service.py",
+    "packages/core/cases.py",
+    "apps/web/src/pages4.tsx"
+   ],
+   "limitations": "Review is accept or reject by one second person; no audit plans, sampling, findings tracking or reviewer assignment. HMAC signature with a shared key."
   },
   {
    "id": "084",

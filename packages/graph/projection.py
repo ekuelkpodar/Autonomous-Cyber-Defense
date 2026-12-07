@@ -56,6 +56,18 @@ NODE_QUERIES: dict[str, str] = {
                 'severity', severity) AS props FROM incidents""",
     "ActionPlan": """SELECT id, action_type || ' [' || state || ']' AS name, 'inferred' AS data_label,
                 jsonb_build_object('state', state, 'mode', 'simulation-only') AS props FROM action_plans""",
+    "Control": """SELECT id, control_ref || ' ' || title AS name, data_label, jsonb_build_object('framework',
+                framework, 'framework_version', framework_version, 'control_ref', control_ref, 'owner', owner)
+                AS props FROM controls""",
+    "Obligation": """SELECT id, obligation_ref || ' ' || title AS name, data_label, jsonb_build_object('kind', kind,
+                'obligation_version', obligation_version, 'jurisdiction', jurisdiction, 'applicability',
+                applicability) AS props FROM obligations""",
+    # Only evidence a reviewer accepted for a control. Whether it still counts depends on the date:
+    # valid_until is a property, the current control status is not stored in the graph.
+    "Evidence": """SELECT e.id, coalesce(e.description, e.uri) AS name, e.classification AS data_label,
+                jsonb_build_object('sha256', e.sha256, 'collected_at', e.collected_at, 'valid_until', e.valid_until)
+                AS props FROM evidence e WHERE e.id IN
+                (SELECT evidence_id FROM control_evidence WHERE review_status = 'accepted')""",
 }
 
 # (rel, src_label, dst_label, sql returning src, dst, confidence, asserted, observed_at, rule)
@@ -94,6 +106,15 @@ EDGE_QUERIES: list[tuple[str, str, str, str]] = [
      "SELECT p.id AS src, (t.value)::uuid AS dst, 1.0 AS confidence, true AS asserted, p.created_at AS observed_at, "
      "NULL AS rule FROM action_plans p, jsonb_array_elements_text(p.target_asset_ids) t "
      "WHERE (t.value)::uuid IN (SELECT id FROM assets)"),
+    ("REQUIRES", "Obligation", "Control",
+     "SELECT obligation_id AS src, control_id AS dst, 1.0 AS confidence, true AS asserted, reviewed_at AS observed_at, "
+     "NULL AS rule FROM obligation_controls WHERE mapping_status = 'reviewed'"),
+    ("SUPPORTS", "Evidence", "Control",
+     "SELECT evidence_id AS src, control_id AS dst, 1.0 AS confidence, true AS asserted, reviewed_at AS observed_at, "
+     "NULL AS rule FROM control_evidence WHERE review_status = 'accepted' AND result = 'pass'"),
+    ("CONTRADICTS", "Evidence", "Control",
+     "SELECT evidence_id AS src, control_id AS dst, 1.0 AS confidence, true AS asserted, reviewed_at AS observed_at, "
+     "NULL AS rule FROM control_evidence WHERE review_status = 'accepted' AND result = 'fail'"),
 ]
 
 

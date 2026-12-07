@@ -84,6 +84,7 @@ packages/detection/  deterministic rules, version-aware matcher, detection engin
 packages/graph/      Neo4j store (fixed Cypher templates), projection, bounded queries
 packages/risk/       priority scoring, dependency scenario simulation
 packages/agents/     agent contracts, gateway, redaction, mock provider
+packages/compliance/ control and obligation catalog, evidence review, status rules, compliance export
 packages/policy/     default-deny policy engine, action registry
 packages/workflows/  plan -> simulate -> review -> verify
 migrations/          Alembic (schema, RLS policies, roles)

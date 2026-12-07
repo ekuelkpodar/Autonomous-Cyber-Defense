@@ -73,8 +73,14 @@ time, source modification time, parser version, sha256, license and classificati
 Entities implemented: Tenant, User, Asset, BusinessService, Identity, SoftwareComponent, Vulnerability,
 VulnerabilityFinding, Event, Quarantine, ImportJob, Alert, Incident (+timeline), Evidence,
 RiskAssessment, RiskScenario, ActionPlan, PlanReview, AgentRun, Export, ConnectorState, AuditLog, Outbox,
-GraphNode, GraphEdge. Not yet modelled: ThreatTechnique, Countermeasure, Indicator, Control, Obligation
-(Phase 2).
+Control, Obligation (+ reviewed mappings to controls), ControlEvidence (review record linking evidence to
+a control), ControlException. Not yet modelled: ThreatTechnique, Countermeasure, Indicator (Phase 2).
+
+A control's status (`not assessed`, `unknown`, `pass`, `fail`, `exception`, `expired`) is not a column. It
+is derived on every read by `packages/compliance/status.py` from review records and evidence validity,
+so evidence that expires stops counting without a job. The graph carries `Obligation -REQUIRES-> Control`
+for reviewed mappings and `Evidence -SUPPORTS / CONTRADICTS-> Control` for accepted evidence, but never
+the status itself.
 
 ### Graph semantics implemented
 
@@ -141,7 +147,7 @@ re-run and must match, giving `VERIFIED_SIMULATION`. No execution state exists i
 | P1.5 | Incident workspace, evidence, export | Done |
 | P1.6 | Agent gateway (mock), policy engine, plan workflow | Done |
 | P1.7 | Browser e2e, docs, hardening | Done, with the open items in IMPLEMENTATION_STATUS.md |
-| P2 (next) | ATT&CK / D3FEND import, SBOM (CycloneDX), controls and obligations with evidence states, OPA evaluation, OpenTelemetry | Not started, except NVD CPE applicability and EPSS (bundled subsets), delivered early |
+| P2 (next) | ATT&CK / D3FEND import, SBOM (CycloneDX), OpenTelemetry | Started: controls and obligations with evidence states are done (T15), as are NVD CPE applicability and EPSS (bundled subsets). The rest is not started |
 
 ## 9. Known structural limitations
 

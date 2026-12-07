@@ -140,12 +140,23 @@ export function Imports({ me }: P) {
       return `Import finished: ${job.accepted} accepted, ${job.duplicates} duplicate, ${job.quarantined} quarantined. Detection and graph update in the background.`;
     });
   };
+  const uploadCatalog = async (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = "";
+    if (!file) return;
+    await act.run(async () => {
+      const r = await api("/imports/compliance", { method: "POST", raw: await file.text() });
+      const n = (k: "controls" | "obligations") => `${r[k].created} new, ${r[k].unchanged} unchanged, ${r[k].conflict} conflicting`;
+      return `Catalog import finished: controls ${n("controls")}; obligations ${n("obligations")}; ${r.mappings_created} draft mapping(s).${r.problems.length ? ` Problems: ${r.problems.join(" | ")}` : ""}`;
+    });
+  };
   return (
     <Page title="Imports" sub="Validated import of inventory and normalized events. The tenant is taken from your session, never from the file.">
       {canWrite(me) ? (
         <div className="cards two">
           <label className="card">Inventory bundle (JSON) or assets (CSV)<input type="file" accept=".json,.csv" onChange={upload("assets")} disabled={act.busy} /><span className="muted">See fixtures/synthetic/demo_a_inventory.json for the format.</span></label>
           <label className="card">Events (JSON: {"{ \"events\": [...] }"})<input type="file" accept=".json" onChange={upload("events")} disabled={act.busy} /><span className="muted">Events for unknown assets or other tenants are quarantined.</span></label>
+          <label className="card">Control catalog (JSON)<input type="file" accept=".json" onChange={uploadCatalog} disabled={act.busy} /><span className="muted">Controls and obligations of one catalog version. See fixtures/synthetic/demo_compliance.json. Imported mappings are drafts until reviewed.</span></label>
         </div>
       ) : <div className="banner">Your role ({me.user.role}) can view imports but not start them.</div>}
       {act.status}
