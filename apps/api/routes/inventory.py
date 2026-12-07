@@ -18,7 +18,7 @@ router = APIRouter(tags=["inventory and telemetry"])
 
 
 @router.get("/assets")
-def list_assets(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None,
+def list_assets(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None,
                 q: str | None = Query(default=None, max_length=100), asset_type: str | None = None):
     ctx.require("tenant.read")
     return paginate(ctx.conn, """
@@ -31,7 +31,7 @@ def list_assets(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None
 
 
 @router.get("/assets/{asset_id}")
-def get_asset(asset_id: str, ctx: Ctx = Depends(get_ctx)):
+def get_asset(asset_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
     a = get_or_404(ctx.conn, "assets", asset_id, "Asset")
     a["components"] = rows(ctx.conn, "SELECT id, name, vendor, product, component_version, purl, cpe, provenance FROM software_components WHERE asset_id = :a AND removed_at IS NULL ORDER BY name", a=a["id"])
@@ -40,14 +40,14 @@ def get_asset(asset_id: str, ctx: Ctx = Depends(get_ctx)):
 
 
 @router.get("/services")
-def list_services(ctx: Ctx = Depends(get_ctx)):
+def list_services(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
     return {"items": rows(ctx.conn, "SELECT * FROM business_services ORDER BY name"),
             "dependencies": rows(ctx.conn, "SELECT service_id, depends_on_id, dependency_type, redundant, confidence FROM service_dependencies")}
 
 
 @router.post("/imports/assets", status_code=201)
-async def post_inventory(request: Request, ctx: Ctx = Depends(get_ctx)):
+async def post_inventory(request: Request, ctx: Ctx = Depends(get_ctx, scope="function")):
     """Inventory bundle as JSON, or a CSV of assets (header: external_id,name,asset_type,...)."""
     ctx.require("inventory.import")
     ctype = request.headers.get("content-type", "").split(";")[0].strip()
@@ -87,7 +87,7 @@ async def post_inventory(request: Request, ctx: Ctx = Depends(get_ctx)):
 
 
 @router.post("/imports/sbom", status_code=201)
-async def post_sbom(request: Request, asset: str = Query(min_length=1, max_length=200), ctx: Ctx = Depends(get_ctx)):
+async def post_sbom(request: Request, asset: str = Query(min_length=1, max_length=200), ctx: Ctx = Depends(get_ctx, scope="function")):
     """CycloneDX JSON (1.4-1.6) as the component list of one asset, named by its external id."""
     ctx.require("inventory.import")
     raw = await request.body()
@@ -107,26 +107,26 @@ async def post_sbom(request: Request, asset: str = Query(min_length=1, max_lengt
 
 
 @router.post("/imports/events", status_code=201)
-def post_events(body: EventBatch, ctx: Ctx = Depends(get_ctx)):
+def post_events(body: EventBatch, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("events.import")
     return import_events(ctx.conn, ctx.tenant_id, ctx.tenant["slug"], ctx.user_id, body.events, ctx.request_id)
 
 
 @router.get("/imports")
-def list_imports(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None):
+def list_imports(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None):
     ctx.require("tenant.read")
     return paginate(ctx.conn, "SELECT * FROM import_jobs WHERE true", {}, limit, cursor)
 
 
 @router.get("/quarantine")
-def list_quarantine(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None):
+def list_quarantine(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None):
     ctx.require("tenant.read")
     return paginate(ctx.conn, "SELECT id, kind, reason, raw_sha256, import_job_id, resolved, created_at FROM quarantine WHERE true",
                     {}, limit, cursor)
 
 
 @router.get("/events")
-def list_events(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None,
+def list_events(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None,
                 q: str | None = Query(default=None, max_length=200), event_class: str | None = None,
                 asset_id: str | None = None, outcome: str | None = None):
     ctx.require("tenant.read")
@@ -143,7 +143,7 @@ def list_events(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None
 
 
 @router.get("/vulnerabilities")
-def list_vulns(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None,
+def list_vulns(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None,
                q: str | None = Query(default=None, max_length=100), kev: bool | None = None,
                namespace: str | None = None):
     """Shared reference namespace (public and clearly labelled synthetic records). No tenant data."""
@@ -160,7 +160,7 @@ def list_vulns(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None 
 
 
 @router.get("/findings")
-def list_findings(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None,
+def list_findings(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None,
                   status: str | None = None, asset_id: str | None = None):
     ctx.require("tenant.read")
     return paginate(ctx.conn, """
@@ -200,14 +200,14 @@ def _rematch(ctx: Ctx) -> dict[str, int]:
 
 
 @router.get("/product-aliases")
-def list_aliases(ctx: Ctx = Depends(get_ctx)):
+def list_aliases(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
     items = rows(ctx.conn, "SELECT * FROM product_aliases ORDER BY match_product, match_vendor LIMIT 1000")
     return {"items": [_alias_view(ctx.conn, a) for a in items], "note": ALIAS_NOTE}
 
 
 @router.post("/product-aliases", status_code=201)
-def create_alias(body: ProductAliasIn, ctx: Ctx = Depends(get_ctx)):
+def create_alias(body: ProductAliasIn, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("inventory.import")
     fields = {k: normalize_alias_token(getattr(body, k)) for k in ("match_product", "cpe_vendor", "cpe_product")}
     vendor = normalize_alias_token(body.match_vendor) if body.match_vendor else ""
@@ -229,7 +229,7 @@ def create_alias(body: ProductAliasIn, ctx: Ctx = Depends(get_ctx)):
 
 
 @router.delete("/product-aliases/{alias_id}")
-def delete_alias(alias_id: str, ctx: Ctx = Depends(get_ctx)):
+def delete_alias(alias_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("inventory.import")
     alias = get_or_404(ctx.conn, "product_aliases", alias_id, "Alias")
     execute(ctx.conn, "DELETE FROM product_aliases WHERE id = :id", id=alias["id"])

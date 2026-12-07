@@ -40,7 +40,7 @@ def provider_for(name: str) -> Provider:
 
 # ---- alerts ---------------------------------------------------------------------------------
 @router.get("/alerts")
-def list_alerts(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None,
+def list_alerts(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None,
                 status: str | None = None, severity: str | None = None, rule_id: str | None = None):
     ctx.require("tenant.read")
     return paginate(ctx.conn, """
@@ -54,7 +54,7 @@ def list_alerts(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None
 
 
 @router.get("/alerts/{alert_id}")
-def get_alert(alert_id: str, ctx: Ctx = Depends(get_ctx)):
+def get_alert(alert_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
     a = get_or_404(ctx.conn, "alerts", alert_id, "Alert")
     a["events"] = rows(ctx.conn, """SELECT e.id, e.event_id, e.source, e.observed_at, e.event_class, e.outcome,
@@ -71,7 +71,7 @@ def get_alert(alert_id: str, ctx: Ctx = Depends(get_ctx)):
 
 
 @router.patch("/alerts/{alert_id}")
-def patch_alert(alert_id: str, body: AlertPatch, ctx: Ctx = Depends(get_ctx)):
+def patch_alert(alert_id: str, body: AlertPatch, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("alert.triage")
     before = get_or_404(ctx.conn, "alerts", alert_id, "Alert")
     if body.expected_version is not None and body.expected_version != before["version"]:
@@ -106,20 +106,20 @@ def patch_alert(alert_id: str, body: AlertPatch, ctx: Ctx = Depends(get_ctx)):
 
 # ---- incidents ------------------------------------------------------------------------------
 @router.get("/incidents")
-def list_incidents(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None):
+def list_incidents(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None):
     ctx.require("tenant.read")
     return paginate(ctx.conn, """SELECT i.*, (SELECT count(*) FROM incident_alerts ia WHERE ia.incident_id = i.id) AS alert_count
                                  FROM incidents i WHERE true""", {}, limit, cursor, alias="i")
 
 
 @router.post("/incidents", status_code=201)
-def create_incident(body: IncidentCreate, ctx: Ctx = Depends(get_ctx)):
+def create_incident(body: IncidentCreate, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("incident.write")
     return cases.create_incident(ctx.conn, ctx.tenant_id, ctx.user_id, body)
 
 
 @router.get("/incidents/{incident_id}")
-def get_incident(incident_id: str, ctx: Ctx = Depends(get_ctx)):
+def get_incident(incident_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
     get_or_404(ctx.conn, "incidents", incident_id, "Incident")
     return cases.incident_detail(ctx.conn, incident_id)
@@ -132,7 +132,7 @@ class IncidentPatch(BaseModel):
 
 
 @router.patch("/incidents/{incident_id}")
-def patch_incident(incident_id: str, body: IncidentPatch, ctx: Ctx = Depends(get_ctx)):
+def patch_incident(incident_id: str, body: IncidentPatch, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("incident.write")
     get_or_404(ctx.conn, "incidents", incident_id, "Incident")
     return cases.set_incident_status(ctx.conn, ctx.tenant_id, ctx.user_id, incident_id, body.status, body.disposition)
@@ -140,7 +140,7 @@ def patch_incident(incident_id: str, body: IncidentPatch, ctx: Ctx = Depends(get
 
 # ---- evidence -------------------------------------------------------------------------------
 @router.post("/evidence", status_code=201)
-def post_evidence(body: EvidenceCreate, ctx: Ctx = Depends(get_ctx)):
+def post_evidence(body: EvidenceCreate, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("evidence.write")
     ev = cases.register_evidence(ctx.conn, ctx.tenant_id, ctx.user_id, body, ctx.settings.artifacts_dir)
     ev.pop("content_path", None)
@@ -148,7 +148,7 @@ def post_evidence(body: EvidenceCreate, ctx: Ctx = Depends(get_ctx)):
 
 
 @router.get("/evidence")
-def list_evidence(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None):
+def list_evidence(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None):
     ctx.require("tenant.read")
     return paginate(ctx.conn, """SELECT id, uri, sha256, collected_at, classification, description, valid_until,
                                         incident_id, size_bytes, created_at,
@@ -157,7 +157,7 @@ def list_evidence(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | No
 
 
 @router.get("/evidence/{evidence_id}")
-def get_evidence(evidence_id: str, ctx: Ctx = Depends(get_ctx)):
+def get_evidence(evidence_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
     ev = get_or_404(ctx.conn, "evidence", evidence_id, "Evidence")
     ev.pop("content_path", None)
@@ -200,7 +200,7 @@ def _agent_evidence(ctx: Ctx, body: AgentRunCreate) -> tuple[list[EvidenceItem],
 
 
 @router.post("/agent-runs", status_code=201)
-def create_agent_run(body: AgentRunCreate, ctx: Ctx = Depends(get_ctx)):
+def create_agent_run(body: AgentRunCreate, ctx: Ctx = Depends(get_ctx, scope="function")):
     """Bounded analysis. The result is advisory text with evidence citations; it triggers nothing."""
     ctx.require("agent.run")
     evidence, incident_id = _agent_evidence(ctx, body)
@@ -230,14 +230,14 @@ def create_agent_run(body: AgentRunCreate, ctx: Ctx = Depends(get_ctx)):
 
 
 @router.get("/agent-runs/{run_id}")
-def get_agent_run(run_id: str, ctx: Ctx = Depends(get_ctx)):
+def get_agent_run(run_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
     return get_or_404(ctx.conn, "agent_runs", run_id, "Agent run")
 
 
 # ---- plans ----------------------------------------------------------------------------------
 @router.get("/action-types")
-def action_types(ctx: Ctx = Depends(get_ctx)):
+def action_types(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("reference.read")
     return {"registry_version": REGISTRY_VERSION, "items": [
         {"id": a.id, "title": a.title, "policy_class": a.policy_class, "external_write": a.external_write,
@@ -246,20 +246,20 @@ def action_types(ctx: Ctx = Depends(get_ctx)):
 
 
 @router.get("/plans")
-def list_plans(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None):
+def list_plans(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None):
     ctx.require("tenant.read")
     return paginate(ctx.conn, "SELECT * FROM action_plans WHERE true", {}, limit, cursor)
 
 
 @router.post("/plans")
-def create_plan(body: PlanCreate, ctx: Ctx = Depends(get_ctx)):
+def create_plan(body: PlanCreate, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("plan.write")
     plan, created = wf.create_plan(ctx.conn, ctx.tenant_id, ctx.user_id, ctx.role, body)
     return JSONResponse(plain(plan), status_code=201 if created else 200)
 
 
 @router.get("/plans/{plan_id}")
-def get_plan(plan_id: str, ctx: Ctx = Depends(get_ctx)):
+def get_plan(plan_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
     plan = get_or_404(ctx.conn, "action_plans", plan_id, "Plan")
     plan["reviews"] = rows(ctx.conn, "SELECT reviewer_id, decision, outcome, comment, created_at FROM plan_reviews "
@@ -268,14 +268,14 @@ def get_plan(plan_id: str, ctx: Ctx = Depends(get_ctx)):
 
 
 @router.post("/plans/{plan_id}/simulate")
-def simulate_plan(plan_id: str, ctx: Ctx = Depends(get_ctx)):
+def simulate_plan(plan_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("plan.write")
     get_or_404(ctx.conn, "action_plans", plan_id, "Plan")
     return wf.simulate_plan(ctx.conn, ctx.tenant_id, ctx.user_id, ctx.role, plan_id)
 
 
 @router.post("/plans/{plan_id}/review")
-def review_plan(plan_id: str, body: PlanReview, ctx: Ctx = Depends(get_ctx)):
+def review_plan(plan_id: str, body: PlanReview, ctx: Ctx = Depends(get_ctx, scope="function")):
     """Approve or reject the SIMULATION review. Refusals are persisted and audited, then returned as 409."""
     ctx.require("plan.review")
     get_or_404(ctx.conn, "action_plans", plan_id, "Plan")
@@ -286,7 +286,7 @@ def review_plan(plan_id: str, body: PlanReview, ctx: Ctx = Depends(get_ctx)):
 
 # ---- audit and export -----------------------------------------------------------------------
 @router.get("/audit")
-def list_audit(ctx: Ctx = Depends(get_ctx), limit: int = 100, before_seq: int | None = None,
+def list_audit(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 100, before_seq: int | None = None,
                action: str | None = None, object_id: str | None = None):
     ctx.require("audit.read")
     items = rows(ctx.conn, """SELECT a.*, u.email AS actor_email FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id
@@ -299,13 +299,13 @@ def list_audit(ctx: Ctx = Depends(get_ctx), limit: int = 100, before_seq: int | 
 
 
 @router.get("/audit/verify")
-def audit_verify(ctx: Ctx = Depends(get_ctx)):
+def audit_verify(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("audit.read")
     return verify_chain(ctx.conn)
 
 
 @router.post("/exports", status_code=201)
-def create_export(body: ExportCreate, ctx: Ctx = Depends(get_ctx)):
+def create_export(body: ExportCreate, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("export.create")
     get_or_404(ctx.conn, "incidents", body.incident_id, "Incident")
     out = cases.export_incident(ctx.conn, ctx.tenant_id, ctx.tenant["slug"], ctx.user_id, body.incident_id,
@@ -315,7 +315,7 @@ def create_export(body: ExportCreate, ctx: Ctx = Depends(get_ctx)):
 
 
 @router.get("/exports/{export_id}/download")
-def download_export(export_id: str, ctx: Ctx = Depends(get_ctx)):
+def download_export(export_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("export.create")
     ex = get_or_404(ctx.conn, "exports", export_id, "Export")
     audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="export.download", object_type="export",

@@ -53,6 +53,12 @@ def issue_token(settings: Settings, user_id: str, tenant_id: str, token_version:
 
 
 def get_ctx(request: Request, settings: Settings = Depends(get_settings)) -> Iterator[Ctx]:
+    """Authenticated request context with one tenant-scoped transaction.
+
+    Always declare it as ``Depends(get_ctx, scope="function")``: the transaction then commits when the
+    route function returns, before the response is sent. With the default scope the commit happens
+    after the client already has its answer, and its next request can miss what it just wrote.
+    A test checks every route."""
     unauth = ApiError(401, "unauthenticated", "Authentication is required.")
     header = request.headers.get("authorization", "")
     if not header.lower().startswith("bearer "):

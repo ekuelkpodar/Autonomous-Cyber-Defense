@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **161 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **163 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -203,6 +203,8 @@ Operations
 ## 6. Next prioritized backlog
 
 Done in Phase 2 so far: controls, obligations, evidence states, second-person review, compliance export (T15); controls scoped to assets, with reviewed status feeding the risk score; CycloneDX SBOM import; ATT&CK and D3FEND subsets with technique ↔ countermeasure edges; offline NVD file import and tenant product aliases; analyst dispositions as labelled data with a per-rule quality summary; CI builds the image and runs the Compose demo, with secret scan, licence gate and SBOM; scoped matching and risk recomputation with a concurrent load test; declared-dependent (blast radius) and shortest dependency-path queries in Neo4j, shown in the graph explorer; OpenTelemetry traces and metrics over OTLP, off by default.
+
+Defect fixed on 2026-12-07: the API answered a write before its transaction had committed, so a client that immediately used the new object could get a 404 (seen as an intermittent browser-test failure in CI). Every route now commits before responding; `test_a_write_is_committed_before_its_response_is_sent` reproduces the old behaviour.
 
 Done since the first pass: Compose demo run (T01), performance baseline with the two worst write paths
 fixed, NVD CPE applicability and EPSS, backup/restore drill (T18), dependency audit in CI, graph projection

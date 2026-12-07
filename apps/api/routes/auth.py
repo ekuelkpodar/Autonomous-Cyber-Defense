@@ -32,13 +32,13 @@ def dev_login(body: DevLogin, settings: Settings = Depends(get_settings)):
 
 
 @router.get("/auth/me")
-def me(ctx: Ctx = Depends(get_ctx)):
+def me(ctx: Ctx = Depends(get_ctx, scope="function")):
     u = one(ctx.conn, "SELECT id, email, display_name, role FROM users WHERE id = :u", u=ctx.user_id)
     return {"user": u, "tenant": ctx.tenant, "environment": ctx.settings.env}
 
 
 @router.post("/auth/revoke-tokens")
-def revoke(ctx: Ctx = Depends(get_ctx)):
+def revoke(ctx: Ctx = Depends(get_ctx, scope="function")):
     """Invalidate every token issued to the caller."""
     execute(ctx.conn, "UPDATE users SET token_version = token_version + 1, updated_at = now() WHERE id = :u", u=ctx.user_id)
     audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="auth.revoke_tokens", object_type="user",
@@ -53,13 +53,13 @@ class UserPatch(BaseModel):
 
 
 @router.get("/admin/users")
-def list_users(ctx: Ctx = Depends(get_ctx)):
+def list_users(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.admin")
     return {"items": rows(ctx.conn, "SELECT id, email, display_name, role, status FROM users ORDER BY email")}
 
 
 @router.patch("/admin/users/{user_id}")
-def patch_user(user_id: str, body: UserPatch, ctx: Ctx = Depends(get_ctx)):
+def patch_user(user_id: str, body: UserPatch, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.admin")
     before = one(ctx.conn, "SELECT id, role, status FROM users WHERE id::text = :u", u=user_id)
     if not before:
@@ -80,7 +80,7 @@ class EmergencyStop(BaseModel):
 
 
 @router.post("/admin/emergency-stop")
-def emergency_stop(body: EmergencyStop, ctx: Ctx = Depends(get_ctx)):
+def emergency_stop(body: EmergencyStop, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.admin")
     execute(ctx.conn, "UPDATE tenants SET emergency_stop = :a, updated_at = now(), version = version + 1", a=body.active)
     audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="tenant.emergency_stop",

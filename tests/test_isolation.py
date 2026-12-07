@@ -176,3 +176,47 @@ def test_production_refuses_dev_defaults():
     # The graph store holds every tenant's projection: no default password, no cleartext transport.
     assert len(Settings(**{**good, "neo4j_uri": "bolt://graph.internal:7687"}).production_problems()) == 1
     assert len(Settings(**{**good, "neo4j_password": "acip_neo4j_dev"}).production_problems()) == 1
+
+
+def test_a_write_is_committed_before_its_response_is_sent(tenant_a):
+    """A client that gets 201 and immediately asks for the new object must find it. The response
+    used to be sent before the request's transaction committed, so a fast client could get a 404."""
+    import asyncio
+    import json
+
+    from apps.api.main import app
+    from packages.core.db import scalar
+    tenant_a.seed()
+    alert = tenant_a.get("/alerts").json()["items"][0]
+    body = json.dumps({"title": "Commit ordering", "severity": "low", "alert_ids": [alert["id"]]}).encode()
+    seen: dict = {}
+
+    async def receive():
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            seen["status"] = message["status"]
+        elif message["type"] == "http.response.body" and message.get("body"):
+            # The moment the client could first read the answer: look from another connection.
+            incident_id = json.loads(message["body"])["id"]
+            with tenant_a.conn() as c:
+                seen["visible"] = scalar(c, "SELECT count(*) FROM incidents WHERE id = :i", i=incident_id)
+
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+             "path": "/api/v1/incidents", "raw_path": b"/api/v1/incidents", "query_string": b"", "root_path": "",
+             "client": ("127.0.0.1", 1), "server": ("127.0.0.1", 80),
+             "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
+                         (b"authorization", tenant_a.h()["Authorization"].encode())]}
+    asyncio.run(app(scope, receive, send))
+    assert seen == {"status": 201, "visible": 1}
+
+
+def test_every_route_commits_before_responding():
+    """Each use of the request context must end its transaction before the response is sent."""
+    import re
+    from pathlib import Path
+    uses = [(f.name, m.group(0)) for f in Path("apps/api").rglob("*.py")
+            for m in re.finditer(r"Depends\(get_ctx[^)]*\)", f.read_text())]
+    assert len(uses) >= 60
+    assert [u for u in uses if u[1] != 'Depends(get_ctx, scope="function")'] == []

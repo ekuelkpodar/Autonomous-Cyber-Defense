@@ -50,32 +50,32 @@ def ready(settings: Settings = Depends(get_settings)):
 
 
 @router.get("/capabilities")
-def capabilities(ctx: Ctx = Depends(get_ctx)):
+def capabilities(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("reference.read")
     return json.loads((ROOT / "catalog/capabilities.json").read_text())
 
 
 @router.get("/tools")
-def tools(ctx: Ctx = Depends(get_ctx)):
+def tools(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("reference.read")
     return json.loads((ROOT / "catalog/tools.json").read_text())
 
 
 @router.get("/detection-rules")
-def detection_rules(ctx: Ctx = Depends(get_ctx)):
+def detection_rules(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("reference.read")
     return {"items": [r.__dict__ for r in RULES]}
 
 
 @router.get("/detection-rules/evaluation")
-def detection_rule_evaluation(ctx: Ctx = Depends(get_ctx)):
+def detection_rule_evaluation(ctx: Ctx = Depends(get_ctx, scope="function")):
     """Rule quality estimated from this tenant's analyst dispositions; see the caveats in the response."""
     ctx.require("tenant.read")
     return evaluate_rules(ctx.conn)
 
 
 @router.get("/techniques")
-def techniques(ctx: Ctx = Depends(get_ctx)):
+def techniques(ctx: Ctx = Depends(get_ctx, scope="function")):
     """ATT&CK techniques in the loaded reference subset, with the rules mapped to each."""
     ctx.require("reference.read")
     items = rows(ctx.conn, """SELECT t.external_id, t.name, t.tactics, t.is_subtechnique, t.parent_external_id, t.url,
@@ -89,7 +89,7 @@ def techniques(ctx: Ctx = Depends(get_ctx)):
 
 
 @router.get("/techniques/{attack_id}")
-def technique(attack_id: str, ctx: Ctx = Depends(get_ctx)):
+def technique(attack_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("reference.read")
     t = attack.technique(ctx.conn, attack_id)
     if t is None:
@@ -100,7 +100,7 @@ def technique(attack_id: str, ctx: Ctx = Depends(get_ctx)):
 
 
 @router.get("/overview")
-def overview(ctx: Ctx = Depends(get_ctx)):
+def overview(ctx: Ctx = Depends(get_ctx, scope="function")):
     """Real counts from the tenant's records. Nothing here is hard-coded."""
     ctx.require("tenant.read")
     c = ctx.conn
@@ -150,7 +150,7 @@ def _datasets(ctx: Ctx) -> list[dict]:
 
 
 @router.get("/connectors")
-def connectors(ctx: Ctx = Depends(get_ctx)):
+def connectors(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
     catalog = json.loads((ROOT / "catalog/tools.json").read_text())
     return {"feeds": _datasets(ctx),
@@ -165,7 +165,7 @@ def connectors(ctx: Ctx = Depends(get_ctx)):
 
 
 @router.post("/connectors/{connector_id}/sync")
-def sync(connector_id: str, ctx: Ctx = Depends(get_ctx)):
+def sync(connector_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
     """Approved read-only refresh of a shared reference feed from its bundled snapshot (or the
     allowlisted live source when ACIP_ALLOW_LIVE_FEEDS=true)."""
     ctx.require("connector.sync")
@@ -197,14 +197,14 @@ def _graph(call):
 
 
 @router.get("/graph/nodes")
-def graph_nodes(ctx: Ctx = Depends(get_ctx), label: str | None = None, q: str | None = Query(default=None, max_length=100),
+def graph_nodes(ctx: Ctx = Depends(get_ctx, scope="function"), label: str | None = None, q: str | None = Query(default=None, max_length=100),
                 limit: int = 50):
     ctx.require("tenant.read")
     return {"items": _graph(lambda: gq.search_nodes(ctx.tenant_id, label, q, limit, get_store(ctx.settings)))}
 
 
 @router.get("/graph/neighborhood")
-def graph_neighborhood(node_key: str = Query(max_length=200), ctx: Ctx = Depends(get_ctx),
+def graph_neighborhood(node_key: str = Query(max_length=200), ctx: Ctx = Depends(get_ctx, scope="function"),
                        hops: int = Query(default=gq.DEFAULT_HOPS, ge=1, le=gq.MAX_HOPS),
                        limit: int = Query(default=gq.DEFAULT_LIMIT, ge=1, le=gq.MAX_LIMIT),
                        rel: list[str] | None = Query(default=None)):
@@ -216,7 +216,7 @@ def graph_neighborhood(node_key: str = Query(max_length=200), ctx: Ctx = Depends
 
 
 @router.get("/graph/impact")
-def graph_impact(node_key: str = Query(max_length=200), ctx: Ctx = Depends(get_ctx),
+def graph_impact(node_key: str = Query(max_length=200), ctx: Ctx = Depends(get_ctx, scope="function"),
                  hops: int = Query(default=gq.DEFAULT_PATH_HOPS, ge=1, le=gq.MAX_PATH_HOPS),
                  limit: int = Query(default=gq.DEFAULT_LIMIT, ge=1, le=gq.MAX_LIMIT)):
     """Which business services declare a dependency, direct or indirect, on this asset or service."""
@@ -231,7 +231,7 @@ def graph_impact(node_key: str = Query(max_length=200), ctx: Ctx = Depends(get_c
 
 @router.get("/graph/paths")
 def graph_paths(src: str = Query(alias="from", max_length=200), dst: str = Query(alias="to", max_length=200),
-                ctx: Ctx = Depends(get_ctx),
+                ctx: Ctx = Depends(get_ctx, scope="function"),
                 hops: int = Query(default=gq.DEFAULT_PATH_HOPS, ge=1, le=gq.MAX_PATH_HOPS)):
     """Shortest declared dependency paths between two asset or service nodes."""
     ctx.require("tenant.read")
@@ -244,14 +244,14 @@ def graph_paths(src: str = Query(alias="from", max_length=200), dst: str = Query
 
 
 @router.get("/graph/reconcile")
-def graph_reconcile(ctx: Ctx = Depends(get_ctx)):
+def graph_reconcile(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
     return _graph(lambda: reconcile(ctx.conn, ctx.tenant_id, get_store(ctx.settings)))
 
 
 # ---- risk -----------------------------------------------------------------------------------
 @router.get("/risk/assessments")
-def risk_assessments(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None = None):
+def risk_assessments(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None):
     ctx.require("tenant.read")
     out = paginate(ctx.conn, """
         SELECT r.*, a.name AS asset_name, a.external_id AS asset_external_id, v.external_id AS vulnerability,
@@ -274,7 +274,7 @@ def risk_assessments(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str |
 
 
 @router.post("/risk/scenarios", status_code=201)
-def risk_scenario(body: ScenarioCreate, ctx: Ctx = Depends(get_ctx)):
+def risk_scenario(body: ScenarioCreate, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("risk.simulate")
     services = {str(s["id"]): s for s in rows(ctx.conn, "SELECT id, name, criticality, rto_minutes FROM business_services")}
     unknown = [s for s in body.disrupted_service_ids if s not in services]

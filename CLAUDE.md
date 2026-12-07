@@ -30,6 +30,8 @@
   vendor and product names, because shared reference tables outlive a test.
 - Every foreign-key column needs an index that starts with it (a test enforces this). After a change that
   touches known assets, queue work with `enqueue_for_assets`, not a whole-tenant message.
+- Declare the request context as `Depends(get_ctx, scope="function")`, never bare: the transaction must
+  commit before the response is sent (a test enforces this).
 - Telemetry goes through `packages/core/telemetry.py` only. A new span attribute or metric label must be
   added to `ALLOWED_ATTRIBUTES` and must never be a path, query, name, e-mail, token, payload or error
   message; metrics carry no tenant identifier.
