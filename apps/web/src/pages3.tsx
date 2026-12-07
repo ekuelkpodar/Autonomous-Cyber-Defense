@@ -267,6 +267,41 @@ export function Capabilities(_: P) {
   );
 }
 
+function Retention({ admin }: { admin: boolean }) {
+  const act = useAction();
+  const cur = useFetch("/admin/retention");
+  const [preview, setPreview] = useState<any>(null);
+  const kinds: [string, string, string][] = [["events_days", "Events (days after import)", "events"], ["exports_days", "Evidence and compliance exports (days)", "exports"], ["quarantine_resolved_days", "Resolved quarantine records (days)", "quarantine"]];
+  const save = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget);
+    const body = Object.fromEntries(kinds.map(([k]) => [k, fd.get(k) ? Number(fd.get(k)) : null]));
+    act.run(async () => { await api("/admin/retention", { method: "PUT", body }); cur.reload(); setPreview(null); return "Retention periods saved. Nothing is deleted until the scheduled retention job runs."; });
+  };
+  return (
+    <div className="card"><h2>Data retention</h2>
+      <Async q={cur}>{(d) => (
+        <>
+          <p className="small">{d.note}</p>
+          <KV items={kinds.map(([k, label]) => [label, d[k] === null ? "kept (no period set)" : `${d[k]} days`])} />
+          {admin && (
+            <form className="inline" onSubmit={save} key={d.version}>
+              {kinds.map(([k, label]) => <label key={k}>{label}<input name={k} type="number" min={d.minimum_days[k]} max={3650} defaultValue={d[k] ?? ""} placeholder="keep" /></label>)}
+              <button disabled={act.busy}>Save periods</button>
+              <button type="button" disabled={act.busy} onClick={() => act.run(async () => { setPreview(await api("/admin/retention/preview")); })}>Preview what is due</button>
+            </form>
+          )}
+          {act.status}
+          {preview && <Table caption="Retention preview" rows={kinds.map(([, label, key]) => ({ id: key, label, ...preview.kinds[key] }))} cols={[
+            { h: "Kind", r: (x: any) => x.label }, { h: "Period", r: (x: any) => (x.enabled ? `${x.days} days` : "kept") },
+            { h: "Due for deletion now", r: (x: any) => (x.enabled ? `${x.due}${x.more_than_one_run ? " or more" : ""}` : "—") },
+            { h: "Kept regardless", r: (x: any) => (x.kept_as_alert_evidence !== undefined ? `${x.kept_as_alert_evidence} event(s) an alert was built on` : x.unresolved_never_deleted ? "unresolved records" : "—") }]} />}
+        </>
+      )}</Async>
+    </div>
+  );
+}
+
 export function Settings({ me }: P) {
   const act = useAction();
   const users = useFetch(me.user.role === "tenant_admin" ? "/admin/users" : null);
@@ -281,6 +316,7 @@ export function Settings({ me }: P) {
         <p>Status: <State v={me.tenant.emergency_stop ? "active" : "inactive"} />. When active, every external action is denied by policy, independently of any model or workflow. The MVP has no external actions, so this currently only changes the recorded denial reason.</p>
         {me.user.role === "tenant_admin" ? <button disabled={act.busy} onClick={() => stop(!me.tenant.emergency_stop)}>{me.tenant.emergency_stop ? "Deactivate" : "Activate"} emergency stop</button> : <p className="muted">Only a tenant administrator can change this.</p>}</div>
       {users.data && <div className="card"><h2>Users</h2><Table caption="Users" rows={users.data.items} cols={[{ h: "Email", r: (u: any) => u.email }, { h: "Role", r: (u: any) => u.role }, { h: "Status", r: (u: any) => <State v={u.status} /> }]} /></div>}
+      <Retention admin={me.user.role === "tenant_admin"} />
       <div className="card"><h2>Not available yet</h2><p className="small">OIDC sign-in and real model providers are planned and not implemented. See the capability registry and IMPLEMENTATION_STATUS.md.</p></div>
     </Page>
   );

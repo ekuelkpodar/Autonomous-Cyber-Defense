@@ -898,6 +898,53 @@
     "title": "ProductAliasIn",
     "type": "object"
    },
+   "RetentionSettings": {
+    "additionalProperties": false,
+    "description": "Days to keep each kind of data. None keeps it for good. Lower bounds guard against typos.",
+    "properties": {
+     "events_days": {
+      "anyOf": [
+       {
+        "maximum": 3650.0,
+        "minimum": 30.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Events Days"
+     },
+     "exports_days": {
+      "anyOf": [
+       {
+        "maximum": 3650.0,
+        "minimum": 30.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Exports Days"
+     },
+     "quarantine_resolved_days": {
+      "anyOf": [
+       {
+        "maximum": 3650.0,
+        "minimum": 7.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Quarantine Resolved Days"
+     }
+    },
+    "title": "RetentionSettings",
+    "type": "object"
+   },
    "ReviewDecision": {
     "additionalProperties": false,
     "properties": {
@@ -1169,6 +1216,82 @@
      }
     },
     "summary": "Emergency Stop",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/admin/retention": {
+   "get": {
+    "operationId": "retention_get_api_v1_admin_retention_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Retention Get",
+    "tags": [
+     "auth"
+    ]
+   },
+   "put": {
+    "operationId": "retention_put_api_v1_admin_retention_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RetentionSettings"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Retention Put",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/admin/retention/preview": {
+   "get": {
+    "description": "What the retention job would delete now. A dry run: nothing is deleted from a request.",
+    "operationId": "retention_preview_api_v1_admin_retention_preview_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Retention Preview",
     "tags": [
      "auth"
     ]
@@ -4131,6 +4254,47 @@
      }
     },
     "summary": "List Quarantine",
+    "tags": [
+     "inventory and telemetry"
+    ]
+   }
+  },
+  "/api/v1/quarantine/{record_id}/resolve": {
+   "post": {
+    "description": "A person states that a quarantined record has been dealt with. It stays on record until\nthe tenant's retention period for resolved records, if one is set, has passed.",
+    "operationId": "resolve_quarantine_api_v1_quarantine__record_id__resolve_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "record_id",
+      "required": true,
+      "schema": {
+       "title": "Record Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Resolve Quarantine",
     "tags": [
      "inventory and telemetry"
     ]

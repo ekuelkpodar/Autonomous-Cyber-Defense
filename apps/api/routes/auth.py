@@ -6,8 +6,10 @@ from sqlalchemy import text
 
 from apps.api.deps import ApiError, Ctx, get_ctx, issue_token
 from apps.api.settings import Settings, get_settings
+from packages.core import retention
 from packages.core.audit import audit
 from packages.core.db import execute, get_engine, one, rows
+from packages.domain.contracts import RetentionSettings
 
 router = APIRouter(tags=["auth"])
 
@@ -77,6 +79,36 @@ def patch_user(user_id: str, body: UserPatch, ctx: Ctx = Depends(get_ctx, scope=
 class EmergencyStop(BaseModel):
     model_config = ConfigDict(extra="forbid")
     active: bool
+
+
+RETENTION_NOTE = ("Nothing is deleted until a period is set, and then only by the operator's scheduled retention job. "
+                  "Events an alert was built on, unresolved quarantine records and the audit log are never deleted by it.")
+
+
+@router.get("/admin/retention")
+def retention_get(ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("tenant.read")
+    return {**retention.get_settings(ctx.conn), "minimum_days": retention.MIN_DAYS, "note": RETENTION_NOTE}
+
+
+@router.put("/admin/retention")
+def retention_put(body: RetentionSettings, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("tenant.admin")
+    before = retention.get_settings(ctx.conn)
+    after = retention.set_settings(ctx.conn, ctx.tenant_id, ctx.user_id, body.model_dump())
+    audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="retention.settings", object_type="tenant",
+          object_id=ctx.tenant_id, before={k: before[k] for k in retention.FIELDS},
+          after={k: after[k] for k in retention.FIELDS}, correlation_id=ctx.request_id)
+    return {**after, "minimum_days": retention.MIN_DAYS, "note": RETENTION_NOTE}
+
+
+@router.get("/admin/retention/preview")
+def retention_preview(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """What the retention job would delete now. A dry run: nothing is deleted from a request."""
+    ctx.require("tenant.admin")
+    report = retention.run_retention(ctx.conn, ctx.tenant_id, apply=False, max_rows=10_000)
+    report.pop("files")
+    return report
 
 
 @router.post("/admin/emergency-stop")

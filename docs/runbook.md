@@ -192,12 +192,37 @@ check and add. Nothing is applied by itself. Names that are simply different wor
 `http_server`) are not found, and where several vendors publish a product of the same name all are
 listed for you to choose.
 
+## Data retention
+
+Nothing is deleted by default. A tenant administrator sets periods under Settings, Data retention
+(or `PUT /api/v1/admin/retention`): days to keep events (counted from import, minimum 30), evidence
+and compliance exports (minimum 30) and quarantine records a person marked resolved (minimum 7). An
+empty period means keep. "Preview what is due" shows what a run would remove now.
+
+Deletion happens only when an operator runs the job:
+
+```
+make retention                 # dry run: what is due, per tenant
+make retention ARGS=--apply    # delete it
+```
+
+Schedule the second form once a day (cron or a CronJob); the platform does not schedule it. One run
+removes at most 100,000 rows per kind and per tenant and says when more remain. Each run that deletes
+something adds an audit entry with the counts. Never deleted by this job: events an alert was built
+on, unresolved quarantine records, the audit log, alerts, incidents, evidence, findings, inventory.
+It does not remove anything from backups, and there is no legal hold: to stop deletion for a tenant,
+clear its periods. Which periods are right is a legal and operational decision for each tenant.
+
 ## Container images
 
 Every image (the two build stages in `infra/Dockerfile`, PostgreSQL, Neo4j, the optional collector,
 and the CI service containers) is referenced as `name:tag@sha256:...`, so a tag that is repointed
-upstream changes nothing here. The price is that security fixes in a base image arrive only when the
-digest is bumped. To update one:
+upstream changes nothing here. The price is that a base image changes only when its digest is
+bumped. For the application image the build therefore applies Debian's security updates itself
+(`apt-get upgrade` in `infra/Dockerfile`, over HTTPS, using the optional proxy CA when one is given),
+so two builds on different days can contain different OS package versions; the SBOM written in CI
+lists what a build really contains. PostgreSQL, Neo4j and the collector run as published and only
+change with their digest. To update a digest:
 
 ```
 docker pull python:3.13-slim
@@ -264,5 +289,5 @@ Limits to know before relying on it:
 
 ## Not covered yet
 
-Production deployment, TLS, secret management, monitoring and alerting, capacity planning, retention and
-deletion jobs, on-call procedures.
+Production deployment, TLS, secret management, monitoring and alerting, capacity planning, scheduling of
+the retention job, on-call procedures.

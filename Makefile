@@ -4,7 +4,7 @@
 PY ?= .venv/bin/python
 COMPOSE ?= docker compose -f infra/docker-compose.yml
 
-.PHONY: bootstrap up down migrate seed-demo reset-demo demo api worker web-build test test-security test-e2e lint catalog perf restore-drill neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages demo-test load-test
+.PHONY: bootstrap up down migrate seed-demo reset-demo demo api worker web-build test test-security test-e2e lint catalog perf restore-drill neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages retention demo-test load-test
 
 bootstrap:            ## Create venv, install locked Python deps, install and build the web app
 	python3 -m venv .venv
@@ -84,6 +84,9 @@ sbom:                 ## Write sbom.cdx.json (CycloneDX 1.5) from the two lockfi
 
 image-packages:       ## OS packages of a built image, for the SBOM: make -s image-packages IMAGE=acip:ci > os-packages.tsv
 	@./scripts/image_packages.sh $(IMAGE)
+
+retention:            ## Report what each tenant's retention periods would delete; add ARGS=--apply to delete it
+	$(PY) scripts/retention.py $(ARGS)
 
 load-test:            ## Concurrent load test over HTTP against the SCRATCH database from `make perf`
 	$(PY) scripts/load_test.py --levels 1,8,32 --seconds 20 --out var/load.json

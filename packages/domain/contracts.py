@@ -198,6 +198,13 @@ class RuleReplay(Strict):
     until: AwareDatetime | None = None
 
 
+class RetentionSettings(Strict):
+    """Days to keep each kind of data. None keeps it for good. Lower bounds guard against typos."""
+    events_days: int | None = Field(default=None, ge=30, le=3650)
+    exports_days: int | None = Field(default=None, ge=30, le=3650)
+    quarantine_resolved_days: int | None = Field(default=None, ge=7, le=3650)
+
+
 class ExportCreate(Strict):
     incident_id: Uuid
 

@@ -1,0 +1,146 @@
+"""Retention: nothing is deleted without a period, a dry run deletes nothing, and evidence is kept."""
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy.exc import DBAPIError
+
+from apps.api.settings import get_settings
+from packages.core.db import execute, rows, scalar
+from packages.core.retention import get_settings as retention_settings
+from packages.core.retention import remove_files, run_retention, set_settings
+
+
+def _counts(t):
+    with t.conn() as c:
+        return {k: scalar(c, f"SELECT count(*) FROM {k}") for k in ("events", "alert_events", "alerts", "exports", "quarantine", "audit_log")}
+
+
+def _age(t, days):
+    """Make everything look ``days`` old (the test stands in for the passing of time)."""
+    with t.conn() as c:
+        execute(c, "UPDATE events SET ingested_at = now() - make_interval(days => :d)", d=days)
+        execute(c, "UPDATE exports SET created_at = now() - make_interval(days => :d)", d=days)
+        execute(c, "UPDATE quarantine SET updated_at = now() - make_interval(days => :d)", d=days)
+
+
+def test_nothing_is_deleted_without_a_period_and_a_dry_run_deletes_nothing(tenant_a):
+    tenant_a.seed()
+    _age(tenant_a, 4000)
+    before = _counts(tenant_a)
+    assert before["events"] > before["alert_events"] > 0
+    with tenant_a.conn() as c:
+        assert retention_settings(c)["events_days"] is None
+        report = run_retention(c, tenant_a.id, apply=True)             # applied, but no period is set
+    assert all(k == {"enabled": False, "due": 0, "deleted": 0, "note": "no period set: everything is kept"}
+               for k in report["kinds"].values()) and report["files"] == []
+    assert _counts(tenant_a) == before
+    with tenant_a.conn() as c:
+        set_settings(c, tenant_a.id, None, {"events_days": 30, "exports_days": 30, "quarantine_resolved_days": 7})
+        dry = run_retention(c, tenant_a.id)                              # periods set, but a dry run
+    assert dry["applied"] is False and dry["kinds"]["events"]["due"] > 0 and dry["kinds"]["events"]["deleted"] == 0
+    assert _counts(tenant_a) == before
+
+
+def test_retention_deletes_only_what_is_due_and_keeps_evidence(tenant_a, tenant_b, tmp_path):
+    tenant_a.seed()
+    tenant_b.seed()
+    # A quarantined record, resolved by a person; a second one left unresolved.
+    bad = [{"external_id": "", "name": "no id", "asset_type": "server"}, {"external_id": "", "name": "no id 2", "asset_type": "server"}]
+    assert tenant_a.post("/imports/assets", {"assets": bad}).json()["quarantined"] == 2
+    q = tenant_a.get("/quarantine").json()["items"]
+    assert tenant_a.post(f"/quarantine/{q[0]['id']}/resolve", role="viewer").status_code == 403
+    assert tenant_a.post(f"/quarantine/{q[0]['id']}/resolve").json() == {"id": q[0]["id"], "resolved": True}
+    assert tenant_a.post(f"/quarantine/{q[0]['id']}/resolve").status_code == 200                   # idempotent
+    assert tenant_b.post(f"/quarantine/{q[0]['id']}/resolve").status_code == 404                   # not another tenant's
+    # An evidence bundle on disk.
+    alert_ids = [a["id"] for a in tenant_a.get("/alerts").json()["items"]]
+    inc = tenant_a.post("/incidents", {"title": "retention test", "severity": "low", "alert_ids": alert_ids}).json()
+    export = tenant_a.post("/exports", {"incident_id": inc["id"]}).json()
+    with tenant_a.conn() as c:
+        path = Path(scalar(c, "SELECT path FROM exports WHERE id = :i", i=export["id"]))
+    assert path.is_file()
+    # Settings: only an administrator sets them, bounds are enforced in the API and in the database.
+    assert tenant_a.get("/admin/retention", role="viewer").json()["events_days"] is None
+    put = lambda body, role="tenant_admin": tenant_a.client.put("/api/v1/admin/retention", headers=tenant_a.h(role), json=body)  # noqa: E731
+    assert put({"events_days": 90}, role="analyst").status_code == 403
+    assert put({"events_days": 5}).status_code == 422 and put({"quarantine_resolved_days": 1}).status_code == 422
+    assert put({"events_days": 90, "delete_now": True}).status_code == 422
+    with pytest.raises(DBAPIError), tenant_a.conn() as c:
+        execute(c, "INSERT INTO retention_settings (tenant_id, events_days) VALUES (:t, 1)", t=tenant_a.id)
+    with pytest.raises(ValueError), tenant_a.conn() as c:
+        set_settings(c, tenant_a.id, None, {"exports_days": 3})
+    saved = put({"events_days": 90, "exports_days": 365, "quarantine_resolved_days": 30}).json()
+    assert (saved["events_days"], saved["exports_days"], saved["quarantine_resolved_days"], saved["version"]) == (90, 365, 30, 1)
+    assert saved["minimum_days"] == {"events_days": 30, "exports_days": 30, "quarantine_resolved_days": 7}
+    assert tenant_b.get("/admin/retention").json()["events_days"] is None                          # per tenant
+    # Fresh data: nothing is due.
+    assert tenant_a.get("/admin/retention/preview", role="analyst").status_code == 403
+    fresh = tenant_a.get("/admin/retention/preview", role="tenant_admin").json()
+    assert [fresh["kinds"][k]["due"] for k in ("events", "exports", "quarantine")] == [0, 0, 0] and "files" not in fresh
+    # 100 days on: events and the resolved quarantine record are past their periods, the export is not.
+    _age(tenant_a, 100)
+    _age(tenant_b, 100)
+    before, other_before = _counts(tenant_a), _counts(tenant_b)
+    preview = tenant_a.get("/admin/retention/preview", role="tenant_admin").json()
+    unlinked = before["events"] - before["alert_events"]
+    assert preview["applied"] is False and preview["kinds"]["events"]["due"] == unlinked > 0
+    assert preview["kinds"]["events"]["kept_as_alert_evidence"] == before["alert_events"]
+    assert (preview["kinds"]["exports"]["due"], preview["kinds"]["quarantine"]["due"]) == (0, 1)
+    assert _counts(tenant_a) == before                                                             # a preview deletes nothing
+    with tenant_a.conn() as c:
+        report = run_retention(c, tenant_a.id, apply=True, batch=3)                                # small batches: still complete
+    assert report["kinds"]["events"]["deleted"] == unlinked and report["kinds"]["quarantine"]["deleted"] == 1
+    assert report["kinds"]["exports"]["deleted"] == 0 and report["files"] == []
+    after = _counts(tenant_a)
+    assert after["events"] == before["alert_events"] == after["alert_events"] and after["alerts"] == before["alerts"]
+    assert after["quarantine"] == before["quarantine"] - 1 and after["exports"] == 1
+    assert after["audit_log"] == before["audit_log"] + 1                                           # the run is recorded, nothing removed
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT events FROM tenant_counters") == after["events"]                  # the counter followed
+        assert [r["resolved"] for r in rows(c, "SELECT resolved FROM quarantine")] == [False]      # unresolved is never deleted
+        run = rows(c, "SELECT reason, actor_id FROM audit_log WHERE action = 'retention.run'")
+        assert f"'events': {unlinked}" in run[0]["reason"] and "'quarantine': 1" in run[0]["reason"] and run[0]["actor_id"] is None
+        assert run_retention(c, tenant_a.id, apply=True)["kinds"]["events"]["deleted"] == 0        # nothing left: no second entry
+        assert scalar(c, "SELECT count(*) FROM audit_log WHERE action = 'retention.run'") == 1
+    # The alert, its evidence and the incident still read correctly.
+    detail = tenant_a.get(f"/alerts/{alert_ids[0]}").json()
+    assert detail["id"] == alert_ids[0] and tenant_a.get(f"/incidents/{inc['id']}").status_code == 200
+    # The other tenant has no periods: untouched, although its data is just as old.
+    assert _counts(tenant_b) == other_before
+    # 400 days on: the export is due. Its row goes in the transaction, its file only after the commit.
+    _age(tenant_a, 400)
+    with tenant_a.conn() as c:
+        report = run_retention(c, tenant_a.id, apply=True, now=datetime.now(UTC) + timedelta(seconds=1))
+        assert report["kinds"]["exports"]["deleted"] == 1 and report["files"] == [str(path)] and path.is_file()
+    outside = tmp_path / "keep.zip"
+    outside.write_text("not ours")
+    report["files"].append(str(outside))                                                           # a path outside the export directory
+    assert remove_files(report, get_settings().artifacts_dir, tenant_a.id) == 1
+    assert not path.exists() and outside.exists() and "files" not in report
+    assert (report["kinds"]["exports"]["files_removed"], report["kinds"]["exports"]["files_skipped"]) == (1, 1)
+    assert tenant_a.get(f"/exports/{export['id']}/download").status_code == 404
+
+
+def test_cli_is_a_dry_run_unless_told_to_apply(tenant_a, tenant_b, capsys):
+    from scripts.retention import main
+    tenant_a.seed()
+    with tenant_a.conn() as c:
+        set_settings(c, tenant_a.id, None, {"events_days": 30})
+    _age(tenant_a, 60)
+    before = _counts(tenant_a)
+    assert main(["--tenant", tenant_a.slug]) == 0
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out["tenant"] == tenant_a.slug and out["applied"] is False and out["kinds"]["events"]["due"] > 0
+    assert _counts(tenant_a) == before
+    assert main(["--tenant", tenant_a.slug, "--apply"]) == 0
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out["applied"] is True and out["kinds"]["events"]["deleted"] == before["events"] - before["alert_events"]
+    assert _counts(tenant_a)["events"] == before["alert_events"]
+    assert main(["--tenant", "no-such-tenant"]) == 1
+    capsys.readouterr()
+    assert main([]) == 0                                                # every tenant; those without periods report "kept"
+    lines = [json.loads(x) for x in capsys.readouterr().out.strip().splitlines()]
+    mine = next(x for x in lines if x["tenant"] == tenant_b.slug)
+    assert mine["kinds"]["events"]["enabled"] is False

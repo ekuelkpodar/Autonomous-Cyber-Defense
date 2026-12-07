@@ -160,6 +160,11 @@ export function Imports({ me }: P) {
     aliases.reload(); suggestions.reload();
     return `Alias removed. ${r.finding_matches.resolved} finding(s) that depended on it were closed.`;
   });
+  const resolveQuarantined = (id: string) => act.run(async () => {
+    await api(`/quarantine/${id}/resolve`, { method: "POST" });
+    quarantine.reload();
+    return "Record marked resolved. It stays listed until the retention period for resolved records, if one is set, has passed.";
+  });
   const [sbomAsset, setSbomAsset] = useState("");
   const uploadSbom = async (ev: React.ChangeEvent<HTMLInputElement>) => {
     const file = ev.target.files?.[0];
@@ -205,7 +210,8 @@ export function Imports({ me }: P) {
       <h2>Quarantine</h2>
       <Async q={quarantine} empty="Nothing in quarantine.">{(d) => (
         <Table caption="Quarantined records" rows={d.items} cols={[
-          { h: "When", r: (x: any) => when(x.created_at) }, { h: "Kind", r: (x: any) => x.kind }, { h: "Reason", r: (x: any) => x.reason }, { h: "Record hash", r: (x: any) => <code>{short(x.raw_sha256, 12)}</code> }]} />
+          { h: "When", r: (x: any) => when(x.created_at) }, { h: "Kind", r: (x: any) => x.kind }, { h: "Reason", r: (x: any) => x.reason }, { h: "Record hash", r: (x: any) => <code>{short(x.raw_sha256, 12)}</code> },
+          { h: "Status", r: (x: any) => (x.resolved ? "resolved" : canWrite(me) ? <button type="button" disabled={act.busy} aria-label={`Mark quarantined record ${short(x.raw_sha256, 12)} resolved`} onClick={() => resolveQuarantined(x.id)}>Mark resolved</button> : "open") }]} />
       )}</Async>
       <h2>Product aliases</h2>
       <p className="muted">Vulnerability data names software by CPE vendor and product (for example <code>apache</code> / <code>http_server</code>). An alias states that a name in your inventory is that software. Findings that rely on an alias say so and carry lower confidence than a direct match.</p>

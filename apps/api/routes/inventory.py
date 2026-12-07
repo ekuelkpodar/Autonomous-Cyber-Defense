@@ -179,6 +179,20 @@ def list_findings(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50
                     {"s": status, "a": asset_id}, limit, cursor, alias="f")
 
 
+@router.post("/quarantine/{record_id}/resolve")
+def resolve_quarantine(record_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """A person states that a quarantined record has been dealt with. It stays on record until
+    the tenant's retention period for resolved records, if one is set, has passed."""
+    ctx.require("inventory.import")
+    rec = get_or_404(ctx.conn, "quarantine", record_id, "Quarantine record")
+    if not rec["resolved"]:
+        execute(ctx.conn, "UPDATE quarantine SET resolved = true, updated_at = now(), version = version + 1 WHERE id = :i",
+                i=rec["id"])
+        audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="quarantine.resolve", object_type="quarantine",
+              object_id=str(rec["id"]), reason=rec["kind"], correlation_id=ctx.request_id)
+    return {"id": str(rec["id"]), "resolved": True}
+
+
 # ---- vendor / product aliases ---------------------------------------------------------------
 ALIAS_NOTE = ("An alias is this tenant's statement that an inventory name and a CPE vendor and product are the same "
               "software. Findings that rely on one are marked 'alias' and capped below a direct identity match.")

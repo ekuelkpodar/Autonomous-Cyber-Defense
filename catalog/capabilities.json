@@ -918,13 +918,24 @@
    "owner": "unassigned",
    "status": "planned",
    "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "tenant retention periods"
+   ],
+   "outputs": [
+    "dry-run report",
+    "deletions",
+    "audit entry"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Retention, classification, access and redaction tests",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_retention.py"
+   ],
+   "implementation": [
+    "packages/core/retention.py",
+    "scripts/retention.py"
+   ],
+   "limitations": "Only retention exists: per-tenant periods for events, exports and resolved quarantine records, off until set, applied by an operator-scheduled job. No redaction, no enforcement by data classification, no legal hold and no deletion from backups, so the area as a whole stays planned."
   },
   {
    "id": "051",

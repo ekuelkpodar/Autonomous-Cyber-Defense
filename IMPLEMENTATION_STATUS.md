@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **191 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **194 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -214,10 +214,22 @@ Operations
     (pinned and checksum-verified), failing on a high or critical finding that has a fix. Limits: the
     SBOM and image are unsigned; OS package licences are not read; the licence gate trusts what each
     package declares; findings without a fix, and medium or lower ones, do not fail the build and are
-    only in the scan report; pinned digests do not update themselves, so base-image fixes arrive only
-    when someone bumps them (docs/runbook.md); the scanners run in CI only, never locally.
+    only in the scan report; the application image applies Debian security updates at build time (the
+    first scan failed on OpenSSL 3.5.9 in the pinned base image, which this fixed), so its OS packages
+    depend on the build date; PostgreSQL, Neo4j and collector images are not scanned and change only
+    when someone bumps their digest (docs/runbook.md); the scanners run in CI only, never locally.
+13a. Retention exists as a mechanism (`retention-1.0`): a tenant administrator sets how many days to
+    keep events, exports and resolved quarantine records; **no period is set by default, so nothing is
+    deleted** until someone decides. `make retention` reports what is due and deletes only with
+    `ARGS=--apply`; it is not scheduled by the platform (use cron or a CronJob). Events an alert was
+    built on, unresolved quarantine records, the audit log, alerts, incidents, evidence, findings and
+    inventory are never deleted by it. Limits: no legal hold, no redaction, nothing is removed from
+    backups, export files are removed after the database commit (a crash between the two leaves an
+    orphan file, never a dangling row), evidence files and import payloads have no period, and a rule
+    replay only sees events that are still stored. Tested on synthetic data with back-dated rows; no
+    real retention period has elapsed.
 14. OpenTelemetry traces and metrics exist but are off by default and were only run against a local
-    collector that prints them: no backend, dashboards, alert rules or SLOs (docs/runbook.md, Telemetry). No retention/deletion job. Neo4j is a second service to operate;
+    collector that prints them: no backend, dashboards, alert rules or SLOs (docs/runbook.md, Telemetry). Neo4j is a second service to operate;
     it is unmonitored beyond the readiness check, and PostgreSQL and Neo4j are only eventually consistent. The restore drill does not cover the
     artifacts directory or point-in-time recovery, and dumps are unencrypted.
 15. No production sign-in exists (OIDC is planned), so the platform cannot be deployed for real use.

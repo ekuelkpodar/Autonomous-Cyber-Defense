@@ -28,6 +28,9 @@
   entry with `purl` is matched on the package URL alone; keep undecidable versions as candidates.
 - `alert_labels` is append-only (SELECT and INSERT grants only). Rule evaluation must always report
   sample size and interval, and must never change a rule or threshold by itself.
+- Retention (`packages/core/retention.py`) deletes nothing without a tenant-set period and nothing from a
+  request path: the API only stores periods and previews; deletion is `scripts/retention.py --apply`. It
+  must never delete the audit log, an event an alert references, or an unresolved quarantine record.
 - Container images are pinned by digest everywhere (a test enforces one digest per image). To update one,
   replace the digest in every file; see docs/runbook.md, Container images.
 - Alias suggestions are read-only and rule-based (`packages/detection/alias_suggest.py`); never create an
