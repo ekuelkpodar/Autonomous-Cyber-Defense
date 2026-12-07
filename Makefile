@@ -4,7 +4,7 @@
 PY ?= .venv/bin/python
 COMPOSE ?= docker compose -f infra/docker-compose.yml
 
-.PHONY: bootstrap up down migrate seed-demo reset-demo demo api worker web-build test test-security test-e2e lint catalog perf restore-drill neo4j graph-rebuild nvd-import osv-import licenses sbom demo-test load-test
+.PHONY: bootstrap up down migrate seed-demo reset-demo demo api worker web-build test test-security test-e2e lint catalog perf restore-drill neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages demo-test load-test
 
 bootstrap:            ## Create venv, install locked Python deps, install and build the web app
 	python3 -m venv .venv
@@ -65,7 +65,7 @@ restore-drill:        ## Backup -> restore into a scratch database -> verify. Ne
 	$(PY) scripts/restore_drill.py
 
 neo4j:                ## Start a local Neo4j (graph projection store) in Docker for development and tests
-	docker run -d --name acip-neo4j -p 127.0.0.1:7687:7687 -e NEO4J_AUTH=neo4j/acip_neo4j_dev neo4j:5.26-community
+	docker run -d --name acip-neo4j -p 127.0.0.1:7687:7687 -e NEO4J_AUTH=neo4j/acip_neo4j_dev neo4j:5.26-community@sha256:0bf0ec1c55ca60ea3841fe33615921909b3dd355cd77c1f37ef121fb7192cc88
 
 graph-rebuild:        ## Drop and rebuild every tenant's Neo4j projection from PostgreSQL
 	$(PY) scripts/graph_rebuild.py
@@ -79,8 +79,11 @@ osv-import:           ## Load OSV-schema advisory files from disk: make osv-impo
 licenses:             ## Fail on a denied or undeclared dependency licence (both lockfiles)
 	$(PY) scripts/check_licenses.py
 
-sbom:                 ## Write sbom.cdx.json (CycloneDX 1.5) from the two lockfiles
+sbom:                 ## Write sbom.cdx.json (CycloneDX 1.5) from the two lockfiles and the pinned base images
 	$(PY) scripts/build_sbom.py
+
+image-packages:       ## OS packages of a built image, for the SBOM: make -s image-packages IMAGE=acip:ci > os-packages.tsv
+	@./scripts/image_packages.sh $(IMAGE)
 
 load-test:            ## Concurrent load test over HTTP against the SCRATCH database from `make perf`
 	$(PY) scripts/load_test.py --levels 1,8,32 --seconds 20 --out var/load.json

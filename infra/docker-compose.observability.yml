@@ -4,7 +4,7 @@
 # The collector is on the private network only; nothing is published and nothing leaves the host.
 services:
   otel:
-    image: otel/opentelemetry-collector:0.115.1
+    image: otel/opentelemetry-collector:0.115.1@sha256:f6842984eafb35be5198d080e40ca3f6b3b45c6c2456318a41ce7f2fa71ba973
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes: ["./otel/collector.yaml:/etc/otelcol/config.yaml:ro"]
     networks: [internal]

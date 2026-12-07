@@ -125,8 +125,8 @@ collector on the same host or private network), and span attributes include the 
 
 - No TLS termination, encryption at rest, secret manager integration or network egress restriction:
   these are deployment concerns for Phase 3.
-- CI audits runtime dependencies (pip-audit, npm audit), scans history for secrets, gates declared licences and publishes a lockfile SBOM, but has no image scan, signing
-  or signed artifacts.
+- CI audits runtime dependencies (pip-audit, npm audit), scans history for secrets, gates declared licences, pins base images by digest, scans the built image and publishes an SBOM with its OS packages, but nothing is signed
+  and pinned digests are only as current as their last manual update.
 - A backup role must bypass row-level security and therefore reads every tenant; its credential and the
   dump files need the same protection as the database. Dumps are not encrypted by the drill script.
 - No Content-Security-Policy header.

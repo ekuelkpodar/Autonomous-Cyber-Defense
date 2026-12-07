@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **189 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **191 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -35,8 +35,10 @@ Chromium via Playwright.
 | Demo seed / reset | `make seed-demo`, `make reset-demo` | succeeded; idempotent on re-run |
 | Export verification | `scripts/verify_export.py` on the e2e bundle | manifest hashes and signature verified |
 | Docker Compose demo | `make demo-test` (`scripts/compose_e2e.sh`) | **passed** locally on 2026-12-07 in 57 s: the image builds, migrations and seed run in the container, the demo tenant answers on the published port, the graph is rebuilt in the container, and the full browser test passes against it. Also a CI job. The first run of this script found two concurrency bugs (two workers projecting one tenant; a retry colliding with a re-queued message), both fixed and covered by `test_concurrent_projection_and_requeue_during_failure`. Locally the build host sits behind a TLS-inspecting proxy, so a Compose override passes the proxy CA as a build secret (runbook) |
-| Licence gate | `make licenses` | **passed**: 162 packages, 158 permissive, 4 weak copyleft (psycopg and psycopg-binary LGPL-3.0, certifi and hypothesis MPL-2.0), none denied or undeclared. Based on declared metadata only |
-| SBOM | `make sbom` | CycloneDX 1.5, 162 components (45 shipped, 117 build-only), deterministic; the platform's own SBOM importer accepts all of it. Lockfile packages only |
+| Licence gate | `make licenses` | **passed**: 174 packages, 170 permissive, 4 weak copyleft (psycopg and psycopg-binary LGPL-3.0, certifi and hypothesis MPL-2.0), none denied or undeclared. Based on declared metadata only |
+| SBOM | `make sbom` | CycloneDX 1.5, 176 components (58 shipped, 118 build-only) including the 2 base images by digest, deterministic; the platform's own SBOM importer accepts all of it. With the OS package list of a built image (`make image-packages`) it adds those: tried locally on the base image (87 Debian packages); the list for the built image is produced in CI |
+| Image scan | CI job `supply-chain` (grype 0.115.0) | runs in CI on the built image; fails on a high or critical finding that has a fix; **not run locally** |
+| Image digests | `tests/test_supply_chain.py` | **passed**: every image in the Dockerfile, Compose files, CI services and Makefile is pinned by digest, one digest per image |
 | Secret scan | CI job `supply-chain` (gitleaks 8.21.2) | runs in CI over the full history; **not run locally** |
 | Backup / restore drill | `scripts/restore_drill.py` | **passed** on the test database (in the test suite) and on the 191,000-row performance database |
 | Performance baseline | `scripts/perf_baseline.py` | measured once; see [docs/performance.md](docs/performance.md) |
@@ -207,9 +209,13 @@ Correctness and scale
 Operations
 13. CI now builds the image and runs the browser test against the Compose stack, scans the full
     history for secrets (gitleaks, pinned and checksum-verified), gates dependency licences and
-    publishes an SBOM. Limits: the SBOM lists lockfile packages only (no base image or operating-system
-    packages) and is unsigned; the licence gate trusts what each package declares; the image itself is
-    not vulnerability-scanned; the secret scanner was run in CI only, never locally.
+    publishes an SBOM. Base images are pinned by digest everywhere (a test enforces it). CI also lists
+    the operating-system packages of the built image into the SBOM and scans the image with grype
+    (pinned and checksum-verified), failing on a high or critical finding that has a fix. Limits: the
+    SBOM and image are unsigned; OS package licences are not read; the licence gate trusts what each
+    package declares; findings without a fix, and medium or lower ones, do not fail the build and are
+    only in the scan report; pinned digests do not update themselves, so base-image fixes arrive only
+    when someone bumps them (docs/runbook.md); the scanners run in CI only, never locally.
 14. OpenTelemetry traces and metrics exist but are off by default and were only run against a local
     collector that prints them: no backend, dashboards, alert rules or SLOs (docs/runbook.md, Telemetry). No retention/deletion job. Neo4j is a second service to operate;
     it is unmonitored beyond the readiness check, and PostgreSQL and Neo4j are only eventually consistent. The restore drill does not cover the
@@ -237,7 +243,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 | 4 | Load real OSV data (operator download or an approved fetch) and schedule it; merge OSV aliases with CVE records; ecosystem version ordering (pre-releases, Debian/RPM); SBOM signature and hash verification | 066, 067 | Package-URL matching exists and is tested on synthetic records only |
 | 5 | Scope the projection for the remaining change types (incidents, plans, controls); load test from separate machines and for longer | 097, 010 | Whole-tenant projections remain for those changes; all load figures come from one shared machine |
 | 6 | Collect real dispositions and act on them: an approval workflow that records a replay with the rule change it justifies; per-tenant thresholds if wanted; evaluate the priority formula | 004 | Measurement and replay exist but have no real data behind them |
-| 7 | Scan the built image (base image and OS packages) and add them to the SBOM; sign the image and SBOM; pin base images by digest | 066, 067 | CI covers lockfile dependencies only |
+| 7 | Sign the image and SBOM; publish the image; automate base-image digest updates; decide what to do with unfixed findings | 066, 067 | Image is scanned and inventoried in CI but not signed or published |
 | 8 | Dashboards and alert rules on a real metrics and tracing backend; database and Neo4j server metrics | — | Telemetry is emitted but nothing consumes it yet |
 | 9 | Decide on per-tenant graph databases; weigh impact by dependency type and service criticality; record observed (not only declared) access if an identity source is connected | 010, 097 | Path queries use declared inventory relationships only |
 | 10 | OIDC sign-in, tenant administration, asymmetric export signing, encrypted backups, artifacts restore | — | Phase 3 entry criteria |

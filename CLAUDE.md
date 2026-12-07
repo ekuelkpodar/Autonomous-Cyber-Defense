@@ -28,6 +28,8 @@
   entry with `purl` is matched on the package URL alone; keep undecidable versions as candidates.
 - `alert_labels` is append-only (SELECT and INSERT grants only). Rule evaluation must always report
   sample size and interval, and must never change a rule or threshold by itself.
+- Container images are pinned by digest everywhere (a test enforces one digest per image). To update one,
+  replace the digest in every file; see docs/runbook.md, Container images.
 - Alias suggestions are read-only and rule-based (`packages/detection/alias_suggest.py`); never create an
   alias without a person, and keep each suggestion explainable by one named rule.
 - Rule replay (`packages/detection/replay.py`) is read-only: it must never write an alert, a label or a

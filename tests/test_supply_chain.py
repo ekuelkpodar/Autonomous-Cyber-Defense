@@ -1,5 +1,6 @@
 """Release-gate tooling: the dependency licence gate, and the SBOM parser against generated SBOMs."""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -56,14 +57,73 @@ def test_repository_sbom_is_deterministic_and_readable_by_the_platform_parser(tm
     assert build_sbom.main(["-o", str(out)]) == 0
     doc = json.loads(out.read_text())
     assert doc == build_sbom.build() and doc["specVersion"] == "1.5" and doc["serialNumber"].startswith("urn:uuid:")
-    assert "no base image" in doc["metadata"]["properties"][1]["value"]
+    props = {x["name"]: x["value"] for x in doc["metadata"]["properties"]}
+    assert "no OS packages" in props["acip:coverage"] and "not a vulnerability scan" in props["acip:coverage"]
+    assert "acip:os-packages-sha256" not in props and len(props["acip:dockerfile-sha256"]) == 64
     names = {c["purl"].split("@")[0] for c in doc["components"]}
     assert {"pkg:pypi/fastapi", "pkg:pypi/sqlalchemy", "pkg:pypi/pyyaml", "pkg:npm/react", "pkg:npm/vite"} <= names
     assert any(c["purl"].startswith("pkg:npm/%40") for c in doc["components"])          # scoped names are encoded
     react = next(c for c in doc["components"] if c["name"] == "react")
     vite = next(c for c in doc["components"] if c["name"] == "vite")
     assert react["scope"] == "required" and vite["scope"] == "excluded" and len(react["hashes"][0]["content"]) == 128
-    assert all(c["licenses"] for c in doc["components"])
+    assert all(c["licenses"] for c in doc["components"] if c["type"] == "library")
+    # Base images are listed by the digest the Dockerfile pins; only the last stage ships.
+    images = {c["name"]: c for c in doc["components"] if c["type"] == "container"}
+    assert set(images) == {"node", "python"} and images["python"]["scope"] == "required" and images["node"]["scope"] == "excluded"
+    assert all(i["version"].startswith("sha256:") and i["purl"].startswith(f"pkg:docker/library/{n}@sha256%3A") for n, i in images.items())
     # The platform's own importer accepts every component of it: nothing is quarantined.
     parsed = parse_cyclonedx(doc)
     assert parsed["rejected"] == [] and len(parsed["components"]) == len(doc["components"]) and parsed["meta"]["subject"] == "acip"
+
+
+OS_LISTING = "#os debian 13\n" + "\n".join("\t".join(r) for r in (
+    ("libc6", "2.41-12", "amd64", "glibc", "ii "), ("bash", "5.2.37-2+b10", "amd64", "bash", "ii "),
+    ("libstdc++6", "14.2.0-19", "amd64", "gcc-14", "ii "), ("removed-pkg", "1.0", "all", "removed-pkg", "rc "),
+    ("tzdata", "2026a-0+deb13u1", "all", "tzdata", "ii "))) + "\n"
+
+
+def test_sbom_lists_os_packages_of_a_built_image_when_given_them(tmp_path, capsys):
+    from packages.connectors.sbom import parse_cyclonedx, parse_purl
+    from scripts import build_sbom
+    distro, comps = build_sbom.os_packages(OS_LISTING)
+    assert distro == "debian 13" and [c["name"] for c in comps] == ["libc6", "bash", "libstdc++6", "tzdata"]   # 'rc' is not installed
+    libc = comps[0]
+    assert libc["purl"] == "pkg:deb/debian/libc6@2.41-12?arch=amd64&distro=debian-13"
+    assert libc["properties"] == [{"name": "acip:source-package", "value": "glibc"}] and "properties" not in comps[1]
+    assert parse_purl(comps[2]["purl"])["name"] == "libstdc++6" and parse_purl(comps[1]["purl"])["version"] == "5.2.37-2+b10"
+    listing, out = tmp_path / "os.tsv", tmp_path / "sbom.cdx.json"
+    listing.write_text(OS_LISTING)
+    assert build_sbom.main(["-o", str(out), "--os-packages", str(listing)]) == 0
+    doc = json.loads(out.read_text())
+    props = {x["name"]: x["value"] for x in doc["metadata"]["properties"]}
+    assert "4 OS packages of one built image (debian 13)" in props["acip:coverage"] and len(props["acip:os-packages-sha256"]) == 64
+    assert doc == build_sbom.build(os_listing=OS_LISTING)                                   # deterministic
+    assert doc["serialNumber"] == build_sbom.build()["serialNumber"]                         # the serial names the lockfiles
+    assert parse_cyclonedx(doc)["rejected"] == []
+    # Input that is not a package list writes nothing and fails.
+    capsys.readouterr()
+    for bad in ("", "libc6\t2.41\tamd64\tglibc\tii \n", "#os debian 13\n", "#os debian 13\nlibc6 2.41 amd64\n",
+                "#os debian; rm 13\nlibc6\t2.41\tamd64\tglibc\tii \n", "#os debian 13\nBad Name\t1\tamd64\tx\tii \n"):
+        listing.write_text(bad)
+        out.unlink(missing_ok=True)
+        assert build_sbom.main(["-o", str(out), "--os-packages", str(listing)]) == 1 and not out.exists()
+    assert build_sbom.main(["-o", str(out), "--os-packages", str(tmp_path / "missing.tsv")]) == 1
+    assert "error:" in capsys.readouterr().err
+
+
+def test_every_container_image_is_pinned_by_digest():
+    """A tag can be repointed; a digest cannot. Covers the Dockerfile, Compose files, CI services and the Makefile."""
+    import re
+    root = Path(__file__).resolve().parents[1]
+    files = [root / "infra/Dockerfile", root / "Makefile", *sorted((root / "infra").glob("*.yml")),
+             *sorted((root / ".github/workflows").glob("*.yml"))]
+    ref = re.compile(r"(?:^\s*FROM\s+(?:--platform=\S+\s+)?|^\s*image:\s*|docker run .*?\s)((?:[a-z0-9.\-]+/)*[a-z0-9.\-]+:[A-Za-z0-9._\-]+(?:@sha256:[0-9a-f]{64})?)(?:\s+AS\s+\S+)?\s*$", re.M | re.I)
+    found = [(f.name, m.group(1)) for f in files for m in ref.finditer(f.read_text())]
+    assert len(found) >= 8, found                       # two build stages, three Compose services, two CI services, one make target
+    unpinned = [x for x in found if "@sha256:" not in x[1]]
+    assert unpinned == [], unpinned
+    # One digest per image everywhere, so local, Compose and CI run the same bytes.
+    by_image: dict[str, set[str]] = {}
+    for _, r in found:
+        by_image.setdefault(r.split("@")[0], set()).add(r.split("@")[1])
+    assert all(len(d) == 1 for d in by_image.values()), by_image

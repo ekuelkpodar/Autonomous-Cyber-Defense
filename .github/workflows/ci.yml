@@ -10,13 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
         env: {POSTGRES_USER: acip_owner, POSTGRES_PASSWORD: acip_owner_dev, POSTGRES_DB: acip_test}
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U acip_owner" --health-interval 3s --health-timeout 3s --health-retries 20
       neo4j:
-        image: neo4j:5.26-community
+        image: neo4j:5.26-community@sha256:0bf0ec1c55ca60ea3841fe33615921909b3dd355cd77c1f37ef121fb7192cc88
         env: {NEO4J_AUTH: neo4j/acip_neo4j_dev}
         ports: ["7687:7687"]
         options: >-
@@ -63,9 +63,24 @@ jobs:
       - run: python -m venv .venv && .venv/bin/pip install -q -r requirements.lock
       # Licence gate: a denied or undeclared licence in either lockfile fails the build.
       - run: .venv/bin/python scripts/check_licenses.py --json licences.json
-      - run: .venv/bin/python scripts/build_sbom.py -o sbom.cdx.json
-      - uses: actions/upload-artifact@v4
-        with: {name: supply-chain, path: "sbom.cdx.json\nlicences.json", if-no-files-found: error}
+      # Build the image as Compose does, list the OS packages installed in it and write the SBOM with them.
+      - run: docker build -q -f infra/Dockerfile -t acip:ci .
+      - run: ./scripts/image_packages.sh acip:ci > os-packages.tsv
+      - run: .venv/bin/python scripts/build_sbom.py -o sbom.cdx.json --os-packages os-packages.tsv
+      # Vulnerability scan of the built image (OS and language packages). The release archive is pinned
+      # and verified before it runs. A high or critical finding that has a fix fails the build.
+      - name: Image vulnerability scan (grype)
+        env:
+          GRYPE_VERSION: "0.115.0"
+          GRYPE_SHA256: 3fad92940650e514c0aa2dad83526942a055e210cec09a8a59d9c024adc2b90e
+        run: |
+          curl -sSfL -o /tmp/grype.tgz "https://github.com/anchore/grype/releases/download/v${GRYPE_VERSION}/grype_${GRYPE_VERSION}_linux_amd64.tar.gz"
+          echo "${GRYPE_SHA256}  /tmp/grype.tgz" | sha256sum -c -
+          tar -xzf /tmp/grype.tgz -C /tmp grype
+          /tmp/grype docker:acip:ci --only-fixed --fail-on high -o table -o json=image-scan.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: supply-chain, path: "sbom.cdx.json\nlicences.json\nos-packages.tsv\nimage-scan.json", if-no-files-found: warn}
 
   compose:
     runs-on: ubuntu-latest

@@ -192,6 +192,28 @@ check and add. Nothing is applied by itself. Names that are simply different wor
 `http_server`) are not found, and where several vendors publish a product of the same name all are
 listed for you to choose.
 
+## Container images
+
+Every image (the two build stages in `infra/Dockerfile`, PostgreSQL, Neo4j, the optional collector,
+and the CI service containers) is referenced as `name:tag@sha256:...`, so a tag that is repointed
+upstream changes nothing here. The price is that security fixes in a base image arrive only when the
+digest is bumped. To update one:
+
+```
+docker pull python:3.13-slim
+docker inspect --format '{{index .RepoDigests 0}}' python:3.13-slim
+```
+
+Replace the old digest everywhere it appears (`grep -rn <old digest> .`); a test fails if any image is
+unpinned or pinned to two different digests. Then run `make test` and let CI rebuild and scan.
+
+CI (`supply-chain` job) builds the image, writes `sbom.cdx.json` including the OS packages installed
+in it, and scans it with grype. A high or critical finding that has a fix fails the job; the usual
+remedy is a newer base digest or a dependency bump. Findings without a fix do not fail the job; read
+them in the `image-scan.json` artifact. Locally, `make sbom` writes the SBOM without OS packages, and
+`make -s image-packages IMAGE=<image> > os-packages.tsv` followed by
+`python scripts/build_sbom.py --os-packages os-packages.tsv` adds them. Nothing is signed.
+
 ## Telemetry (OpenTelemetry)
 
 Off by default: with `ACIP_OTEL_ENDPOINT` empty nothing is collected and nothing leaves the process.

@@ -1,7 +1,7 @@
 # Multi-stage: build the web console, then a slim Python runtime that serves API + static files.
 # Behind a TLS-inspecting proxy, pass its CA as the optional build secret `extra_ca`
 # (see docs/runbook.md). The CA is used during the build only and is not stored in the image.
-FROM node:22-slim AS web
+FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS web
 WORKDIR /web
 COPY apps/web/package.json apps/web/package-lock.json ./
 RUN --mount=type=secret,id=extra_ca,required=false \
@@ -10,7 +10,7 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 COPY apps/web/ ./
 RUN npm run build
 
-FROM python:3.13-slim
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements.lock ./
