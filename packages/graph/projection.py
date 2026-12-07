@@ -40,7 +40,8 @@ NODE_QUERIES: dict[str, str] = {
                 'source', provenance->>'source') AS props FROM identities""",
     "SoftwareComponent": """SELECT id, name || ' ' || coalesce(component_version, '') AS name,
                 'imported' AS data_label, jsonb_build_object('vendor', vendor, 'product', product,
-                'version', component_version, 'source', provenance->>'source') AS props FROM software_components""",
+                'version', component_version, 'purl', purl, 'source', provenance->>'source') AS props
+                FROM software_components WHERE removed_at IS NULL""",
     "VulnerabilityFinding": """SELECT f.id, v.external_id || ' (' || f.status || ')' AS name,
                 'inferred' AS data_label, jsonb_build_object('status', f.status, 'match_basis', f.match_basis,
                 'confidence', f.confidence, 'matcher', f.provenance->>'matcher_version') AS props
@@ -74,7 +75,7 @@ NODE_QUERIES: dict[str, str] = {
 EDGE_QUERIES: list[tuple[str, str, str, str]] = [
     ("HOSTS", "Asset", "SoftwareComponent",
      "SELECT asset_id AS src, id AS dst, 1.0 AS confidence, true AS asserted, created_at AS observed_at, NULL AS rule "
-     "FROM software_components"),
+     "FROM software_components WHERE removed_at IS NULL"),
     ("HAS_FINDING", "Asset", "VulnerabilityFinding",
      "SELECT asset_id AS src, id AS dst, confidence, false AS asserted, last_seen AS observed_at, "
      "provenance->>'matcher_version' AS rule FROM vulnerability_findings"),

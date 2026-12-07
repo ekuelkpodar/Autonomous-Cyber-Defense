@@ -60,6 +60,7 @@ export); database credentials; shared reference data integrity.
 | Silently incomplete reference data (T) | A live NVD window that exceeds the page budget fails instead of loading partially; stale feeds are reported as stale | `test_nvd_live_window_is_paged_allowlisted_and_never_truncated` |
 | Replay and duplicates (T) | Unique (tenant, source, event id); dataset sha256; alert dedup keys | `test_t02_*` |
 | One tenant altering shared reference data (T) | Sync reads only the bundled snapshot or the allowlisted source; no tenant-supplied content reaches shared tables | Design; partially covered by feed tests |
+| Hostile SBOM (T/D) | Parsed as data only: nothing in it is fetched or executed; nesting depth, component count and field lengths are bounded; malformed package URLs and CPEs are quarantined; the asset is named by the caller and resolved inside the tenant | `tests/test_sbom.py` |
 | Archive bombs / deep JSON (D) | No archive parsing exists; body size limit | Not separately tested |
 
 ### 4. Worker ↔ evidence store

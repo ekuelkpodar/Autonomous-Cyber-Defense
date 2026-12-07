@@ -8,8 +8,8 @@ Status vocabulary (from the specification): `planned` · `fixture-only` · `inte
 ## 1. Summary
 
 - Phase 0 and the Phase 1 vertical slice are implemented and tested, and Phase 2 has started with
-  controls, obligations and evidence states: 19 of the 100 capability areas are
-  `fixture-only`, 81 are `planned` (see [docs/capability-matrix.md](docs/capability-matrix.md)).
+  controls, obligations and evidence states: 20 of the 100 capability areas are
+  `fixture-only`, 80 are `planned` (see [docs/capability-matrix.md](docs/capability-matrix.md)).
 - The platform is read-only towards external systems. No connector can write anywhere and the plan
   state machine has no execution state.
 - All 20 release-gate tests in the specification now have an implementation and pass (section 2).
@@ -84,7 +84,7 @@ on pushes to `claude/**` branches; its result for this commit is reported in the
 | Control catalogs | NIST CSF 2.0, SP 800-53, CIS, ISO 27001 as optional references | None bundled. The only catalog in the repository is synthetic; real catalogs are imported by the tenant | — |
 | Remote push | "do not push remotely without authorization" | Work was committed and pushed to the session's designated branch `claude/nice-euler-o09tq9` only, because the build container is ephemeral. No PR, no other branch | — |
 | CI triggers | not specified | Also runs on pushes to `claude/**` and on manual dispatch, so the workflow can be exercised without a pull request | — |
-| Extra routes | — | `/overview`, `/services`, `/quarantine`, `/imports`, `/action-types`, `/detection-rules`, `/tools`, `/graph/nodes`, `/graph/reconcile`, `/audit/verify`, `/admin/*`, `PATCH /incidents/{id}`, `/exports/{id}/download`, `/imports/compliance`, `/compliance/summary`, `/controls/{id}/evidence`, `/controls/{id}/exceptions`, `/control-evidence/{id}/review`, `/control-exceptions/{id}/review`, `/obligations/{id}/review`, `/exports/compliance` | — |
+| Extra routes | — | `/overview`, `/services`, `/quarantine`, `/imports`, `/action-types`, `/detection-rules`, `/tools`, `/graph/nodes`, `/graph/reconcile`, `/audit/verify`, `/admin/*`, `PATCH /incidents/{id}`, `/exports/{id}/download`, `/imports/compliance`, `/compliance/summary`, `/controls/{id}/evidence`, `/controls/{id}/exceptions`, `/control-evidence/{id}/review`, `/control-exceptions/{id}/review`, `/obligations/{id}/review`, `/exports/compliance`, `/controls/{id}/assets`, `/imports/sbom` | — |
 
 ## 4. Data sources and connectors
 
@@ -96,6 +96,7 @@ on pushes to `claude/**` branches; its result for this commit is reported in the
 | Synthetic advisories | `fixture-only`, clearly labelled, `FIXTURE-ADV-` ids | Used by demo and tests. The `kev_listed` flag on `FIXTURE-ADV-0001` is a synthetic stand-in, not a CISA entry |
 | Tenant inventory (JSON, CSV assets) | `fixture-only` | Tests and e2e |
 | Normalized events (schema 1.0) | `fixture-only` | Tests and e2e |
+| CycloneDX SBOM (JSON 1.4–1.6, per asset) | `fixture-only`: one **synthetic** SBOM (`fixtures/synthetic/demo_web_sbom.cdx.json`) naming real published software versions | Parser, package-URL validation, replace-on-reimport and CVE correlation tests; e2e upload. No SBOM from a real build tool has been imported |
 | Control catalog (JSON import) | `fixture-only`: one **synthetic** catalog (`fixtures/synthetic/demo_compliance.json`, 6 controls, 3 obligations) written for this repository. It is not a published standard and reproduces none | Tests and e2e. No real framework, law or contract has been imported |
 | ATT&CK, D3FEND, ATLAS, SBOM, Wazuh/Zeek/Suricata, cloud, identity providers, ticketing | `planned` | Nothing implemented |
 
@@ -130,6 +131,11 @@ Correctness and scale
    imported events; a continuous episode longer than that is evaluated in pieces. A sustained attack
    becomes one ever-growing alert rather than repeated ones. Alerts raised by rule version 1 (fixed
    windows) are left as they are and are not merged into version 2 episodes.
+8a. SBOM components rarely carry a CPE, and without one a CVE match is at best a name-only candidate.
+    Most ecosystem packages (Maven, npm, PyPI) will therefore produce **no finding** even when vulnerable,
+    until a package-URL-based source such as OSV is added. An SBOM import with no findings is not a
+    clean bill of health. SBOM signatures and hashes are not verified, so capability 066 (provenance
+    checks) remains planned.
 9. Detection rules, thresholds and the priority formula have not been evaluated against real analyst
    dispositions; false-positive rates are unknown.
 10. Performance was measured once with a single client (docs/performance.md): reads are inside the
@@ -161,7 +167,7 @@ Operations
 
 ## 6. Next prioritized backlog
 
-Done in Phase 2 so far: controls, obligations, evidence states, second-person review, compliance export (T15); controls scoped to assets, with reviewed status feeding the risk score.
+Done in Phase 2 so far: controls, obligations, evidence states, second-person review, compliance export (T15); controls scoped to assets, with reviewed status feeding the risk score; CycloneDX SBOM import.
 
 Done since the first pass: Compose demo run (T01), performance baseline with the two worst write paths
 fixed, NVD CPE applicability and EPSS, backup/restore drill (T18), dependency audit in CI, graph projection
@@ -172,7 +178,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 | 1 | Import a real public-domain catalog (NIST CSF 2.0) from its official machine-readable source with provenance | 081, 082 | Compliance is tested on a synthetic catalog only |
 | 2 | Run the live NVD window once with live feeds enabled; add a full-NVD offline import (yearly JSON feeds) and a vendor/product alias table; live EPSS | 006, 036, 040 | Turns the 14-record subset into real coverage |
 | 3 | ATT&CK (versioned STIX subset) and D3FEND import with provenance; technique ↔ countermeasure edges | 006, 010, 096 | Highest-priority catalog items after KEV |
-| 4 | CycloneDX SBOM import with purl validation | 066, 067 | Real component inventory source |
+| 4 | OSV (package-URL keyed) vulnerability source so SBOM components match without a CPE; SBOM signature and hash verification | 066, 067 | SBOM import exists, but most packages cannot be matched yet |
 | 5 | Concurrent load test; make finding matching and risk recomputation proportional to the change | 097, 010 | The baseline is single-client only |
 | 6 | Record analyst dispositions as labelled data; evaluate rule thresholds against them | 004 | Detection quality is still unmeasured |
 | 7 | CI: build the image and run the Compose demo; secret scan, SBOM, license check | — | Remaining release-gate tooling |

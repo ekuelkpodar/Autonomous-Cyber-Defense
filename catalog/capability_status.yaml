@@ -34,6 +34,9 @@ overrides:
   "052": {status: fixture-only, policy_class: R2, inputs: [agent request], outputs: [validated result or review_required],
           implementation: [packages/agents/gateway.py], tests: [T09, T10],
           limitations: "Only a deterministic mock provider exists. The gateway exposes no tools."}
+  "067": {status: fixture-only, policy_class: R2, inputs: [CycloneDX JSON 1.4-1.6 for one asset], outputs: [components with validated package URL, open or candidate findings],
+          implementation: [packages/connectors/sbom.py, packages/connectors/ingest.py], tests: [tests/test_sbom.py, T17],
+          limitations: "CycloneDX JSON only (no XML, no SPDX). A component is confirmed against a CVE only when the SBOM gives a CPE; otherwise it can match by product name as a low-confidence candidate, and packages whose name differs from the CPE product (most ecosystem packages) are not matched at all: there is no purl-to-CPE mapping and no OSV source. Signatures, hashes and dependency relationships in the SBOM are not checked or stored. Tested on one synthetic SBOM."}
   "071": {status: fixture-only, policy_class: R2, inputs: [alerts], outputs: [case state machine, simulated containment proposal],
           implementation: [packages/core/cases.py, packages/workflows/plans.py], tests: [T17]}
   "075": {status: fixture-only, policy_class: R2, inputs: [incident], outputs: [evidence bundle with manifest and signature],

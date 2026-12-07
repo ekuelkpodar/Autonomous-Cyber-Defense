@@ -1183,15 +1183,26 @@
    "phase": "P2",
    "domain": "Supply chain security",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "CycloneDX JSON 1.4-1.6 for one asset"
+   ],
+   "outputs": [
+    "components with validated package URL",
+    "open or candidate findings"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Parse SBOM, validate purl and correlate CVE candidates",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_sbom.py",
+    "T17"
+   ],
+   "implementation": [
+    "packages/connectors/sbom.py",
+    "packages/connectors/ingest.py"
+   ],
+   "limitations": "CycloneDX JSON only (no XML, no SPDX). A component is confirmed against a CVE only when the SBOM gives a CPE; otherwise it can match by product name as a low-confidence candidate, and packages whose name differs from the CPE product (most ecosystem packages) are not matched at all: there is no purl-to-CPE mapping and no OSV source. Signatures, hashes and dependency relationships in the SBOM are not checked or stored. Tested on one synthetic SBOM."
   },
   {
    "id": "068",

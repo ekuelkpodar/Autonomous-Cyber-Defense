@@ -1,11 +1,13 @@
 import csv
 import io
+import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
 
 from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
-from packages.connectors.ingest import import_events, import_inventory
+from packages.connectors.ingest import import_events, import_inventory, import_sbom
+from packages.connectors.sbom import SbomError
 from packages.core.db import rows
 from packages.domain.contracts import EventBatch
 
@@ -29,7 +31,7 @@ def list_assets(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | None
 def get_asset(asset_id: str, ctx: Ctx = Depends(get_ctx)):
     ctx.require("tenant.read")
     a = get_or_404(ctx.conn, "assets", asset_id, "Asset")
-    a["components"] = rows(ctx.conn, "SELECT id, name, vendor, product, component_version, provenance FROM software_components WHERE asset_id = :a", a=a["id"])
+    a["components"] = rows(ctx.conn, "SELECT id, name, vendor, product, component_version, purl, cpe, provenance FROM software_components WHERE asset_id = :a AND removed_at IS NULL ORDER BY name", a=a["id"])
     a["risk"] = rows(ctx.conn, "SELECT * FROM risk_assessments WHERE asset_id = :a ORDER BY score DESC NULLS LAST", a=a["id"])
     return a
 
@@ -67,7 +69,6 @@ async def post_inventory(request: Request, ctx: Ctx = Depends(get_ctx)):
                 del r[k]
         bundle = {"assets": recs, "source": "csv-import"}
     elif ctype == "application/json":
-        import json
         try:
             bundle = json.loads(raw)
         except ValueError:
@@ -80,6 +81,26 @@ async def post_inventory(request: Request, ctx: Ctx = Depends(get_ctx)):
     else:
         raise ApiError(415, "unsupported_media_type", "Use application/json or text/csv.")
     return import_inventory(ctx.conn, ctx.tenant_id, ctx.user_id, bundle, ctx.request_id)
+
+
+@router.post("/imports/sbom", status_code=201)
+async def post_sbom(request: Request, asset: str = Query(min_length=1, max_length=200), ctx: Ctx = Depends(get_ctx)):
+    """CycloneDX JSON (1.4-1.6) as the component list of one asset, named by its external id."""
+    ctx.require("inventory.import")
+    raw = await request.body()
+    if len(raw) > ctx.settings.max_request_bytes:
+        raise ApiError(413, "payload_too_large", "Request body is too large.")
+    try:
+        doc = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise ApiError(400, "invalid_body", "Body is not valid JSON.") from None
+    try:
+        job = import_sbom(ctx.conn, ctx.tenant_id, ctx.user_id, asset, doc, ctx.request_id)
+    except SbomError as e:
+        raise ApiError(422, "invalid_sbom", str(e)) from None
+    if job is None:
+        raise ApiError(404, "not_found", "Asset not found.")
+    return job
 
 
 @router.post("/imports/events", status_code=201)

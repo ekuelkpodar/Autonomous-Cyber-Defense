@@ -5,6 +5,8 @@ from typing import Any
 from pydantic import ValidationError
 from sqlalchemy import Connection
 
+from packages.connectors.sbom import PARSER_VERSION as SBOM_PARSER
+from packages.connectors.sbom import parse_cyclonedx
 from packages.core.audit import audit
 from packages.core.db import execute, execute_many, jdump, one, rows, scalar
 from packages.core.hashing import sha256_json
@@ -54,7 +56,7 @@ def match_findings(conn: Connection, tenant_id: str) -> dict[str, int]:
             by_product.setdefault(product, []).append(adv)
     counts = {"open": 0, "candidate": 0, "resolved": 0}
     matched: set[tuple[Any, Any]] = set()
-    for comp in rows(conn, "SELECT * FROM software_components"):
+    for comp in rows(conn, "SELECT * FROM software_components WHERE removed_at IS NULL"):
         seen: set[Any] = set()
         for adv in (a for key in sorted(component_keys(comp)) for a in by_product.get(key, [])):
             if adv["id"] in seen:
@@ -212,7 +214,8 @@ def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, bun
                            component_version, purl, cpe, provenance)
                          VALUES (:t, :a, :n, :v, :pr, :ver, :purl, :cpe, CAST(:p AS jsonb))
                          ON CONFLICT (tenant_id, asset_id, name, vendor, product, component_version)
-                         DO UPDATE SET updated_at = now(), purl = EXCLUDED.purl, cpe = EXCLUDED.cpe""",
+                         DO UPDATE SET updated_at = now(), purl = EXCLUDED.purl, cpe = EXCLUDED.cpe,
+                           removed_at = NULL""",
                 t=tenant_id, a=aid, n=c.name, v=c.vendor, pr=c.product, ver=c.version, purl=c.purl,
                 cpe=c.cpe, p=prov)
         accepted += 1
@@ -225,6 +228,68 @@ def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, bun
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="inventory.import", object_type="import_job",
           object_id=job_id, reason=f"accepted={accepted} quarantined={quarantined}",
           after={"accepted": accepted, "quarantined": quarantined}, correlation_id=correlation_id)
+    return job
+
+
+def import_sbom(conn: Connection, tenant_id: str, actor_id: str | None, asset_external_id: str, doc: Any,
+                correlation_id: str | None = None) -> dict[str, Any] | None:
+    """Import a CycloneDX SBOM as the component list of ONE asset. Returns None if the asset is unknown.
+
+    The SBOM replaces what an earlier SBOM import recorded for the same asset: components that are no
+    longer listed are marked removed (their findings resolve on the next match). Components that came
+    from a manual inventory import are left alone. Raises ``SbomError`` for an unusable document."""
+    asset_id = scalar(conn, "SELECT id FROM assets WHERE external_id = :e", e=asset_external_id)
+    if asset_id is None:
+        return None
+    parsed = parse_cyclonedx(doc)
+    meta = parsed["meta"]
+    job_id = _start_job(conn, tenant_id, "sbom", actor_id, len(parsed["components"]) + len(parsed["rejected"]))
+    quarantined = 0
+    for reason, raw in parsed["rejected"]:
+        _quarantine(conn, tenant_id, "sbom:component", reason, raw, job_id)
+        quarantined += 1
+    accepted = duplicates = 0
+    kept: list[Any] = []
+    for c in parsed["components"]:
+        prov = jdump({"source": "cyclonedx", "import_job_id": job_id, "parser_version": SBOM_PARSER,
+                      "sbom_serial_number": meta["serial_number"], "sbom_version": meta["bom_version"],
+                      "bom_ref": c["bom_ref"], "component_type": c["type"]})
+        have = one(conn, """SELECT id, removed_at, purl, cpe, provenance->>'source' AS source FROM software_components
+                            WHERE asset_id = :a AND name = :n AND vendor IS NOT DISTINCT FROM :v
+                              AND product IS NOT DISTINCT FROM :pr AND component_version IS NOT DISTINCT FROM :ver""",
+                   a=asset_id, n=c["display_name"], v=c["vendor"], pr=c["product"], ver=c["version"])
+        if have and have["removed_at"] is None and (have["purl"], have["cpe"]) == (c["purl"], c["cpe"]):
+            duplicates += 1
+            kept.append(have["id"])
+            continue
+        if have:
+            execute(conn, """UPDATE software_components SET purl = :purl, cpe = :cpe, removed_at = NULL,
+                               updated_at = now(), version = version + 1,
+                               provenance = CASE WHEN provenance->>'source' = 'cyclonedx' THEN CAST(:p AS jsonb)
+                                                 ELSE provenance END WHERE id = :i""",
+                    purl=c["purl"], cpe=c["cpe"], p=prov, i=have["id"])
+            kept.append(have["id"])
+        else:
+            kept.append(scalar(conn, """INSERT INTO software_components (tenant_id, asset_id, name, vendor, product,
+                                          component_version, purl, cpe, provenance)
+                                        VALUES (:t, :a, :n, :v, :pr, :ver, :purl, :cpe, CAST(:p AS jsonb)) RETURNING id""",
+                               t=tenant_id, a=asset_id, n=c["display_name"], v=c["vendor"], pr=c["product"],
+                               ver=c["version"], purl=c["purl"], cpe=c["cpe"], p=prov))
+        accepted += 1
+    removed = execute(conn, """UPDATE software_components SET removed_at = now(), updated_at = now(),
+                                 version = version + 1
+                               WHERE asset_id = :a AND removed_at IS NULL AND provenance->>'source' = 'cyclonedx'
+                                 AND NOT (id = ANY(:k))""", a=asset_id, k=kept)
+    matches = match_findings(conn, tenant_id)
+    enqueue(conn, tenant_id, "detect.findings", dedup_key="detect.findings")
+    enqueue(conn, tenant_id, "risk.recompute", dedup_key="risk.recompute")
+    enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
+    detail = {"source": "cyclonedx", "asset": asset_external_id, "sbom": meta, "sha256": sha256_json(doc),
+              "components_removed": removed, "finding_matches": matches}
+    job = _finish_job(conn, job_id, accepted, duplicates, quarantined, detail)
+    audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="sbom.import", object_type="import_job",
+          object_id=job_id, reason=f"accepted={accepted} duplicates={duplicates} quarantined={quarantined} "
+                                   f"removed={removed}", after=detail, correlation_id=correlation_id)
     return job
 
 

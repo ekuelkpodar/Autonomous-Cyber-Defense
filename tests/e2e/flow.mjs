@@ -163,6 +163,15 @@ try {
   await page.getByRole("row", { name: /SYN-CONTRACT-7/ }).getByText("applicability has not been reviewed").waitFor();
   await shot("08b-compliance");
 
+  step("SBOM import: components recorded, invalid package URL quarantined");
+  await signIn(cfg.a, "analyst");
+  await nav("Imports");
+  await page.getByLabel("SBOM for asset").selectOption({ label: "Demo web server 01 (demo-web-01)" });
+  await page.getByLabel(/CycloneDX file/).setInputFiles(cfg.sbom);
+  await page.getByText("SBOM import finished: 5 new or changed, 0 unchanged, 1 quarantined, 0 no longer listed.").waitFor();
+  await page.getByRole("cell", { name: "sbom:component" }).waitFor();
+  await shot("08c-sbom");
+
   step("audit chain verifies");
   await signIn(cfg.a, "auditor");
   await nav("Audit");
