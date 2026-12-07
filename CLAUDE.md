@@ -23,5 +23,8 @@
   standards; the bundled catalog is synthetic and must stay labelled so.
 - Reference feeds: each source owns its own columns of `vulnerabilities` (see `upsert_sql` in
   `packages/connectors/feeds.py`). Bundled NVD and EPSS data are subsets; never describe them as complete.
+- Matching reads advisories through `vulnerability_products`, which a trigger derives from
+  `vulnerabilities.affected`; do not write to it directly. Generated test records must use test-only
+  vendor and product names, because shared reference tables outlive a test.
 - ATT&CK and D3FEND are bundled subsets too. A rule-to-technique mapping (`Rule.techniques`) is the rule
   author's claim; show it as "resembles", never as an observation, and never imply a countermeasure is deployed.

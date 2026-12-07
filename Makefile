@@ -4,7 +4,7 @@
 PY ?= .venv/bin/python
 COMPOSE ?= docker compose -f infra/docker-compose.yml
 
-.PHONY: bootstrap up down migrate seed-demo reset-demo demo api worker web-build test test-security test-e2e lint catalog perf restore-drill neo4j graph-rebuild
+.PHONY: bootstrap up down migrate seed-demo reset-demo demo api worker web-build test test-security test-e2e lint catalog perf restore-drill neo4j graph-rebuild nvd-import
 
 bootstrap:            ## Create venv, install locked Python deps, install and build the web app
 	python3 -m venv .venv
@@ -69,3 +69,6 @@ neo4j:                ## Start a local Neo4j (graph projection store) in Docker 
 
 graph-rebuild:        ## Drop and rebuild every tenant's Neo4j projection from PostgreSQL
 	$(PY) scripts/graph_rebuild.py
+
+nvd-import:           ## Load NVD CVE files from disk: make nvd-import FILES="/data/nvd" (add ARGS=--rematch)
+	$(PY) scripts/nvd_import.py $(FILES) $(ARGS)

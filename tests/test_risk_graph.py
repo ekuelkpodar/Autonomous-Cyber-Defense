@@ -179,7 +179,7 @@ def test_graph_queries_are_bounded_and_carry_provenance(tenant_a):
     vuln = next(n for n in g["nodes"] if n["label"] == "Vulnerability")
     assert vuln["namespace"] == "synthetic" and vuln["data_label"] == "synthetic" and vuln["props"]["source"] == "synthetic-advisories"
     finding_edge = next(e for e in g["edges"] if e["rel"] == "HAS_FINDING")
-    assert finding_edge["asserted"] is False and finding_edge["inference_rule_version"] == "matcher-1.1" and finding_edge["observed_at"]
+    assert finding_edge["asserted"] is False and finding_edge["inference_rule_version"] == "matcher-1.2" and finding_edge["observed_at"]
     small = tenant_a.get("/graph/neighborhood", params={"node_key": web, "hops": 5, "limit": 2}).json()
     assert small["truncated"] is True and len(small["edges"]) == 2
     assert tenant_a.get("/graph/neighborhood", params={"node_key": web, "hops": 6}).status_code == 422

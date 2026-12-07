@@ -163,14 +163,16 @@
     "T02",
     "T03",
     "tests/test_nvd.py",
-    "tests/test_attack.py"
+    "tests/test_attack.py",
+    "tests/test_nvd_bulk.py"
    ],
    "implementation": [
     "packages/connectors/feeds.py",
     "packages/connectors/cpe.py",
-    "packages/connectors/mitre.py"
+    "packages/connectors/mitre.py",
+    "packages/connectors/nvd_bulk.py"
    ],
-   "limitations": "Bundled public snapshots with recorded retrieval dates: the full KEV catalog, and SUBSETS of NVD (14 CVE records) and EPSS (the same 14). Live KEV and NVD fetch code exists behind an allowlist, is off by default, and is tested only with a stubbed fetcher. EPSS has no live mode. ATT&CK (11 techniques, v20.1) and D3FEND (206 mappings, 1.6.0) are bundled subsets with no live mode."
+   "limitations": "Bundled public snapshots with recorded retrieval dates: the full KEV catalog, and SUBSETS of NVD (14 CVE records) and EPSS (the same 14). Live KEV and NVD fetch code exists behind an allowlist, is off by default, and is tested only with a stubbed fetcher. EPSS has no live mode. ATT&CK (11 techniques, v20.1) and D3FEND (206 mappings, 1.6.0) are bundled subsets with no live mode. An operator can load NVD CVE files from disk (scripts/nvd_import.py); that was run once on one real year file and no NVD file is bundled."
   },
   {
    "id": "007",
@@ -667,14 +669,15 @@
    "acceptance_criterion": "Match approved inventory against versioned CVE data",
    "acceptance_tests": [
     "T06",
-    "tests/test_nvd.py"
+    "tests/test_nvd.py",
+    "tests/test_nvd_bulk.py"
    ],
    "implementation": [
     "packages/detection/matching.py",
     "packages/connectors/cpe.py",
     "packages/connectors/ingest.py"
    ],
-   "limitations": "Matches NVD CPE applicability (ranges, exact versions, all-versions) and synthetic advisories. Only the 14 bundled NVD records are loaded by default. Versions that are not dotted numbers (optionally one trailing letter), platform combinations, editions and update levels are never auto-confirmed; they stay candidates. Not evaluated against a real inventory, so false-positive and false-negative rates are unknown."
+   "limitations": "Matches NVD CPE applicability (ranges, exact versions, all-versions) and synthetic advisories. Only the 14 bundled NVD records are loaded by default. A tenant can map its inventory names onto CPE vendor and product with aliases; matches that rely on one are marked and capped at 0.85 confidence, and a wrong alias gives wrong findings. Versions that are not dotted numbers (optionally one trailing letter), platform combinations, editions and update levels are never auto-confirmed; they stay candidates. Not evaluated against a real inventory, so false-positive and false-negative rates are unknown."
   },
   {
    "id": "037",

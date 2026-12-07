@@ -141,6 +141,24 @@ export function Imports({ me }: P) {
     });
   };
   const assets = useFetch("/assets?limit=200");
+  const aliases = useFetch("/product-aliases");
+  const blank = { match_vendor: "", match_product: "", cpe_vendor: "", cpe_product: "", note: "" };
+  const [alias, setAlias] = useState(blank);
+  const aliasField = (k: keyof typeof blank, label: string, required = true) => (
+    <label>{label}<input value={alias[k]} required={required} maxLength={k === "note" ? 500 : 100} onChange={(e) => setAlias({ ...alias, [k]: e.target.value })} /></label>);
+  const addAlias = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    await act.run(async () => {
+      const r = await api("/product-aliases", { method: "POST", body: { ...alias, match_vendor: alias.match_vendor || null, note: alias.note || null } });
+      setAlias(blank); aliases.reload();
+      return `Alias added. All findings after re-matching: ${r.finding_matches.open} confirmed, ${r.finding_matches.candidate} candidate; ${r.finding_matches.resolved} closed.`;
+    });
+  };
+  const removeAlias = (id: string) => act.run(async () => {
+    const r = await api(`/product-aliases/${id}`, { method: "DELETE" });
+    aliases.reload();
+    return `Alias removed. ${r.finding_matches.resolved} finding(s) that depended on it were closed.`;
+  });
   const [sbomAsset, setSbomAsset] = useState("");
   const uploadSbom = async (ev: React.ChangeEvent<HTMLInputElement>) => {
     const file = ev.target.files?.[0];
@@ -187,6 +205,26 @@ export function Imports({ me }: P) {
       <Async q={quarantine} empty="Nothing in quarantine.">{(d) => (
         <Table caption="Quarantined records" rows={d.items} cols={[
           { h: "When", r: (x: any) => when(x.created_at) }, { h: "Kind", r: (x: any) => x.kind }, { h: "Reason", r: (x: any) => x.reason }, { h: "Record hash", r: (x: any) => <code>{short(x.raw_sha256, 12)}</code> }]} />
+      )}</Async>
+      <h2>Product aliases</h2>
+      <p className="muted">Vulnerability data names software by CPE vendor and product (for example <code>apache</code> / <code>http_server</code>). An alias states that a name in your inventory is that software. Findings that rely on an alias say so and carry lower confidence than a direct match.</p>
+      {canWrite(me) && (
+        <form className="card form" onSubmit={addAlias}>
+          {aliasField("match_vendor", "Inventory vendor (optional)", false)}
+          {aliasField("match_product", "Inventory product or name")}
+          {aliasField("cpe_vendor", "CPE vendor")}
+          {aliasField("cpe_product", "CPE product")}
+          {aliasField("note", "Reason (optional)", false)}
+          <button type="submit" disabled={act.busy}>Add alias</button>
+        </form>
+      )}
+      <Async q={aliases} empty="No aliases. Components are matched by the names in the inventory only.">{(d) => (
+        <Table caption="Product aliases" rows={d.items} cols={[
+          { h: "Inventory name", r: (a: any) => `${a.match_vendor ? `${a.match_vendor} / ` : ""}${a.match_product}` },
+          { h: "Treated as (CPE)", r: (a: any) => <code>{a.cpe_vendor} / {a.cpe_product}</code> },
+          { h: "In loaded vulnerability data", r: (a: any) => (a.known_in_reference_data ? "yes" : "no advisory names this product yet") },
+          { h: "Reason", r: (a: any) => a.note ?? "—" }, { h: "Added", r: (a: any) => when(a.created_at) },
+          { h: "", r: (a: any) => (canWrite(me) ? <button type="button" onClick={() => removeAlias(a.id)} disabled={act.busy} aria-label={`Remove alias for ${a.match_product}`}>Remove</button> : null) }]} />
       )}</Async>
     </Page>
   );

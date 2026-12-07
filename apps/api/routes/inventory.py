@@ -6,10 +6,13 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query, Request
 
 from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
-from packages.connectors.ingest import import_events, import_inventory, import_sbom
+from packages.connectors.ingest import import_events, import_inventory, import_sbom, match_findings
 from packages.connectors.sbom import SbomError
-from packages.core.db import rows
-from packages.domain.contracts import EventBatch
+from packages.core.audit import audit
+from packages.core.db import execute, one, rows, scalar
+from packages.core.outbox import enqueue
+from packages.detection.matching import normalize_alias_token
+from packages.domain.contracts import EventBatch, ProductAliasIn
 
 router = APIRouter(tags=["inventory and telemetry"])
 
@@ -173,3 +176,66 @@ def list_findings(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str | No
         LEFT JOIN risk_assessments r ON r.finding_id = f.id
         WHERE (CAST(:s AS text) IS NULL OR f.status = :s) AND (CAST(:a AS text) IS NULL OR f.asset_id::text = :a)""",
                     {"s": status, "a": asset_id}, limit, cursor, alias="f")
+
+
+# ---- vendor / product aliases ---------------------------------------------------------------
+ALIAS_NOTE = ("An alias is this tenant's statement that an inventory name and a CPE vendor and product are the same "
+              "software. Findings that rely on one are marked 'alias' and capped below a direct identity match.")
+
+
+def _alias_view(conn, a: dict[str, Any]) -> dict[str, Any]:
+    known = scalar(conn, """SELECT EXISTS (SELECT 1 FROM vulnerability_products p JOIN vulnerabilities v
+                              ON v.id = p.vulnerability_id WHERE p.product = :p AND EXISTS (
+                                SELECT 1 FROM jsonb_array_elements(v.affected) e
+                                WHERE lower(e->>'vendor') = :v AND lower(e->>'product') = :p))""",
+                   p=a["cpe_product"], v=a["cpe_vendor"])
+    return {**a, "match_vendor": a["match_vendor"] or None, "known_in_reference_data": bool(known)}
+
+
+def _rematch(ctx: Ctx) -> dict[str, int]:
+    counts = match_findings(ctx.conn, ctx.tenant_id)
+    for topic in ("detect.findings", "risk.recompute", "graph.project"):
+        enqueue(ctx.conn, ctx.tenant_id, topic, dedup_key=topic)
+    return counts
+
+
+@router.get("/product-aliases")
+def list_aliases(ctx: Ctx = Depends(get_ctx)):
+    ctx.require("tenant.read")
+    items = rows(ctx.conn, "SELECT * FROM product_aliases ORDER BY match_product, match_vendor LIMIT 1000")
+    return {"items": [_alias_view(ctx.conn, a) for a in items], "note": ALIAS_NOTE}
+
+
+@router.post("/product-aliases", status_code=201)
+def create_alias(body: ProductAliasIn, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("inventory.import")
+    fields = {k: normalize_alias_token(getattr(body, k)) for k in ("match_product", "cpe_vendor", "cpe_product")}
+    vendor = normalize_alias_token(body.match_vendor) if body.match_vendor else ""
+    if None in fields.values() or vendor is None:
+        raise ApiError(422, "invalid_alias", "Names may contain letters, digits, spaces, '.', '_', '+' and '-' only.")
+    if scalar(ctx.conn, "SELECT 1 FROM product_aliases WHERE match_vendor = :v AND match_product = :p",
+              v=vendor, p=fields["match_product"]):
+        raise ApiError(409, "conflict", "An alias for this vendor and product already exists.")
+    alias = one(ctx.conn, """INSERT INTO product_aliases (tenant_id, match_vendor, match_product, cpe_vendor,
+                               cpe_product, note, created_by)
+                             VALUES (:t, :mv, :mp, :cv, :cp, :n, :u) RETURNING *""",
+                t=ctx.tenant_id, mv=vendor, mp=fields["match_product"], cv=fields["cpe_vendor"],
+                cp=fields["cpe_product"], n=body.note, u=ctx.user_id) or {}
+    audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="product_alias.create",
+          object_type="product_alias", object_id=str(alias["id"]), reason=body.note or "",
+          after={k: alias[k] for k in ("match_vendor", "match_product", "cpe_vendor", "cpe_product")},
+          correlation_id=ctx.request_id)
+    return {**_alias_view(ctx.conn, alias), "finding_matches": _rematch(ctx)}
+
+
+@router.delete("/product-aliases/{alias_id}")
+def delete_alias(alias_id: str, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("inventory.import")
+    alias = get_or_404(ctx.conn, "product_aliases", alias_id, "Alias")
+    execute(ctx.conn, "DELETE FROM product_aliases WHERE id = :id", id=alias["id"])
+    audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="product_alias.delete",
+          object_type="product_alias", object_id=str(alias["id"]),
+          before={k: alias[k] for k in ("match_vendor", "match_product", "cpe_vendor", "cpe_product")},
+          correlation_id=ctx.request_id)
+    # Findings that existed only because of the alias are closed by the re-match.
+    return {"deleted": str(alias["id"]), "finding_matches": _rematch(ctx)}

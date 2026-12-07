@@ -14,7 +14,9 @@ from typing import Any
 
 from sqlalchemy import Connection, Engine
 
+from packages.connectors.ingest import match_findings
 from packages.core.db import execute, rows, tenant_conn
+from packages.core.outbox import enqueue
 from packages.detection.engine import detect_events, detect_findings
 from packages.graph.projection import project_tenant
 from packages.risk.service import recompute
@@ -23,12 +25,20 @@ log = logging.getLogger("acip.worker")
 MAX_ATTEMPTS = 5
 LEASE_SECONDS = 60
 
+def rematch(conn: Connection, tenant_id: str) -> None:
+    """Reference data changed outside a request (offline import): re-match, then refresh what depends on it."""
+    match_findings(conn, tenant_id)
+    for topic in ("detect.findings", "risk.recompute", "graph.project"):
+        enqueue(conn, tenant_id, topic, dedup_key=topic)
+
+
 Handler = Callable[[Connection, str, dict[str, Any]], Any]
 HANDLERS: dict[str, Handler] = {
     "detect.events": lambda c, t, p: detect_events(c, t, p["import_job_id"]),
     "detect.findings": lambda c, t, p: detect_findings(c, t),
     "risk.recompute": lambda c, t, p: recompute(c, t),
     "graph.project": lambda c, t, p: project_tenant(c, t),
+    "findings.match": lambda c, t, p: rematch(c, t),
 }
 
 

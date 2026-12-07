@@ -16,7 +16,9 @@ from typing import Any
 
 from packages.connectors.cpe import parse_cpe23
 
-MATCHER_VERSION = "matcher-1.1"
+MATCHER_VERSION = "matcher-1.2"
+ALIAS_CONFIDENCE_CAP = 0.85
+ALIAS_TOKEN = re.compile(r"[a-z0-9][a-z0-9._+\-]{0,99}")
 _VER = re.compile(r"(\d+(?:\.\d+){0,5})([a-z])?")
 _BOUNDS = ("version_start_including", "version_start_excluding", "version_end_excluding", "version_end_including")
 
@@ -130,3 +132,27 @@ def advisory_products(advisory: dict[str, Any]) -> set[str]:
 def component_keys(component: dict[str, Any]) -> set[str]:
     _, product, _ = component_identity(component)
     return {k for k in (product, _norm(component.get("name"))) if k}
+
+
+def normalize_alias_token(value: str | None) -> str | None:
+    """Vendor and product names as the matcher compares them; None when not a usable name."""
+    token = _norm(value)
+    return token if token and ALIAS_TOKEN.fullmatch(token) else None
+
+
+def alias_for(component: dict[str, Any], aliases: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The tenant alias that applies to a component: its product (or name) must equal the alias's
+    ``match_product`` and, when the alias names a vendor, the component's vendor must equal it.
+    A vendor-specific alias wins over a vendor-independent one."""
+    vendor, product, _ = component_identity(component)
+    names = {n for n in (product, _norm(component.get("name"))) if n}
+    best = None
+    for a in aliases:
+        if a["match_product"] not in names:
+            continue
+        if a["match_vendor"]:
+            if a["match_vendor"] == vendor:
+                return a
+        elif best is None:
+            best = a
+    return best

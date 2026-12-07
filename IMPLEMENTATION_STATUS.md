@@ -25,8 +25,8 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **106 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **31 passed** (75 deselected) |
+| Python tests | `make test` | **120 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **31 passed** (89 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |
@@ -92,6 +92,7 @@ on pushes to `claude/**` branches; its result for this commit is reported in the
 |---|---|---|
 | CISA KEV | `fixture-only` (bundled public snapshot, catalog version 2026.12.04, 1,814 entries, retrieved 2026-12-06, sha256 recorded in `fixtures/public/kev/SNAPSHOT.json`) | Contract test on the snapshot. The allowlisted live fetch was exercised **once, manually**, on 2026-12-06 and returned the same bytes; it is off by default and has no automated test |
 | NVD CVE API 2.0 | `fixture-only`: bundled **subset of 14 real CVE records** (retrieved 2026-12-06, sha256 in `fixtures/public/nvd/SNAPSHOT.json`) providing description, CVSS and CPE applicability | Contract and matching tests on the real records; end-to-end test with KEV and EPSS. Live mode (CVEs modified in the last 7 days, paged, rate-limited, allowlisted) is implemented and tested **with a stubbed fetcher only**; it has never been run against the live API. Uses data from the NVD API but is not endorsed or certified by the NVD |
+| NVD CVE files, offline (`scripts/nvd_import.py`) | `fixture-tested`, plus **one manual run on a real file**: `nvdcve-2.0-2021.json.gz` (retrieved 2026-12-07, SHA-256 of the uncompressed file equal to the one NVD publishes) loaded 22,620 records and rejected the 881 that NVD marks Rejected, in 8 s with a 93 MB peak. No NVD file is bundled, and the full set of years has not been loaded | Streaming, idempotence, never-downgrade, rollback and CLI tests on generated files built from the bundled records (`tests/test_nvd_bulk.py`) |
 | FIRST EPSS | `fixture-only`: bundled scores for the same 14 CVEs, dated 2026-12-04 | Tests for ordering, re-application and range checks. No live mode: scores go stale after 48 h and the UI says so |
 | Synthetic advisories | `fixture-only`, clearly labelled, `FIXTURE-ADV-` ids | Used by demo and tests. The `kev_listed` flag on `FIXTURE-ADV-0001` is a synthetic stand-in, not a CISA entry |
 | Tenant inventory (JSON, CSV assets) | `fixture-only` | Tests and e2e |
@@ -138,6 +139,10 @@ Correctness and scale
     until a package-URL-based source such as OSV is added. An SBOM import with no findings is not a
     clean bill of health. SBOM signatures and hashes are not verified, so capability 066 (provenance
     checks) remains planned.
+8c. Product aliases are tenant statements, not verified facts: a wrong alias produces wrong findings
+    (marked `alias`, confidence capped at 0.85) until it is removed. No alias list is bundled, and
+    nothing suggests aliases from the reference data. After an offline NVD import, tenants see new
+    matches only once re-matching has run (`--rematch` queues it for every tenant).
 8b. ATT&CK and D3FEND are small bundled subsets. A technique shown on an alert is the rule author's
     mapping ("resembles"), not an observation, and a listed countermeasure is a published relationship,
     not a statement that it is deployed or sufficient. Countermeasures are not linked to the tenant's
@@ -147,7 +152,9 @@ Correctness and scale
    dispositions; false-positive rates are unknown.
 10. Performance was measured once with a single client (docs/performance.md): reads are inside the
     targets at 10,000 assets / 100,000 events, but nothing was measured under concurrency. Projection,
-    finding matching and risk recomputation still read a whole tenant on every change.
+    finding matching and risk recomputation still read a whole tenant on every change. Matching no longer
+    reads all reference data: with a real NVD year loaded (26,700 records), 504 components matched in
+    0.04 s, measured once.
 11. `control_gap` comes from a confirmed drift alert (1.0) or, otherwise, from the controls scoped to
     the asset: the share of assessed controls that fail or are under an exception (`control-gap-1.0`).
     Every control counts the same; there is no weighting by relevance to the finding. Alert priorities
@@ -174,7 +181,7 @@ Operations
 
 ## 6. Next prioritized backlog
 
-Done in Phase 2 so far: controls, obligations, evidence states, second-person review, compliance export (T15); controls scoped to assets, with reviewed status feeding the risk score; CycloneDX SBOM import; ATT&CK and D3FEND subsets with technique ↔ countermeasure edges.
+Done in Phase 2 so far: controls, obligations, evidence states, second-person review, compliance export (T15); controls scoped to assets, with reviewed status feeding the risk score; CycloneDX SBOM import; ATT&CK and D3FEND subsets with technique ↔ countermeasure edges; offline NVD file import and tenant product aliases.
 
 Done since the first pass: Compose demo run (T01), performance baseline with the two worst write paths
 fixed, NVD CPE applicability and EPSS, backup/restore drill (T18), dependency audit in CI, graph projection
@@ -183,7 +190,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 | # | Item | Capability IDs | Why first |
 |---|---|---|---|
 | 1 | Import a real public-domain catalog (NIST CSF 2.0) from its official machine-readable source with provenance | 081, 082 | Compliance is tested on a synthetic catalog only |
-| 2 | Run the live NVD window once with live feeds enabled; add a full-NVD offline import (yearly JSON feeds) and a vendor/product alias table; live EPSS | 006, 036, 040 | Turns the 14-record subset into real coverage |
+| 2 | Run the live NVD window once with live feeds enabled; load every NVD year with the offline importer and schedule it; suggest aliases from the reference data; live EPSS | 006, 036, 040 | The importer exists and ran on one real year; coverage is still what an operator loads |
 | 3 | Full ATT&CK and D3FEND offline import; map more rules to techniques; link countermeasures to tenant controls | 006, 010, 096 | Subsets with one mapped rule exist; coverage is the gap |
 | 4 | OSV (package-URL keyed) vulnerability source so SBOM components match without a CPE; SBOM signature and hash verification | 066, 067 | SBOM import exists, but most packages cannot be matched yet |
 | 5 | Concurrent load test; make finding matching and risk recomputation proportional to the change | 097, 010 | The baseline is single-client only |

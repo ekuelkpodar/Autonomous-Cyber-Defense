@@ -65,6 +65,16 @@ class ComponentIn(Strict):
     cpe: str | None = None
 
 
+class ProductAliasIn(Strict):
+    """Maps how the tenant's inventory names a product onto the CPE vendor and product used by
+    vulnerability data. ``match_vendor`` is optional: without it the alias applies to any vendor."""
+    match_vendor: str | None = Field(default=None, max_length=100)
+    match_product: str = Field(min_length=1, max_length=100)
+    cpe_vendor: str = Field(min_length=1, max_length=100)
+    cpe_product: str = Field(min_length=1, max_length=100)
+    note: str | None = Field(default=None, max_length=500)
+
+
 class InventoryBundle(Strict):
     data_label: Literal["synthetic", "imported"] = "imported"
     source: str = Field(default="manual-import", max_length=200)

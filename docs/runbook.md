@@ -121,12 +121,37 @@ Without a proxy nothing changes: the secret is optional and `make demo` works as
 | `nvd-cve` | Subset: 14 CVE records | CVEs modified in the last 7 days from `services.nvd.nist.gov`, paged with a 6.5 s pause (no API key). A window that does not fit in 20 pages fails instead of loading partially. **Not exercised against the live API by any automated test** |
 | `first-epss` | Subset: scores for the same 14 CVEs | None. Scores are as old as the snapshot |
 | `synthetic-advisories` | Project fixture | None |
+| `mitre-attack` | Subset: 11 techniques (v20.1) | None |
+| `mitre-d3fend` | Derived subset: mappings for those 11 techniques (1.6.0) | None |
 
 Each source owns its own columns of a vulnerability record (KEV: listing and dates; NVD: description,
 CVSS, applicability; EPSS: score and date), so loading one never overwrites another. An NVD record
 older than the stored one is ignored, as is an older EPSS score. After a sync, findings are re-matched:
 a finding the reference data no longer supports is closed automatically and reopens if it applies again;
 `false_positive` and manually resolved findings are left alone.
+
+### Loading NVD files from disk
+
+To get beyond the 14 bundled records, download NVD's yearly files yourself (`nvdcve-2.0-YYYY.json.gz`
+from the NVD data feeds page; check each against the SHA-256 in its `.meta` file) and load them:
+
+```
+make nvd-import FILES="/data/nvd" ARGS=--rematch
+```
+
+Nothing is downloaded by the tool. Each file is one transaction, recorded with its SHA-256, and skipped
+when already loaded (`--force` re-applies it). Records NVD marks Rejected are counted and left out. A
+file that is truncated or not NVD CVE 2.x loads nothing and the command exits non-zero. `--rematch`
+queues finding re-matching for every tenant; the worker must be running for it to happen. One real year
+(2021: 22,620 records) took 8 s and 93 MB; the full history has not been loaded, so expect to size the
+database for it. Bundled EPSS scores cover only the 14 bundled CVEs.
+
+### Product aliases
+
+Inventory names rarely equal CPE names (`Apache Software Foundation` / `httpd` versus `apache` /
+`http_server`). On the Imports page an analyst can state the equivalence; findings are re-matched at
+once, those that rely on the alias are marked `alias` with confidence capped at 0.85, and removing the
+alias closes them. Aliases are per tenant and audited.
 
 ## Not covered yet
 

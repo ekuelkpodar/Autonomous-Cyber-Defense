@@ -11,7 +11,14 @@ from packages.core.audit import audit
 from packages.core.db import execute, execute_many, jdump, one, rows, scalar
 from packages.core.hashing import sha256_json
 from packages.core.outbox import enqueue
-from packages.detection.matching import MATCHER_VERSION, advisory_products, component_keys, match_component
+from packages.detection.matching import (
+    ALIAS_CONFIDENCE_CAP,
+    MATCHER_VERSION,
+    advisory_products,
+    alias_for,
+    component_keys,
+    match_component,
+)
 from packages.domain.contracts import AssetIn, ComponentIn, DependencyIn, EventIn, IdentityIn, ServiceIn
 
 
@@ -46,9 +53,22 @@ def _finish_job(conn: Connection, job_id: str, accepted: int, duplicates: int, q
 
 
 def match_findings(conn: Connection, tenant_id: str) -> dict[str, int]:
-    """(Re)match all tenant components against advisories that declare affected products."""
-    advisories = rows(conn, "SELECT id, external_id, affected FROM vulnerabilities "
-                            "WHERE jsonb_array_length(affected) > 0")
+    """(Re)match all tenant components against advisories that declare affected products.
+
+    Only advisories naming a product the tenant actually has are read (through the
+    ``vulnerability_products`` index), so the cost follows the tenant's inventory, not the size of
+    the reference data. Tenant aliases are applied first; a match that relied on one says so."""
+    aliases = rows(conn, "SELECT id, match_vendor, match_product, cpe_vendor, cpe_product FROM product_aliases")
+    components = []
+    for comp in rows(conn, "SELECT * FROM software_components WHERE removed_at IS NULL"):
+        alias = alias_for(comp, aliases)
+        if alias:
+            comp = {**comp, "vendor": alias["cpe_vendor"], "product": alias["cpe_product"]}
+        components.append((comp, alias))
+    keys = sorted({k for comp, _ in components for k in component_keys(comp)})
+    advisories = rows(conn, """SELECT v.id, v.external_id, v.affected FROM vulnerabilities v
+                               WHERE v.id IN (SELECT vulnerability_id FROM vulnerability_products
+                                              WHERE product = ANY(:keys))""", keys=keys) if keys else []
     # Index advisories by declared product so each component is only compared with plausible ones.
     by_product: dict[str, list[dict[str, Any]]] = {}
     for adv in advisories:
@@ -56,7 +76,7 @@ def match_findings(conn: Connection, tenant_id: str) -> dict[str, int]:
             by_product.setdefault(product, []).append(adv)
     counts = {"open": 0, "candidate": 0, "resolved": 0}
     matched: set[tuple[Any, Any]] = set()
-    for comp in rows(conn, "SELECT * FROM software_components WHERE removed_at IS NULL"):
+    for comp, alias in components:
         seen: set[Any] = set()
         for adv in (a for key in sorted(component_keys(comp)) for a in by_product.get(key, [])):
             if adv["id"] in seen:
@@ -65,6 +85,11 @@ def match_findings(conn: Connection, tenant_id: str) -> dict[str, int]:
             m = match_component(comp, adv)
             if not m:
                 continue
+            prov = {"matcher_version": MATCHER_VERSION, "advisory": adv["external_id"]}
+            if alias and m["match_basis"].startswith("vendor_product"):
+                # The identity rests on a person's statement, not on the inventory record itself.
+                m = {**m, "match_basis": f"alias, {m['match_basis']}", "confidence": min(m["confidence"], ALIAS_CONFIDENCE_CAP)}
+                prov["alias_id"] = str(alias["id"])
             counts[m["status"]] += 1
             matched.add((comp["id"], adv["id"]))
             execute(conn, """
@@ -78,10 +103,12 @@ def match_findings(conn: Connection, tenant_id: str) -> dict[str, int]:
                                     AND NOT jsonb_exists(vulnerability_findings.provenance, 'resolved_by')
                                THEN vulnerability_findings.status ELSE EXCLUDED.status END,
                  provenance = CASE WHEN jsonb_exists(vulnerability_findings.provenance, 'resolved_by')
+                                     OR (vulnerability_findings.provenance ->> 'alias_id')
+                                        IS DISTINCT FROM (EXCLUDED.provenance ->> 'alias_id')
                                THEN EXCLUDED.provenance ELSE vulnerability_findings.provenance END""",
                     t=tenant_id, a=comp["asset_id"], c=comp["id"], v=adv["id"], mb=m["match_basis"],
                     conf=m["confidence"], st=m["status"],
-                    prov=jdump({"matcher_version": MATCHER_VERSION, "advisory": adv["external_id"]}))
+                    prov=jdump(prov))
     # A finding the current reference data no longer supports (e.g. the advisory's affected range
     # was corrected) is closed rather than left open. Analyst-set dispositions are kept.
     stale = [f["id"] for f in rows(conn, "SELECT id, component_id, vulnerability_id FROM vulnerability_findings "

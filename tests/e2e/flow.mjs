@@ -174,6 +174,17 @@ try {
   await page.getByRole("cell", { name: "sbom:component" }).waitFor();
   await shot("08c-sbom");
 
+  step("product alias: added, shown with its match against loaded data, removed");
+  await page.getByLabel("Inventory product or name").fill("Internal Billing Tool");
+  await page.getByLabel("CPE vendor").fill("example");
+  await page.getByLabel("CPE product").fill("billing");
+  await page.getByRole("button", { name: "Add alias" }).click();
+  await page.getByText(/Alias added\. All findings after re-matching/).waitFor();
+  await page.getByRole("row", { name: /internal_billing_tool/ }).getByText("no advisory names this product yet").waitFor();
+  await shot("08d-alias");
+  await page.getByRole("button", { name: "Remove alias for internal_billing_tool" }).click();
+  await page.getByText("No aliases. Components are matched by the names in the inventory only.").waitFor();
+
   step("audit chain verifies");
   await signIn(cfg.a, "auditor");
   await nav("Audit");
