@@ -12,6 +12,13 @@ RUN npm run build
 
 FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# The base image is pinned by digest, so it does not pick up Debian security updates by itself.
+# Apply them at build time; the SBOM written in CI lists the packages the image really contains.
+# (apt fetches as an unprivileged user, so the optional CA is mounted world-readable; it is a public certificate.)
+RUN --mount=type=secret,id=extra_ca,required=false,mode=0444 \
+    if [ -s /run/secrets/extra_ca ]; then APT_CA="-o Acquire::https::CAInfo=/run/secrets/extra_ca"; fi; \
+    sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources && \
+    apt-get $APT_CA update && apt-get $APT_CA -y --no-install-recommends upgrade && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.lock ./
 RUN --mount=type=secret,id=extra_ca,required=false \
