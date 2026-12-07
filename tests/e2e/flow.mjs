@@ -77,6 +77,7 @@ try {
 
   step("open incident from all alerts");
   await nav("Alert triage");
+  await page.getByRole("checkbox").nth(2).waitFor();   // the table loads asynchronously: wait for all 3 alerts
   for (const box of await page.getByRole("checkbox").all()) await box.check();
   await page.getByLabel("Title").fill("E2E synthetic investigation");
   await page.getByRole("button", { name: "Open incident" }).click();
