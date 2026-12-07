@@ -11,7 +11,7 @@ from packages.core import telemetry
 from packages.core.audit import audit
 from packages.core.db import execute, execute_many, jdump, one, rows, scalar
 from packages.core.hashing import sha256_json
-from packages.core.outbox import enqueue, enqueue_for_assets
+from packages.core.outbox import enqueue, enqueue_for_assets, enqueue_projection
 from packages.detection.matching import (
     ALIAS_CONFIDENCE_CAP,
     MATCHER_VERSION,
@@ -263,7 +263,10 @@ def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, bun
     matches = match_findings(conn, tenant_id, sorted(touched))
     enqueue(conn, tenant_id, "detect.findings", dedup_key="detect.findings")
     enqueue_for_assets(conn, tenant_id, "risk.recompute", touched)
-    enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
+    # Services, dependencies and identities belong to the tenant, not to one asset: project everything.
+    # So does a bundle that touched nothing, which costs one comparison and keeps the behaviour simple.
+    whole = bool(sections["services"] or sections["dependencies"] or sections["identities"]) or not touched
+    enqueue_projection(conn, tenant_id, None if whole else touched)
     job = _finish_job(conn, job_id, accepted, 0, quarantined, {"finding_matches": matches, "source": source})
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="inventory.import", object_type="import_job",
           object_id=job_id, reason=f"accepted={accepted} quarantined={quarantined}",
@@ -323,7 +326,7 @@ def import_sbom(conn: Connection, tenant_id: str, actor_id: str | None, asset_ex
     matches = match_findings(conn, tenant_id, [str(asset_id)])
     enqueue(conn, tenant_id, "detect.findings", dedup_key="detect.findings")
     enqueue_for_assets(conn, tenant_id, "risk.recompute", [str(asset_id)])
-    enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
+    enqueue_projection(conn, tenant_id, [str(asset_id)])
     detail = {"source": "cyclonedx", "asset": asset_external_id, "sbom": meta, "sha256": sha256_json(doc),
               "components_removed": removed, "finding_matches": matches}
     job = _finish_job(conn, job_id, accepted, duplicates, quarantined, detail)
@@ -376,8 +379,8 @@ def import_events(conn: Connection, tenant_id: str, tenant_slug: str, actor_id: 
         ON CONFLICT (tenant_id, source, event_id) DO NOTHING""", params)
     duplicates = len(params) - accepted
     if accepted:
+        # Events enter the graph only through the alerts built on them; detection queues that projection.
         enqueue(conn, tenant_id, "detect.events", {"import_job_id": job_id})
-        enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
     job = _finish_job(conn, job_id, accepted, duplicates, quarantined, {})
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="events.import", object_type="import_job",
           object_id=job_id, reason=f"accepted={accepted} duplicates={duplicates} quarantined={quarantined}",

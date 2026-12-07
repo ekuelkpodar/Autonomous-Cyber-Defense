@@ -39,7 +39,7 @@ HANDLERS: dict[str, Handler] = {
     "detect.events": lambda c, t, p: detect_events(c, t, p["import_job_id"]),
     "detect.findings": lambda c, t, p: detect_findings(c, t),
     "risk.recompute": lambda c, t, p: recompute(c, t, p.get("asset_ids")),
-    "graph.project": lambda c, t, p: project_tenant(c, t),
+    "graph.project": lambda c, t, p: project_tenant(c, t, asset_ids=p.get("asset_ids")),
     "findings.match": lambda c, t, p: rematch(c, t),
 }
 

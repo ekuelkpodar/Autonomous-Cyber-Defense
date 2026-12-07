@@ -1777,7 +1777,7 @@
     "packages/graph/store.py",
     "scripts/graph_rebuild.py"
    ],
-   "limitations": "Neo4j Community projection (ADR 0002). Tenant isolation there is enforced by fixed query templates and tests, not by a database mechanism. Reconciled by difference, but the difference is computed by reading the whole tenant, so one change costs 2 to 3 s at 10k assets and the projection lags under sustained writes (docs/performance.md, concurrent load)."
+   "limitations": "Neo4j Community projection (ADR 0002). Tenant isolation there is enforced by fixed query templates and tests, not by a database mechanism. Reconciled by difference. Changes to an asset and what it owns are projected for that asset only; changes to services, identities, incidents, plans, controls and evidence still read the whole tenant (about 2 s at 10k assets). A scoped run trusts the caller about what changed; reconcile compares everything (docs/performance.md)."
   },
   {
    "id": "098",

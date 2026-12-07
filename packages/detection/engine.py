@@ -6,7 +6,7 @@ from sqlalchemy import Connection
 
 from packages.core.audit import audit
 from packages.core.db import execute, jdump, one, rows, scalar
-from packages.core.outbox import enqueue
+from packages.core.outbox import enqueue_projection
 from packages.detection import rules as R
 from packages.risk.scoring import RiskInputs, score
 
@@ -99,6 +99,7 @@ def detect_events(conn: Connection, tenant_id: str, import_job_id: str) -> dict[
     out = {"created": 0, "updated": 0, "unchanged": 0, "suppressed": 0}
     evs = rows(conn, "SELECT * FROM events WHERE import_job_id = :j", j=import_job_id)
     touched: dict[str, list[Any]] = {}
+    changed: set[str] = set()
     for e in evs:
         if e["event_class"] == "authentication" and e["outcome"] == "failure":
             touched.setdefault(str(e["asset_id"]), []).append(e["observed_at"])
@@ -112,23 +113,29 @@ def detect_events(conn: Connection, tenant_id: str, import_job_id: str) -> dict[
             if episode["end"] < lo or episode["start"] > hi:
                 continue  # not touched by this import
             out[_upsert_burst(conn, tenant_id, asset_id, episode)] += 1
+            changed.add(asset_id)
     for e in evs:
         cand = R.eval_control_drift(tenant_id, e)
         if cand:
             out[upsert_alert(conn, tenant_id, cand)] += 1
+            changed.add(str(e["asset_id"]))
     if out["created"] or out["updated"]:
-        enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
+        # Alerts and their events belong to the asset they were raised on.
+        enqueue_projection(conn, tenant_id, changed)
     return out
 
 
 def detect_findings(conn: Connection, tenant_id: str) -> dict[str, int]:
     out = {"created": 0, "updated": 0, "unchanged": 0, "suppressed": 0}
+    changed: set[str] = set()
     for f in rows(conn, """SELECT f.*, v.external_id, v.kev_listed, v.kev_date_added, v.namespace AS vuln_namespace
                            FROM vulnerability_findings f JOIN vulnerabilities v ON v.id = f.vulnerability_id
                            WHERE f.status = 'open' AND v.kev_listed"""):
         cand = R.eval_kev_finding(tenant_id, f)
         if cand:
-            out[upsert_alert(conn, tenant_id, cand)] += 1
-    if out["created"] or out["updated"]:
-        enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
+            status = upsert_alert(conn, tenant_id, cand)
+            out[status] += 1
+            if status in ("created", "updated"):
+                changed.add(str(f["asset_id"]))
+    enqueue_projection(conn, tenant_id, changed)
     return out

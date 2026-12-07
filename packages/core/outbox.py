@@ -33,3 +33,14 @@ def enqueue_for_assets(conn: Connection, tenant_id: str, topic: str, asset_ids: 
         enqueue(conn, tenant_id, topic, dedup_key=topic)
         return
     enqueue(conn, tenant_id, topic, {"asset_ids": ids}, dedup_key=f"{topic}:{sha256_json(ids)[:24]}")
+
+
+def enqueue_projection(conn: Connection, tenant_id: str, asset_ids: Any = None) -> None:
+    """Queue a graph projection. Pass ``asset_ids`` only when everything that changed belongs to those
+    assets (the asset itself, its components, findings, alerts and their events): the projection then
+    reads just that. Anything else (services, identities, incidents, plans, controls, evidence)
+    needs the whole-tenant run, which is what you get without ``asset_ids``."""
+    if asset_ids is None:
+        enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
+    else:
+        enqueue_for_assets(conn, tenant_id, "graph.project", asset_ids)

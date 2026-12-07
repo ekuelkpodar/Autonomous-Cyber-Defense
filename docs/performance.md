@@ -69,9 +69,25 @@ only for its asset, and both queue a risk recomputation that names those assets 
 change falls back to the whole tenant). Closing an alert recomputes one asset. Reference-feed imports
 and alias changes still rematch the whole tenant, because they can affect any asset.
 
-Measured on the same 10,000-asset tenant: the worker took 2.3 to 2.7 s after a one-asset change
-(2.9 s before). Almost all of what remains is the graph projection, which still reads the whole
-desired graph to compute the difference. That is the next thing to change, not something this fixed.
+Measured on the same 10,000-asset tenant: with matching and risk scoped, the worker took 2.3 to 2.7 s
+after a one-asset change (2.9 s before), almost all of it the graph projection, which read the whole
+desired graph to compute the difference.
+
+The projection is now scoped too. Every node and edge records the asset that owns it (the asset, its
+components, findings, alerts and their events) or no owner (services, identities, incidents, plans,
+controls, evidence, reference data). A change to known assets reads and compares only what those assets
+own; anything else still projects the whole tenant. Measured on the same tenant, called directly:
+
+| Projection | Time |
+|---|---|
+| Whole tenant, nothing to write (24,252 nodes, 27,240 edges compared) | 2.0 s |
+| One changed asset (14 nodes, 25 edges compared, 1 written) | 0.06 to 0.26 s |
+| 100 assets, nothing to write | 0.48 s |
+| First run after this change (every node and edge rewritten once, to record owners) | 10.2 s |
+
+About 0.05 s of the scoped run is a check that no node of the tenant was written by an older
+projection version. A scoped run is only as correct as the caller's claim about what changed;
+`GET /graph/reconcile` still compares the whole graph with the source tables.
 
 Two things found on the way:
 
@@ -93,35 +109,40 @@ from the server.
 
 | API processes | Clients | Requests/s | p50 (ms) | p95 (ms) | p99 (ms) | Errors |
 |---|---|---|---|---|---|---|
-| 1 | 1 | 23 | 24 | 148 | 267 | 0 |
-| 1 | 8 | 59 | 84 | 404 | 536 | 0 |
-| 1 | 32 | 68 | 372 | 1131 | 1377 | 0 |
-| 4 | 1 | 40 | 14 | 113 | 171 | 0 |
-| 4 | 8 | 127 | 41 | 214 | 332 | 0 |
-| 4 | 32 | 153 | 175 | 460 | 666 | 0 |
+| 1 | 1 | 28 | 18 | 139 | 214 | 0 |
+| 1 | 8 | 86 | 66 | 295 | 361 | 0 |
+| 1 | 32 | 87 | 303 | 835 | 1100 | 0 |
+| 4 | 1 | 45 | 13 | 113 | 160 | 0 |
+| 4 | 8 | 140 | 34 | 240 | 325 | 0 |
+| 4 | 32 | 157 | 152 | 583 | 831 | 0 |
 
-Per request at 32 clients, p95: with one process every ordinary read is between 560 and 680 ms,
-`GET /overview` 1073 ms and the 2-hop graph query 1462 ms. With four processes ordinary reads are
-between 310 and 360 ms, `GET /overview` 789 ms and the graph query 437 ms.
+This is the run after the projection was scoped. The run before it, same script and machine, gave
+23 / 59 / 68 requests/s with one process and 40 / 127 / 153 with four, and p95 of 1131 ms (one process)
+and 460 ms (four) at 32 clients. Two runs are not enough to separate the change from run-to-run
+variation, least of all for the four-process p95, which was better before.
+
+Per request at 32 clients, p95: with one process ordinary reads are between 410 and 470 ms,
+`GET /overview` 871 ms and the 2-hop graph query 1182 ms. With four processes ordinary reads are between
+270 and 385 ms, `GET /overview` 949 ms and the graph query 527 ms.
 
 What this says:
 
 - No request failed at any level.
-- One API process saturates at about 60 to 70 requests/s; beyond 8 clients more load only adds
-  latency. The 500 ms p95 target for ordinary reads holds at 8 clients and is missed at 32.
-- Four processes roughly double throughput and hold the target for ordinary reads at 32 clients.
-  `GET /overview` misses it (789 ms): it is the most expensive read and the first candidate for work.
-- The worker did not keep up with the writes. After the one-process run 52 outbox messages were still
-  waiting or in progress and 42 were done; after the four-process run 102 against 140. Each event
-  import triggers a projection of a 23,000-node tenant that takes seconds, so the graph and alerts
-  lag behind imports under sustained writes until the backlog drains.
+- One API process saturates at about 85 requests/s; beyond 8 clients more load only adds latency.
+  Ordinary reads stay just under the 500 ms p95 target at 32 clients; the mix as a whole does not.
+- Four processes nearly double throughput and hold the target for ordinary reads at 32 clients.
+  `GET /overview` misses it in both setups: it is the most expensive read and the next candidate.
+- The worker now nearly keeps up with the writes. When the one-process run ended, 38 of 455 outbox
+  messages were waiting or in progress; after the four-process run, 44 of 724. Before the projection
+  was scoped it was 52 of 94 and 102 of 242, because every event import triggered a projection of
+  the whole 24,000-node tenant.
 
 ## What this does not show
 
 - A realistic deployment: clients on other machines, several tenants competing, longer runs, or
   PostgreSQL and Neo4j on their own hosts. The load test is one tenant for 20 s per level.
-- Larger datasets. The projection still scales with tenant size rather than with the size of the
-  change, and so do the whole-tenant rematches after a feed import.
+- Larger datasets. Changes to anything an asset does not own (services, identities, incidents, plans,
+  controls, evidence) still project the whole tenant, and a feed import still rematches it.
 - The full NVD. Matching was measured with 3 synthetic advisories; the product index should keep it
   proportional to the number of matching products, but that was not measured with a large advisory set.
 - Disk-bound behaviour: the dataset fits in memory.

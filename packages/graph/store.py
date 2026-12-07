@@ -24,6 +24,7 @@ SCHEMA = (
     "CREATE CONSTRAINT entity_uid IF NOT EXISTS FOR (n:Entity) REQUIRE n.uid IS UNIQUE",
     "CREATE INDEX entity_tenant_key IF NOT EXISTS FOR (n:Entity) ON (n.tenant_id, n.node_key)",
     "CREATE INDEX entity_tenant_label IF NOT EXISTS FOR (n:Entity) ON (n.tenant_id, n.label)",
+    "CREATE INDEX entity_tenant_owner IF NOT EXISTS FOR (n:Entity) ON (n.tenant_id, n.owner)",
 )
 
 Q_NODE_STATE = "MATCH (n:Entity {tenant_id: $t}) RETURN n.node_key AS node_key, n.state AS state"
@@ -33,14 +34,14 @@ Q_UPSERT_NODES = """UNWIND $rows AS row
 MERGE (n:Entity {uid: $t + '|' + row.node_key, tenant_id: $t, node_key: row.node_key})
 SET n = {uid: $t + '|' + row.node_key, tenant_id: $t, node_key: row.node_key, label: row.label, ref_id: row.ref_id,
          namespace: row.namespace, data_label: row.data_label, name: row.name, props_json: row.props_json,
-         state: row.state, projection_version: row.projection_version}"""
+         state: row.state, projection_version: row.projection_version, owner: row.owner}"""
 Q_SET_LABEL = "MATCH (n:Entity {tenant_id: $t, label: $label}) WHERE NOT n:%s SET n:%s"
 Q_UPSERT_EDGES = """UNWIND $rows AS row
 MATCH (a:Entity {tenant_id: $t, node_key: row.src_key}), (b:Entity {tenant_id: $t, node_key: row.dst_key})
 MERGE (a)-[r:%s {tenant_id: $t}]->(b)
 SET r += {observed_at: row.observed_at, valid_from: row.observed_at, confidence: row.confidence, asserted: row.asserted,
           inference_rule_version: row.rule, status: row.status, state: row.state,
-          projection_version: row.projection_version}"""
+          projection_version: row.projection_version, owner: row.owner}"""
 Q_DELETE_EDGES = """UNWIND $rows AS row
 MATCH (a:Entity {tenant_id: $t, node_key: row.src_key})-[r {tenant_id: $t}]->(b:Entity {tenant_id: $t, node_key: row.dst_key})
 WHERE type(r) = row.rel DELETE r"""
@@ -66,6 +67,22 @@ RETURN n.node_key AS node_key, n.label AS label, n.namespace AS namespace, n.dat
 Q_COUNTS = ("MATCH (n:Entity {tenant_id: $t}) WITH count(n) AS nodes "
             "OPTIONAL MATCH (:Entity {tenant_id: $t})-[r {tenant_id: $t}]->(:Entity {tenant_id: $t}) "
             "RETURN nodes, count(r) AS edges")
+# Scoped projection: the state of what some assets own, and of shared reference nodes by key.
+_EDGE_STATE = "startNode(r).node_key AS src_key, type(r) AS rel, endNode(r).node_key AS dst_key, r.state AS state"
+Q_NODE_STATE_OWNED = ("MATCH (n:Entity {tenant_id: $t}) WHERE n.owner IN $owners "
+                      "RETURN n.node_key AS node_key, n.state AS state")
+Q_EDGE_STATE_OWNED = f"""MATCH (n:Entity {{tenant_id: $t}}) WHERE n.owner IN $owners
+MATCH (n)-[r {{tenant_id: $t}}]-(m:Entity {{tenant_id: $t}}) WHERE r.owner IN $owners
+WITH DISTINCT r RETURN {_EDGE_STATE}"""
+Q_NODE_STATE_KEYS = ("MATCH (n:Entity {tenant_id: $t}) WHERE n.node_key IN $keys "
+                     "RETURN n.node_key AS node_key, n.state AS state")
+Q_EDGE_STATE_SHARED = f"""MATCH (n:Entity {{tenant_id: $t}}) WHERE n.node_key IN $keys
+MATCH (n)-[r {{tenant_id: $t}}]->(m:Entity {{tenant_id: $t}}) WHERE r.owner IS NULL
+RETURN {_EDGE_STATE}"""
+Q_DELETE_ORPHANS = """MATCH (n:Entity {tenant_id: $t}) WHERE n.label IN $labels
+AND NOT EXISTS { (n)-[r {tenant_id: $t}]-(m:Entity {tenant_id: $t}) } DETACH DELETE n"""
+Q_STALE_VERSION = ("MATCH (n:Entity {tenant_id: $t}) WHERE n.projection_version <> $v "
+                   "RETURN n.node_key AS node_key LIMIT 1")
 # Path queries. shortestPath() does not accept a property map on its relationship pattern, so the
 # tenant is checked on every node and every relationship of the path in WHERE instead (PATH_GUARD).
 # The upper bound of a variable-length pattern cannot be a parameter: it is the literal MAX_PATH_HOPS,
@@ -88,7 +105,9 @@ WHERE length(p) <= $h AND {PATH_GUARD}
 RETURN [n IN nodes(p) | n.node_key] AS path, {_STEPS}
 ORDER BY path LIMIT $lim"""
 PATH_QUERIES = (Q_DEPENDENTS, Q_PATHS)
-TENANT_QUERIES = (Q_SUPPORTED, Q_DEPENDENTS, Q_PATHS, Q_NODE_STATE, Q_EDGE_STATE, Q_UPSERT_NODES, Q_SET_LABEL, Q_UPSERT_EDGES, Q_DELETE_EDGES,
+TENANT_QUERIES = (Q_SUPPORTED, Q_DEPENDENTS, Q_PATHS, Q_NODE_STATE_OWNED, Q_EDGE_STATE_OWNED, Q_NODE_STATE_KEYS,
+                  Q_EDGE_STATE_SHARED, Q_DELETE_ORPHANS, Q_STALE_VERSION, Q_NODE_STATE, Q_EDGE_STATE, Q_UPSERT_NODES,
+                  Q_SET_LABEL, Q_UPSERT_EDGES, Q_DELETE_EDGES,
                   Q_DELETE_NODES, Q_DELETE_TENANT, Q_NODE_EXISTS, Q_FRONTIER, Q_NODES, Q_SEARCH, Q_COUNTS)
 
 

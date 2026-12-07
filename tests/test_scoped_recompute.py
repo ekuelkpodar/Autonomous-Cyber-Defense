@@ -104,3 +104,109 @@ def test_every_foreign_key_column_has_a_leading_index(engines):
               AND c.confrelid::regclass::text NOT IN ('tenants', 'reference_datasets')
               AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1])""")
     assert missing == [], missing
+
+
+def test_scoped_projection_matches_a_whole_tenant_projection(tenant_a, tenant_b):
+    """After a change to one asset, projecting just that asset leaves the graph exactly as a
+    whole-tenant projection would: reconcile() compares the graph with the source tables in full."""
+    from packages.detection.attack import RULE_TECHNIQUES
+    from packages.graph import store as gs
+    from packages.graph.projection import MAX_SCOPED_ASSETS as MAX_PROJECTED
+    from packages.graph.projection import project_tenant, reconcile
+    tenant_a.seed()
+    tenant_b.seed(events=False)
+    web, idp, ws = (tenant_a.asset_id(x) for x in ("demo-web-01", "demo-idp-01", "demo-workstation-01"))
+    store = gs.get_store()
+
+    def keys(label):
+        return {r["node_key"] for r in store.read(tenant_a.id, gs.Q_SEARCH, label=label, q=None, lim=200)}
+
+    def scoped(c, ids):
+        out = project_tenant(c, tenant_a.id, asset_ids=ids)
+        state = reconcile(c, tenant_a.id)
+        assert state["consistent"], state
+        return out
+
+    with tenant_a.conn() as c:
+        for cid in ("mitre-attack", "mitre-d3fend"):
+            sync_feed(c, tenant_a.id, get_connector(cid))
+        project_tenant(c, tenant_a.id)
+        assert reconcile(c, tenant_a.id)["consistent"]
+        vulns, techniques, counters = keys("Vulnerability"), keys("Technique"), keys("Countermeasure")
+        assert vulns and techniques and counters
+        # Nothing changed: a scoped run reads a small part of the tenant and writes nothing.
+        idle = scoped(c, [web])
+        whole = project_tenant(c, tenant_a.id)
+        assert idle["scope"] == "assets" and whole["scope"] == "tenant" and 0 < idle["nodes"] < whole["nodes"]
+        assert (idle["nodes_written"], idle["edges_written"], idle["nodes_deleted"], idle["edges_deleted"]) == (0, 0, 0, 0)
+
+        # A rename, a new component and a removed service link, all on one asset.
+        execute(c, "UPDATE assets SET name = 'Renamed (synthetic)' WHERE id = :a", a=web)
+        execute(c, """INSERT INTO software_components (tenant_id, asset_id, name, vendor, product, component_version, provenance)
+                      VALUES (:t, :a, 'extra', 'acip_test_vendor', 'acip_test_product_scoped', '1.0', '{}')""", t=tenant_a.id, a=web)
+        execute(c, "DELETE FROM asset_services WHERE asset_id = :a", a=web)
+        changed = scoped(c, [web])
+        assert (changed["nodes_written"], changed["edges_written"], changed["edges_deleted"]) == (2, 1, 1)
+
+        # A change on another asset is not picked up by this scope, and the full comparison says so.
+        execute(c, "UPDATE assets SET name = 'Also renamed (synthetic)' WHERE id = :a", a=idp)
+        other = project_tenant(c, tenant_a.id, asset_ids=[web])
+        assert other["nodes_written"] == 0 and reconcile(c, tenant_a.id)["outdated"] == 1
+        assert scoped(c, [idp])["nodes_written"] == 1
+
+        # The asset loses its findings and alerts: its own nodes go, and so do the reference nodes
+        # nothing else points at. Reference nodes another asset still uses stay.
+        execute(c, "DELETE FROM incident_alerts WHERE alert_id IN (SELECT id FROM alerts WHERE asset_id = :a)", a=web)
+        execute(c, "DELETE FROM alert_events WHERE alert_id IN (SELECT id FROM alerts WHERE asset_id = :a)", a=web)
+        execute(c, "DELETE FROM alerts WHERE asset_id = :a", a=web)
+        execute(c, "DELETE FROM risk_assessments WHERE finding_id IN (SELECT id FROM vulnerability_findings WHERE asset_id = :a)", a=web)
+        execute(c, "DELETE FROM vulnerability_findings WHERE asset_id = :a", a=web)
+        gone = scoped(c, [web])
+        assert gone["nodes_deleted"] >= 2 and gone["edges_deleted"] >= 3
+        left = {r["vuln"] for r in rows(c, """SELECT 'Vulnerability:' || v.external_id AS vuln FROM vulnerability_findings f
+                                              JOIN vulnerabilities v ON v.id = f.vulnerability_id""")}
+        assert keys("Vulnerability") == left and left < vulns
+        mapped = [r for r, t in RULE_TECHNIQUES.items() if t]
+        still_mapped = scalar(c, "SELECT count(*) FROM alerts WHERE rule_id = ANY(:r)", r=mapped)
+        assert (keys("Technique") == techniques) == bool(still_mapped)
+        if not still_mapped:
+            assert keys("Technique") == set() and keys("Countermeasure") == set()
+
+        # An asset that has nothing, an unknown asset and an empty scope are all harmless.
+        assert scoped(c, [ws])["nodes_written"] == 0
+        assert scoped(c, [str(uuid.uuid4())])["nodes"] == 0
+        assert project_tenant(c, tenant_a.id, asset_ids=[])["scope"] == "tenant"
+        # Too many assets, or a graph written by an older projection version: the whole tenant is projected.
+        assert project_tenant(c, tenant_a.id, asset_ids=[str(uuid.uuid4()) for _ in range(MAX_PROJECTED + 1)])["scope"] == "tenant"
+        store.write_all(tenant_a.id, [("MATCH (n:Entity {tenant_id: $t, node_key: $k}) SET n.projection_version = 'old', n.state = 'old'",
+                                       {"k": f"Asset:{ws}"})])
+        assert project_tenant(c, tenant_a.id, asset_ids=[web])["scope"] == "tenant"
+        # Another tenant's graph was never read or written by any of this.
+        assert project_tenant(c, tenant_a.id, asset_ids=[tenant_b.asset_id("demo-web-01")])["nodes"] == 0
+    with tenant_b.conn() as c:
+        assert reconcile(c, tenant_b.id)["consistent"]
+
+
+def test_changes_queue_a_projection_of_the_right_size(tenant_a):
+    from packages.graph.projection import reconcile
+    tenant_a.seed()
+
+    def queued():
+        with tenant_a.conn() as c:
+            return [r["payload"] for r in rows(c, "SELECT payload FROM outbox WHERE status = 'pending' AND topic = 'graph.project'")]
+
+    web = tenant_a.asset_id("demo-web-01")
+    asset = {"external_id": "demo-web-01", "name": "Demo web server 01 (edited)", "asset_type": "server", "criticality": 4}
+    assert tenant_a.post("/imports/assets", {"assets": [asset]}).status_code == 201
+    assert queued() == [{"asset_ids": [web]}]                      # an asset-only import: that asset
+    tenant_a.drain()
+    svc = {"external_id": "svc-new", "name": "New service", "owner": "t", "criticality": 2}
+    assert tenant_a.post("/imports/assets", {"assets": [asset], "services": [svc]}).status_code == 201
+    assert queued() == [{}]                                        # a service changed: the whole tenant
+    tenant_a.drain()
+    alert = next(a for a in tenant_a.get("/alerts").json()["items"] if a["asset_id"] == web)
+    assert tenant_a.patch(f"/alerts/{alert['id']}", {"status": "acknowledged"}).status_code == 200
+    assert queued() == [{"asset_ids": [web]}]                      # triage: the alert's asset
+    tenant_a.drain()
+    with tenant_a.conn() as c:
+        assert reconcile(c, tenant_a.id)["consistent"]

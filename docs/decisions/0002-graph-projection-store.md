@@ -49,3 +49,13 @@ on every node and relationship of the path in `WHERE` (`PATH_GUARD`) instead of 
 upper bound of a variable-length pattern cannot be a parameter, so it is the literal `MAX_PATH_HOPS` (8)
 with the caller's smaller bound as a parameter. Measured once on the 10,000-asset tenant (100 services):
 p95 9 ms for impact and 6 ms for paths, single client.
+
+**Addendum, 2026-12-07: scoped projection.** Every node and edge carries `owner`: the id of the asset a
+row belongs to, or nothing for tenant-level and reference data (projection version 3.0). `project_tenant`
+with `asset_ids` reads from PostgreSQL only rows owned by those assets, reads from Neo4j only nodes and
+edges with those owners, and reconciles the two. Shared reference nodes (vulnerabilities, techniques,
+countermeasures) are added when a scoped row points at them and removed when nothing points at them any
+more. The whole-tenant run is unchanged and remains the repair path; a graph written by an older
+projection version is always projected whole. The trade-off: a scoped run is correct only if the caller
+names every asset whose rows changed, so callers pass assets only for asset-owned changes
+(`enqueue_projection`), and `reconcile` stays a full comparison.
