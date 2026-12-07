@@ -59,3 +59,10 @@ more. The whole-tenant run is unchanged and remains the repair path; a graph wri
 projection version is always projected whole. The trade-off: a scoped run is correct only if the caller
 names every asset whose rows changed, so callers pass assets only for asset-owned changes
 (`enqueue_projection`), and `reconcile` stays a full comparison.
+
+**Addendum, 2026-12-07: redundancy and what a service rests on.** Projection version 3.1 adds `status`
+to nodes and `redundant` / `dependency_type` to dependency edges. `/graph/impact` runs its search twice,
+the second time refusing to cross a dependency declared redundant, and marks services reached only in
+the first search. `/graph/relies-on` lists the services a service declares it depends on, the assets
+supporting any of them, and, one hop from each asset, open findings, open alerts and identities declared
+as authorized. All of it is what the imported inventory declares; none of it is verified or observed.

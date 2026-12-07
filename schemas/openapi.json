@@ -3013,6 +3013,72 @@
     ]
    }
   },
+  "/api/v1/graph/relies-on": {
+   "get": {
+    "description": "The assets a service rests on (through declared dependencies), with their open findings and\nalerts and the identities declared as authorized for them.",
+    "operationId": "graph_relies_on_api_v1_graph_relies_on_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "node_key",
+      "required": true,
+      "schema": {
+       "maxLength": 200,
+       "title": "Node Key",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "hops",
+      "required": false,
+      "schema": {
+       "default": 5,
+       "maximum": 8,
+       "minimum": 1,
+       "title": "Hops",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Graph Relies On",
+    "tags": [
+     "intelligence"
+    ]
+   }
+  },
   "/api/v1/health/live": {
    "get": {
     "operationId": "live_api_v1_health_live_get",

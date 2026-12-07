@@ -34,14 +34,15 @@ Q_UPSERT_NODES = """UNWIND $rows AS row
 MERGE (n:Entity {uid: $t + '|' + row.node_key, tenant_id: $t, node_key: row.node_key})
 SET n = {uid: $t + '|' + row.node_key, tenant_id: $t, node_key: row.node_key, label: row.label, ref_id: row.ref_id,
          namespace: row.namespace, data_label: row.data_label, name: row.name, props_json: row.props_json,
-         state: row.state, projection_version: row.projection_version, owner: row.owner}"""
+         state: row.state, projection_version: row.projection_version, owner: row.owner, status: row.status}"""
 Q_SET_LABEL = "MATCH (n:Entity {tenant_id: $t, label: $label}) WHERE NOT n:%s SET n:%s"
 Q_UPSERT_EDGES = """UNWIND $rows AS row
 MATCH (a:Entity {tenant_id: $t, node_key: row.src_key}), (b:Entity {tenant_id: $t, node_key: row.dst_key})
 MERGE (a)-[r:%s {tenant_id: $t}]->(b)
 SET r += {observed_at: row.observed_at, valid_from: row.observed_at, confidence: row.confidence, asserted: row.asserted,
           inference_rule_version: row.rule, status: row.status, state: row.state,
-          projection_version: row.projection_version, owner: row.owner}"""
+          projection_version: row.projection_version, owner: row.owner, redundant: row.redundant,
+          dependency_type: row.dependency_type}"""
 Q_DELETE_EDGES = """UNWIND $rows AS row
 MATCH (a:Entity {tenant_id: $t, node_key: row.src_key})-[r {tenant_id: $t}]->(b:Entity {tenant_id: $t, node_key: row.dst_key})
 WHERE type(r) = row.rel DELETE r"""
@@ -90,22 +91,48 @@ Q_STALE_VERSION = ("MATCH (n:Entity {tenant_id: $t}) WHERE n.projection_version 
 MAX_PATH_HOPS = 8
 PATH_GUARD = "all(n IN nodes(p) WHERE n.tenant_id = $t) AND all(e IN relationships(p) WHERE e.tenant_id = $t)"
 _STEPS = ("[e IN relationships(p) | {rel: type(e), confidence: e.confidence, asserted: e.asserted, "
-          "src_key: startNode(e).node_key, dst_key: endNode(e).node_key}] AS steps")
+          "redundant: e.redundant, src_key: startNode(e).node_key, dst_key: endNode(e).node_key}] AS steps")
+# A dependency declared redundant is one the dependent service is said to survive losing.
+HARD_ONLY = "all(e IN relationships(p) WHERE coalesce(e.redundant, false) = false)"
 Q_SUPPORTED = """MATCH (a:Entity {tenant_id: $t, node_key: $k})-[r:SUPPORTS {tenant_id: $t}]->(s:Entity {tenant_id: $t})
 RETURN s.node_key AS node_key, r.confidence AS confidence, r.asserted AS asserted ORDER BY node_key LIMIT $lim"""
 Q_DEPENDENTS = f"""MATCH (x:Entity {{tenant_id: $t}}) WHERE x.node_key IN $roots
 MATCH (d:Entity {{tenant_id: $t, label: 'BusinessService'}}) WHERE NOT d.node_key IN $roots
 MATCH p = shortestPath((d)-[:DEPENDS_ON*..{MAX_PATH_HOPS}]->(x))
+WHERE length(p) <= $h AND {PATH_GUARD} AND ($hard = false OR {HARD_ONLY})
+RETURN d.node_key AS node_key, length(p) AS distance, [n IN nodes(p) | n.node_key] AS path, {_STEPS}
+ORDER BY distance, node_key, path LIMIT $lim"""
+# The other direction: the services a service declares it depends on, directly or indirectly.
+Q_DEPENDENCIES = f"""MATCH (s:Entity {{tenant_id: $t, node_key: $k}})
+MATCH (d:Entity {{tenant_id: $t, label: 'BusinessService'}}) WHERE d.node_key <> $k
+MATCH p = shortestPath((s)-[:DEPENDS_ON*..{MAX_PATH_HOPS}]->(d))
 WHERE length(p) <= $h AND {PATH_GUARD}
 RETURN d.node_key AS node_key, length(p) AS distance, [n IN nodes(p) | n.node_key] AS path, {_STEPS}
 ORDER BY distance, node_key, path LIMIT $lim"""
+# What sits on those services, and what is open or authorized on it. One hop each, tenant on every pattern.
+Q_SUPPORTING_ASSETS = """MATCH (a:Entity {tenant_id: $t, label: 'Asset'})-[r:SUPPORTS {tenant_id: $t}]->(s:Entity {tenant_id: $t})
+WHERE s.node_key IN $keys
+RETURN a.node_key AS asset_key, s.node_key AS service_key ORDER BY asset_key, service_key LIMIT $lim"""
+Q_ASSET_OPEN_FINDINGS = """MATCH (a:Entity {tenant_id: $t})-[r:HAS_FINDING {tenant_id: $t}]->(f:Entity {tenant_id: $t, status: 'open'})
+WHERE a.node_key IN $keys
+OPTIONAL MATCH (f)-[r2:REFERENCES {tenant_id: $t}]->(v:Entity {tenant_id: $t})
+RETURN a.node_key AS asset_key, f.node_key AS node_key, v.name AS vulnerability, v.props_json AS vulnerability_props,
+       r.confidence AS confidence ORDER BY asset_key, vulnerability, node_key LIMIT $lim"""
+Q_ASSET_OPEN_ALERTS = """MATCH (al:Entity {tenant_id: $t, label: 'Alert'})-[r:RAISED_ON {tenant_id: $t}]->(a:Entity {tenant_id: $t})
+WHERE a.node_key IN $keys AND al.status <> 'closed'
+RETURN a.node_key AS asset_key, al.node_key AS node_key, al.name AS name, al.status AS status
+ORDER BY asset_key, name, node_key LIMIT $lim"""
+Q_ASSET_IDENTITIES = """MATCH (i:Entity {tenant_id: $t, label: 'Identity'})-[r:AUTHORIZED_FOR {tenant_id: $t}]->(a:Entity {tenant_id: $t})
+WHERE a.node_key IN $keys
+RETURN a.node_key AS asset_key, i.node_key AS node_key, i.name AS name ORDER BY asset_key, name, node_key LIMIT $lim"""
 Q_PATHS = f"""MATCH (a:Entity {{tenant_id: $t, node_key: $src}}), (b:Entity {{tenant_id: $t, node_key: $dst}})
 MATCH p = allShortestPaths((a)-[:SUPPORTS|DEPENDS_ON*..{MAX_PATH_HOPS}]->(b))
 WHERE length(p) <= $h AND {PATH_GUARD}
 RETURN [n IN nodes(p) | n.node_key] AS path, {_STEPS}
 ORDER BY path LIMIT $lim"""
-PATH_QUERIES = (Q_DEPENDENTS, Q_PATHS)
-TENANT_QUERIES = (Q_SUPPORTED, Q_DEPENDENTS, Q_PATHS, Q_NODE_STATE_OWNED, Q_EDGE_STATE_OWNED, Q_NODE_STATE_KEYS,
+PATH_QUERIES = (Q_DEPENDENTS, Q_DEPENDENCIES, Q_PATHS)
+TENANT_QUERIES = (Q_SUPPORTED, Q_DEPENDENTS, Q_DEPENDENCIES, Q_PATHS, Q_SUPPORTING_ASSETS, Q_ASSET_OPEN_FINDINGS,
+                  Q_ASSET_OPEN_ALERTS, Q_ASSET_IDENTITIES, Q_NODE_STATE_OWNED, Q_EDGE_STATE_OWNED, Q_NODE_STATE_KEYS,
                   Q_EDGE_STATE_SHARED, Q_DELETE_ORPHANS, Q_STALE_VERSION, Q_NODE_STATE, Q_EDGE_STATE, Q_UPSERT_NODES,
                   Q_SET_LABEL, Q_UPSERT_EDGES, Q_DELETE_EDGES,
                   Q_DELETE_NODES, Q_DELETE_TENANT, Q_NODE_EXISTS, Q_FRONTIER, Q_NODES, Q_SEARCH, Q_COUNTS)

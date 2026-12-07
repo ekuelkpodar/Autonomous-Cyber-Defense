@@ -405,7 +405,7 @@ def test_impact_and_dependency_paths_follow_declared_edges_only(tenant_a, tenant
     b_svc = {s["external_id"]: f"BusinessService:{s['id']}" for s in tenant_b.get("/services").json()["items"]}
     assert tenant_b.get("/graph/paths", params={"from": b_svc["svc-customer-portal"], "to": svc["svc-identity"]}).status_code == 404
     store = gs.get_store()
-    assert store.read(tenant_b.id, gs.Q_DEPENDENTS, roots=[svc["svc-identity"]], h=5, lim=10) == []
+    assert store.read(tenant_b.id, gs.Q_DEPENDENTS, roots=[svc["svc-identity"]], h=5, lim=10, hard=False) == []
     assert store.read(tenant_b.id, gs.Q_PATHS, src=svc["svc-path-4"], dst=svc["svc-path-3"], h=5, lim=10) == []
     b_imp = tenant_b.get("/graph/impact", params={"node_key": f"Asset:{tenant_b.asset_id('demo-idp-01')}"}).json()
     assert {s["node_key"] for s in b_imp["services"]} == {b_svc["svc-identity"], b_svc["svc-customer-portal"]}
@@ -415,3 +415,62 @@ def test_impact_and_dependency_paths_follow_declared_edges_only(tenant_a, tenant
         assert gs.PATH_GUARD in q and f"*..{gs.MAX_PATH_HOPS}]" in q
     with pytest.raises(ValueError):
         gq.impact(tenant_a.id, alert_like)
+
+
+def test_impact_separates_redundant_dependencies_and_relies_on_lists_what_is_open(tenant_a, tenant_b):
+    from packages.graph import query as gq
+    tenant_a.seed()
+    tenant_b.seed(events=False)
+    # r2 -> r1 is declared redundant; r3 reaches r1 only through redundant dependencies; r4 and r5 do not.
+    names = [f"svc-red-{i}" for i in range(1, 6)]
+    deps = [(2, 1, True), (3, 2, False), (4, 1, False), (3, 4, True), (5, 4, False)]
+    r = tenant_a.post("/imports/assets", {
+        "data_label": "synthetic", "source": "synthetic-fixture:redundancy-test",
+        "services": [{"external_id": n, "name": n, "owner": "test", "criticality": 3} for n in names],
+        "dependencies": [{"service": names[a - 1], "depends_on": names[b - 1], "dependency_type": "runtime",
+                          "redundant": red, "confidence": 1.0} for a, b, red in deps]})
+    assert r.status_code == 201, r.text
+    tenant_a.drain()
+    svc = {s["external_id"]: f"BusinessService:{s['id']}" for s in tenant_a.get("/services").json()["items"]}
+    imp = tenant_a.get("/graph/impact", params={"node_key": svc["svc-red-1"]}).json()
+    got = {s["name"]: (s["distance"], s["only_through_redundant_dependency"]) for s in imp["services"]}
+    assert got == {"svc-red-2": (1, True), "svc-red-4": (1, False), "svc-red-3": (2, True), "svc-red-5": (2, False)}
+    assert any(st["redundant"] is True for s in imp["services"] if s["name"] == "svc-red-2" for st in s["steps"])
+    assert "redundant" in imp["basis"]
+    # The demo dependency is not redundant, and an asset's own service never is.
+    idp = f"Asset:{tenant_a.asset_id('demo-idp-01')}"
+    assert [s["only_through_redundant_dependency"] for s in tenant_a.get("/graph/impact", params={"node_key": idp}).json()["services"]] == [False, False]
+
+    # The portal rests on its own host and, through the identity service, on the identity host.
+    web = f"Asset:{tenant_a.asset_id('demo-web-01')}"
+    rel = tenant_a.get("/graph/relies-on", params={"node_key": svc["svc-customer-portal"]}).json()
+    assert [(s["name"], s["distance"]) for s in rel["services"]] == [("Customer Portal (synthetic)", 0), ("Identity Service (synthetic)", 1)]
+    assets = {a["node_key"]: a for a in rel["assets"]}
+    assert set(assets) == {web, idp} and rel["assets"][0]["node_key"] == web          # what has something open comes first
+    assert assets[web]["via_services"] == [svc["svc-customer-portal"]] and assets[idp]["via_services"] == [svc["svc-identity"]]
+    finding = assets[web]["open_findings"][0]
+    assert finding["vulnerability"] == "FIXTURE-ADV-0001" and finding["kev_listed"] is True and finding["confidence"] == 0.9
+    assert assets[web]["open_alerts"] and all(a["status"] != "closed" for a in assets[web]["open_alerts"])
+    assert {i["name"] for i in assets[idp]["authorized_identities"]} == {"portal service account (synthetic)", "Pat Example (synthetic)"}
+    assert "not observed access" in rel["basis"] and rel["truncated"] is False
+    # Closing the alerts and resolving the finding removes them from the answer once projected.
+    with tenant_a.conn() as c:
+        execute(c, "UPDATE alerts SET status = 'closed' WHERE asset_id = :a", a=web.split(":")[1])
+        execute(c, "UPDATE vulnerability_findings SET status = 'resolved' WHERE asset_id = :a", a=web.split(":")[1])
+        project_tenant(c, tenant_a.id, asset_ids=[web.split(":")[1]])
+    after = {a["node_key"]: a for a in tenant_a.get("/graph/relies-on", params={"node_key": svc["svc-customer-portal"]}).json()["assets"]}
+    assert after[web]["open_findings"] == [] and after[web]["open_alerts"] == []
+    # From a single asset: that asset only. The identity service depends on nothing.
+    one = tenant_a.get("/graph/relies-on", params={"node_key": idp}).json()
+    assert one["services"] == [] and [a["node_key"] for a in one["assets"]] == [idp]
+    assert [a["node_key"] for a in tenant_a.get("/graph/relies-on", params={"node_key": svc["svc-identity"]}).json()["assets"]] == [idp]
+    assert tenant_a.get("/graph/relies-on", params={"node_key": svc["svc-customer-portal"], "limit": 1}).json()["truncated"] is True
+    # Input rules and tenant isolation.
+    assert tenant_a.get("/graph/relies-on", params={"node_key": f"Alert:{web.split(':')[1]}"}).status_code == 422
+    assert tenant_a.get("/graph/relies-on", params={"node_key": web, "hops": 9}).status_code == 422
+    assert tenant_b.get("/graph/relies-on", params={"node_key": svc["svc-customer-portal"]}).status_code == 404
+    b_svc = {s["external_id"]: f"BusinessService:{s['id']}" for s in tenant_b.get("/services").json()["items"]}
+    b_rel = tenant_b.get("/graph/relies-on", params={"node_key": b_svc["svc-customer-portal"]}).json()
+    assert {a["node_key"] for a in b_rel["assets"]} == {f"Asset:{tenant_b.asset_id(x)}" for x in ("demo-web-01", "demo-idp-01")}
+    with pytest.raises(ValueError):
+        gq.relies_on(tenant_a.id, "Alert:x")

@@ -33,7 +33,7 @@ from packages.graph.store import (
     safe_name,
 )
 
-PROJECTION_VERSION = "projection-3.0"
+PROJECTION_VERSION = "projection-3.1"
 # Above this many assets a scoped projection is not worth it: project the whole tenant.
 MAX_SCOPED_ASSETS = 500
 # Reference nodes shared by many assets. They exist only while something points at them.
@@ -95,7 +95,7 @@ EDGE_QUERIES: list[tuple[str, str, str, str]] = [
      "NULL AS rule, asset_id AS owner FROM asset_services"),
     ("DEPENDS_ON", "BusinessService", "BusinessService",
      "SELECT service_id AS src, depends_on_id AS dst, confidence, true AS asserted, created_at AS observed_at, "
-     "NULL AS rule, NULL::uuid AS owner FROM service_dependencies"),
+     "NULL AS rule, NULL::uuid AS owner, redundant, dependency_type FROM service_dependencies"),
     ("AUTHORIZED_FOR", "Identity", "Asset",
      "SELECT identity_id AS src, asset_id AS dst, 1.0 AS confidence, true AS asserted, created_at AS observed_at, "
      "NULL AS rule, asset_id AS owner FROM identity_assets"),
@@ -225,7 +225,7 @@ def _node_rows(nodes: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
         props = plain(n["props"])
         row = {"node_key": key, "label": n["label"], "ref_id": n["ref_id"], "namespace": n["namespace"],
                "data_label": n["data_label"], "name": str(props.get("name") or ""), "props_json": jdump(props),
-               "owner": n["owner"],
+               "owner": n["owner"], "status": props.get("status"),
                "projection_version": PROJECTION_VERSION}
         out[key] = {**row, "state": sha256_json(row)}
     return out
@@ -237,6 +237,7 @@ def _edge_rows(edges: dict[tuple[str, str, str], dict[str, Any]]) -> dict[tuple[
         observed = e["observed_at"].isoformat() if e["observed_at"] is not None else None
         row = {"src_key": src, "rel": rel, "dst_key": dst, "observed_at": observed, "confidence": float(e["confidence"]),
                "asserted": bool(e["asserted"]), "rule": e.get("rule"), "owner": str(e["owner"]) if e.get("owner") else None,
+               "redundant": e.get("redundant"), "dependency_type": e.get("dependency_type"),
                "status": "asserted" if e["asserted"] else "inferred", "projection_version": PROJECTION_VERSION}
         out[(src, rel, dst)] = {**row, "state": sha256_json(row)}
     return out

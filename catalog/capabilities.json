@@ -251,7 +251,7 @@
     "packages/graph/query.py",
     "packages/graph/store.py"
    ],
-   "limitations": "Control relationships cover obligation-requires-control and reviewed evidence for or against a control. Controls are linked to the assets they apply to. Techniques and countermeasures come from small bundled subsets: an alert links to the technique its rule is mapped to, and countermeasures link to techniques; countermeasures are not linked to controls. Impact and dependency-path queries cover assets and business services only and are reachability over declared SUPPORTS and DEPENDS_ON edges: redundancy is not considered and an undeclared dependency is invisible."
+   "limitations": "Control relationships cover obligation-requires-control and reviewed evidence for or against a control. Controls are linked to the assets they apply to. Techniques and countermeasures come from small bundled subsets: an alert links to the technique its rule is mapped to, and countermeasures link to techniques; countermeasures are not linked to controls. Impact, dependency-path and relies-on queries start from assets and business services and are reachability over declared SUPPORTS and DEPENDS_ON edges: an undeclared dependency is invisible, a redundant dependency is reported as declared (not verified), and listed identities are declared authorizations, not observed access."
   },
   {
    "id": "011",

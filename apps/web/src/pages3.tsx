@@ -100,6 +100,7 @@ function Impact({ root }: { root: string }) {
   const [to, setTo] = useState("");
   useEffect(() => setTo(""), [root]);
   const paths = useFetch(to ? `/graph/paths${qs({ from: root, to })}` : null);
+  const rel = useFetch(`/graph/relies-on${qs({ node_key: root })}`);
   return (
     <section aria-labelledby="impact-h">
       <h2 id="impact-h">Declared dependents</h2>
@@ -112,7 +113,23 @@ function Impact({ root }: { root: string }) {
               { h: "Service", r: (s: any) => <a href={`#/graph/${encodeURIComponent(s.node_key)}`}>{s.name ?? s.node_key}</a> },
               { h: "Steps away", r: (s: any) => s.distance },
               { h: "Shortest declared path", r: (s: any) => <PathText item={s} nodes={d.nodes} /> },
-              { h: "Weakest link confidence", r: (s: any) => num(s.weakest_confidence, 2) }]} />
+              { h: "Weakest link confidence", r: (s: any) => num(s.weakest_confidence, 2) },
+              { h: "Declared fallback", r: (s: any) => s.only_through_redundant_dependency ? <span className="tag" title="Every declared route to this service passes a dependency declared redundant. Whether the redundancy works is not known here.">only via a redundant dependency</span> : <span className="muted">none declared</span> }]} />
+          )}
+        </>
+      )}</Async>
+      <h2 id="relies-h">What this rests on</h2>
+      <Async q={rel}>{(d) => (
+        <>
+          <p className="muted">{d.basis}</p>
+          {d.truncated && <div className="banner warn">The list is cut off at {d.limit} assets or 500 entries per column.</div>}
+          {d.assets.length === 0 ? <p className="state">No asset is declared as supporting this service or the services it depends on.</p> : (
+            <Table caption="Assets this node rests on" rows={d.assets} cols={[
+              { h: "Asset", r: (a: any) => <a href={`#/graph/${encodeURIComponent(a.node_key)}`}>{a.name ?? a.node_key}</a> },
+              { h: "Through service", r: (a: any) => a.via_services.length ? a.via_services.map((k: string) => d.services.find((s: any) => s.node_key === k)?.name ?? k).join(", ") : <span className="muted">this asset</span> },
+              { h: "Open findings", r: (a: any) => a.open_findings.length === 0 ? <span className="muted">none recorded</span> : a.open_findings.map((f: any) => <span key={f.node_key} className="tag">{f.vulnerability ?? "finding"}{f.kev_listed ? " · KEV flag" : ""}</span>) },
+              { h: "Open alerts", r: (a: any) => a.open_alerts.length === 0 ? <span className="muted">none</span> : a.open_alerts.length },
+              { h: "Identities declared as authorized", r: (a: any) => a.authorized_identities.length === 0 ? <span className="muted">none declared</span> : a.authorized_identities.map((i: any) => i.name).join(", ") }]} />
           )}
         </>
       )}</Async>

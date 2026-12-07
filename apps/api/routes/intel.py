@@ -230,6 +230,21 @@ def graph_impact(node_key: str = Query(max_length=200), ctx: Ctx = Depends(get_c
     return result
 
 
+@router.get("/graph/relies-on")
+def graph_relies_on(node_key: str = Query(max_length=200), ctx: Ctx = Depends(get_ctx, scope="function"),
+                    hops: int = Query(default=gq.DEFAULT_PATH_HOPS, ge=1, le=gq.MAX_PATH_HOPS),
+                    limit: int = Query(default=gq.DEFAULT_LIMIT, ge=1, le=gq.MAX_LIMIT)):
+    """The assets a service rests on (through declared dependencies), with their open findings and
+    alerts and the identities declared as authorized for them."""
+    ctx.require("tenant.read")
+    if gq.node_label(node_key) not in gq.PATH_ROOT_LABELS:
+        raise ApiError(422, "unsupported_node", "Starts from an Asset or a BusinessService node.")
+    result = _graph(lambda: gq.relies_on(ctx.tenant_id, node_key, hops, limit, get_store(ctx.settings)))
+    if result is None:
+        raise ApiError(404, "not_found", "Graph node not found.")
+    return result
+
+
 @router.get("/graph/paths")
 def graph_paths(src: str = Query(alias="from", max_length=200), dst: str = Query(alias="to", max_length=200),
                 ctx: Ctx = Depends(get_ctx, scope="function"),
