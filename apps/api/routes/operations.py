@@ -12,7 +12,7 @@ from packages.agents.providers import DisabledProvider, MockProvider, Provider
 from packages.core import cases
 from packages.core.audit import audit, verify_chain
 from packages.core.db import execute, jdump, one, plain, rows
-from packages.core.outbox import enqueue
+from packages.core.outbox import enqueue, enqueue_for_assets
 from packages.detection import attack
 from packages.domain.contracts import (
     AgentRunCreate,
@@ -99,7 +99,7 @@ def patch_alert(alert_id: str, body: AlertPatch, ctx: Ctx = Depends(get_ctx)):
     audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="alert.triage", object_type="alert",
           object_id=str(before["id"]), before={"status": before["status"], "disposition": before["disposition"]},
           after={"status": after["status"], "disposition": after["disposition"]}, correlation_id=ctx.request_id)
-    enqueue(ctx.conn, ctx.tenant_id, "risk.recompute", dedup_key="risk.recompute")
+    enqueue_for_assets(ctx.conn, ctx.tenant_id, "risk.recompute", [after["asset_id"]])   # drift confirmation feeds control gap
     enqueue(ctx.conn, ctx.tenant_id, "graph.project", dedup_key="graph.project")
     return after
 

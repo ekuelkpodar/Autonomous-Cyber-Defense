@@ -217,7 +217,9 @@ try {
   console.log("E2E PASSED");
 } catch (e) {
   await shot("failure");
-  console.error("E2E FAILED:", e.message, "\nconsole errors:", errors);
+  // What the page was telling the user when it failed: status lines, banners and error boxes.
+  const visible = await page.locator('[role="status"], [role="alert"], .banner').allInnerTexts().catch(() => []);
+  console.error("E2E FAILED:", e.message, "\nconsole errors:", errors, "\npage messages:", visible, "\nurl:", page.url());
   process.exitCode = 1;
 } finally {
   await browser.close();

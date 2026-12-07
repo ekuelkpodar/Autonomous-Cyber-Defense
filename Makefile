@@ -4,7 +4,7 @@
 PY ?= .venv/bin/python
 COMPOSE ?= docker compose -f infra/docker-compose.yml
 
-.PHONY: bootstrap up down migrate seed-demo reset-demo demo api worker web-build test test-security test-e2e lint catalog perf restore-drill neo4j graph-rebuild nvd-import licenses sbom demo-test
+.PHONY: bootstrap up down migrate seed-demo reset-demo demo api worker web-build test test-security test-e2e lint catalog perf restore-drill neo4j graph-rebuild nvd-import licenses sbom demo-test load-test
 
 bootstrap:            ## Create venv, install locked Python deps, install and build the web app
 	python3 -m venv .venv
@@ -78,6 +78,9 @@ licenses:             ## Fail on a denied or undeclared dependency licence (both
 
 sbom:                 ## Write sbom.cdx.json (CycloneDX 1.5) from the two lockfiles
 	$(PY) scripts/build_sbom.py
+
+load-test:            ## Concurrent load test over HTTP against the SCRATCH database from `make perf`
+	$(PY) scripts/load_test.py --levels 1,8,32 --seconds 20 --out var/load.json
 
 demo-test:            ## Build the image, start Compose, seed, run the browser test against the container, tear down
 	./scripts/compose_e2e.sh

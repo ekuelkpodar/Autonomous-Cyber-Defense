@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **152 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **155 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -40,9 +40,10 @@ Chromium via Playwright.
 | Secret scan | CI job `supply-chain` (gitleaks 8.21.2) | runs in CI over the full history; **not run locally** |
 | Backup / restore drill | `scripts/restore_drill.py` | **passed** on the test database (in the test suite) and on the 191,000-row performance database |
 | Performance baseline | `scripts/perf_baseline.py` | measured once; see [docs/performance.md](docs/performance.md) |
+| Concurrent load test | `scripts/load_test.py` (`make load-test`) | run once on 2026-12-07 with 1 and 4 API processes at 1, 8 and 32 clients: 0 failed requests; the read target is missed at 32 clients with one process, and the worker falls behind sustained writes (docs/performance.md) |
 | Dependency audit | `pip-audit -r requirements.lock`, `npm audit` | no known vulnerabilities (after upgrading Vite 5 → 7 to clear two development-server advisories) |
 
-Not run: any concurrent load test, any secret or license scan. The GitHub Actions workflow now also runs
+Not run locally: the secret scan (CI only). The GitHub Actions workflow now also runs
 on pushes to `claude/**` branches; its result for this commit is reported in the session summary, not here.
 
 ### Release-gate tests from the specification
@@ -158,8 +159,13 @@ Correctness and scale
    (no recall), cannot evaluate a lower threshold, does not change any rule, and does not cover the
    priority formula.
 10. Performance was measured once with a single client (docs/performance.md): reads are inside the
-    targets at 10,000 assets / 100,000 events, but nothing was measured under concurrency. Projection,
-    finding matching and risk recomputation still read a whole tenant on every change. Matching no longer
+    targets at 10,000 assets / 100,000 events. One concurrent run on one machine (clients competing with
+    the server for 4 vCPUs): one API process saturates near 60 to 70 requests/s and misses the 500 ms
+    read target at 32 clients; four processes hold it except for `GET /overview`. The worker does not
+    keep up with sustained event imports, so the graph and alerts lag until the backlog drains. Finding
+    matching and risk recomputation now follow the changed assets after inventory, SBOM and alert
+    changes; the graph projection still reads a whole tenant on every change (2 to 3 s at 10,000
+    assets), and feed imports and alias changes still rematch the whole tenant. Matching no longer
     reads all reference data: with a real NVD year loaded (26,700 records), 504 components matched in
     0.04 s, measured once.
 11. `control_gap` comes from a confirmed drift alert (1.0) or, otherwise, from the controls scoped to
@@ -204,7 +210,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 | 2 | Run the live NVD window once with live feeds enabled; load every NVD year with the offline importer and schedule it; suggest aliases from the reference data; live EPSS | 006, 036, 040 | The importer exists and ran on one real year; coverage is still what an operator loads |
 | 3 | Full ATT&CK and D3FEND offline import; map more rules to techniques; link countermeasures to tenant controls | 006, 010, 096 | Subsets with one mapped rule exist; coverage is the gap |
 | 4 | OSV (package-URL keyed) vulnerability source so SBOM components match without a CPE; SBOM signature and hash verification | 066, 067 | SBOM import exists, but most packages cannot be matched yet |
-| 5 | Concurrent load test; make finding matching and risk recomputation proportional to the change | 097, 010 | The baseline is single-client only |
+| 5 | Make the graph projection proportional to the change; coalesce projection requests under sustained writes; make `GET /overview` cheaper; load test from separate machines | 097, 010 | The load test showed the worker falling behind writes and the overview read missing its target |
 | 6 | Collect real dispositions and act on them: a reviewed process for changing a threshold; replay stored events against a candidate rule version; evaluate the priority formula | 004 | The measurement exists but has no real data behind it |
 | 7 | Scan the built image (base image and OS packages) and add them to the SBOM; sign the image and SBOM; pin base images by digest | 066, 067 | CI covers lockfile dependencies only |
 | 8 | OpenTelemetry traces and metrics (ingestion lag, backlog, projection delay, policy denials) | — | Observability gap |

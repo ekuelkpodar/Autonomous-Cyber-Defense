@@ -37,7 +37,10 @@ jobs:
       # Migrations from a blank database (downgrade + upgrade) run inside the pytest session fixture.
       - run: .venv/bin/python -m pytest
       - run: npx --yes playwright@1 install --with-deps chromium && npm install --no-save playwright@1
-      - run: ./scripts/e2e.sh
+      - run: mkdir -p "$RUNNER_TEMP/shots" && E2E_SHOTS="$RUNNER_TEMP/shots" ./scripts/e2e.sh
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: {name: e2e-screenshots, path: "${{ runner.temp }}/shots", if-no-files-found: ignore}
 
   supply-chain:
     runs-on: ubuntu-latest
@@ -55,7 +58,8 @@ jobs:
           curl -sSfL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tgz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
-          /tmp/gitleaks detect --source . --config .gitleaks.toml --redact --no-banner
+          # --verbose prints rule, file and line of each finding; --redact keeps the matched value out of the log.
+          /tmp/gitleaks detect --source . --config .gitleaks.toml --redact --verbose --no-banner
       - run: python -m venv .venv && .venv/bin/pip install -q -r requirements.lock
       # Licence gate: a denied or undeclared licence in either lockfile fails the build.
       - run: .venv/bin/python scripts/check_licenses.py --json licences.json
@@ -71,4 +75,7 @@ jobs:
         with: {node-version: "22"}
       - run: npx --yes playwright@1 install --with-deps chromium && npm install --no-save playwright@1
       # Builds the image, starts the stack, seeds the demo and runs the browser test against the container.
-      - run: ./scripts/compose_e2e.sh
+      - run: mkdir -p "$RUNNER_TEMP/shots" && E2E_SHOTS="$RUNNER_TEMP/shots" ./scripts/compose_e2e.sh
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: {name: compose-e2e-screenshots, path: "${{ runner.temp }}/shots", if-no-files-found: ignore}

@@ -4,6 +4,7 @@ from typing import Any
 from sqlalchemy import Connection
 
 from packages.core.db import execute, jdump
+from packages.core.hashing import sha256_json
 
 
 def enqueue(conn: Connection, tenant_id: str, topic: str, payload: dict[str, Any] | None = None,
@@ -16,3 +17,19 @@ def enqueue(conn: Connection, tenant_id: str, topic: str, payload: dict[str, Any
            ON CONFLICT (tenant_id, dedup_key) WHERE status = 'pending' DO NOTHING""",
         t=str(tenant_id), topic=topic, p=jdump(payload or {}), d=dedup_key,
     )
+
+
+MAX_SCOPED_ASSETS = 500
+
+
+def enqueue_for_assets(conn: Connection, tenant_id: str, topic: str, asset_ids: Any) -> None:
+    """Enqueue work limited to some assets, so its cost follows the size of the change. The same
+    set queued twice is coalesced; a different set is a different message. A very large set, or an
+    unknown one, falls back to the whole-tenant message."""
+    ids = sorted({str(a) for a in asset_ids or []})
+    if not ids:
+        return
+    if len(ids) > MAX_SCOPED_ASSETS:
+        enqueue(conn, tenant_id, topic, dedup_key=topic)
+        return
+    enqueue(conn, tenant_id, topic, {"asset_ids": ids}, dedup_key=f"{topic}:{sha256_json(ids)[:24]}")

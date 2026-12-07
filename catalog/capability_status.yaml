@@ -60,7 +60,7 @@ overrides:
           limitations: "Deterministic Python engine, default deny. OPA/Rego is not adopted (owner decision, ADR 0003)."}
   "097": {status: fixture-only, policy_class: R1, inputs: [domain tables], outputs: [tenant-scoped rebuildable projection],
           implementation: [packages/graph/projection.py, packages/graph/store.py, scripts/graph_rebuild.py], tests: [T04, T08, T18],
-          limitations: "Neo4j Community projection (ADR 0002). Tenant isolation there is enforced by fixed query templates and tests, not by a database mechanism. Reconciled by difference; measured once on a generated 10k-asset tenant (docs/performance.md)."}
+          limitations: "Neo4j Community projection (ADR 0002). Tenant isolation there is enforced by fixed query templates and tests, not by a database mechanism. Reconciled by difference, but the difference is computed by reading the whole tenant, so one change costs 2 to 3 s at 10k assets and the projection lags under sustained writes (docs/performance.md, concurrent load)."}
   "100": {status: fixture-only, policy_class: R2, inputs: [risk, scenario, plan simulation], outputs: [options, expected impact, constraints, review],
           implementation: [packages/workflows/plans.py, packages/risk/scenario.py], tests: [T11, T14],
           limitations: "Options are limited to the three registered internal action types."}

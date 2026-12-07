@@ -21,6 +21,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.engine import URL, make_url  # noqa: E402
+from sqlalchemy.exc import DBAPIError  # noqa: E402
 
 from packages.core.audit import verify_chain  # noqa: E402
 from packages.core.db import rows, scalar, tenant_conn  # noqa: E402
@@ -51,6 +53,24 @@ def _counts(engine: Any) -> dict[str, int]:
     with engine.connect() as c:
         tables = [r["tablename"] for r in rows(c, "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")]
         return {t: scalar(c, f'SELECT count(*) FROM "{t}"') for t in tables}  # noqa: S608 - names from pg_tables
+
+
+def _drop_scratch(src: URL, scratch: str, attempts: int = 30) -> None:
+    """Drop the scratch database. Right after a restore the server's autovacuum may be connected to
+    it, and a backup role without superuser rights cannot terminate that session, so wait for it."""
+    engine = create_engine(src, isolation_level="AUTOCOMMIT")
+    try:
+        for attempt in range(attempts):
+            try:
+                with engine.connect() as c:
+                    c.execute(text(f'DROP DATABASE IF EXISTS "{scratch}" WITH (FORCE)'))
+                return
+            except DBAPIError:
+                if attempt == attempts - 1:
+                    raise
+                time.sleep(1)
+    finally:
+        engine.dispose()
 
 
 def _restore(dst: URL, scratch: str, dump: str, tmp: str, src_engine: Any, force_sql: bool) -> None:
@@ -91,6 +111,7 @@ def run_drill(backup_url: str, app_user: str, app_password: str, keep: bool = Fa
         report["dump_bytes"] = Path(dump).stat().st_size
         with create_engine(src, isolation_level="AUTOCOMMIT").connect() as c:
             c.execute(text(f'CREATE DATABASE "{scratch}"'))
+        dst_engine = app_engine = None
         try:
             _restore(dst, scratch, dump, tmp, src_engine, force_sql)
             dst_engine = create_engine(dst)
@@ -123,12 +144,14 @@ def run_drill(backup_url: str, app_user: str, app_password: str, keep: bool = Fa
             if check_graph:
                 report["checks"]["graph_matches_restored_tables"] = graph_ok
                 report["graph_rows_compared"] = graph_rows
-            dst_engine.dispose()
-            app_engine.dispose()
         finally:
+            # Close our own connections first: the backup role may not terminate another role's
+            # sessions, and a failed DROP here would hide whatever went wrong above.
+            for engine in (dst_engine, app_engine):
+                if engine is not None:
+                    engine.dispose()
             if not keep:
-                with create_engine(src, isolation_level="AUTOCOMMIT").connect() as c:
-                    c.execute(text(f'DROP DATABASE IF EXISTS "{scratch}" WITH (FORCE)'))
+                _drop_scratch(src, scratch)
     src_engine.dispose()
     report["ok"] = all(report["checks"].values()) and len(report["checks"]) == (4 if check_graph else 3)
     return report

@@ -7,5 +7,5 @@ title = "acip"
 useDefault = true
 
 [allowlist]
-description = "Documented development placeholders; never valid outside local development"
-regexes = ['''acip_(owner|app|backup|neo4j)_dev''', '''dev-only-[a-z0-9-]+''']
+description = "Documented development placeholders, and the made-up sentinel the redaction tests look for"
+regexes = ['''acip_(owner|app|backup|neo4j)_dev''', '''dev-only-[a-z0-9-]+''', '''AKIAABCDEFGHIJKLMNOP''']

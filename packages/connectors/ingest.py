@@ -10,7 +10,7 @@ from packages.connectors.sbom import parse_cyclonedx
 from packages.core.audit import audit
 from packages.core.db import execute, execute_many, jdump, one, rows, scalar
 from packages.core.hashing import sha256_json
-from packages.core.outbox import enqueue
+from packages.core.outbox import enqueue, enqueue_for_assets
 from packages.detection.matching import (
     ALIAS_CONFIDENCE_CAP,
     MATCHER_VERSION,
@@ -52,15 +52,21 @@ def _finish_job(conn: Connection, job_id: str, accepted: int, duplicates: int, q
                id=job_id, a=accepted, d=duplicates, q=quarantined, detail=jdump(detail)) or {}
 
 
-def match_findings(conn: Connection, tenant_id: str) -> dict[str, int]:
-    """(Re)match all tenant components against advisories that declare affected products.
+def match_findings(conn: Connection, tenant_id: str, asset_ids: list[str] | None = None) -> dict[str, int]:
+    """(Re)match tenant components against advisories that declare affected products.
+
+    With ``asset_ids`` only those assets' components are matched and only their findings can be
+    closed, so the work follows the size of the change. Without it the whole tenant is matched,
+    which is what a change to reference data or aliases needs. Counts cover what was matched.
 
     Only advisories naming a product the tenant actually has are read (through the
     ``vulnerability_products`` index), so the cost follows the tenant's inventory, not the size of
     the reference data. Tenant aliases are applied first; a match that relied on one says so."""
     aliases = rows(conn, "SELECT id, match_vendor, match_product, cpe_vendor, cpe_product FROM product_aliases")
     components = []
-    for comp in rows(conn, "SELECT * FROM software_components WHERE removed_at IS NULL"):
+    scope = None if asset_ids is None else sorted({str(a) for a in asset_ids})
+    in_scope = "" if scope is None else " AND asset_id = ANY(CAST(:ids AS uuid[]))"
+    for comp in rows(conn, "SELECT * FROM software_components WHERE removed_at IS NULL" + in_scope, ids=scope):
         alias = alias_for(comp, aliases)
         if alias:
             comp = {**comp, "vendor": alias["cpe_vendor"], "product": alias["cpe_product"]}
@@ -112,7 +118,7 @@ def match_findings(conn: Connection, tenant_id: str) -> dict[str, int]:
     # A finding the current reference data no longer supports (e.g. the advisory's affected range
     # was corrected) is closed rather than left open. Analyst-set dispositions are kept.
     stale = [f["id"] for f in rows(conn, "SELECT id, component_id, vulnerability_id FROM vulnerability_findings "
-                                         "WHERE status IN ('open','candidate')")
+                                         "WHERE status IN ('open','candidate')" + in_scope, ids=scope)
              if (f["component_id"], f["vulnerability_id"]) not in matched]
     if stale:
         counts["resolved"] = execute(conn, """UPDATE vulnerability_findings SET status = 'resolved',
@@ -130,6 +136,7 @@ def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, bun
     job_id = _start_job(conn, tenant_id, "inventory", actor_id, total)
     prov = jdump({"source": source, "import_job_id": job_id, "parser_version": "inventory-1.0"})
     accepted = quarantined = 0
+    touched: set[str] = set()      # assets whose own record or component list changed
 
     def bad(kind: str, reason: str, raw: Any) -> None:
         nonlocal quarantined
@@ -178,6 +185,7 @@ def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, bun
                   t=tenant_id, e=a.external_id, n=a.name, ty=a.asset_type, env=a.environment, o=a.owner,
                   c=a.criticality, lc=a.lifecycle, tags=jdump(a.tags), ie=a.internet_exposed,
                   sc=a.safety_class, l=label, p=prov)
+        touched.add(str(asset_id))
         for s in a.services:
             execute(conn, """INSERT INTO asset_services (tenant_id, asset_id, service_id, provenance)
                              VALUES (:t, :a, :s, CAST(:p AS jsonb)) ON CONFLICT DO NOTHING""",
@@ -245,11 +253,12 @@ def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, bun
                            removed_at = NULL""",
                 t=tenant_id, a=aid, n=c.name, v=c.vendor, pr=c.product, ver=c.version, purl=c.purl,
                 cpe=c.cpe, p=prov)
+        touched.add(str(aid))
         accepted += 1
 
-    matches = match_findings(conn, tenant_id)
+    matches = match_findings(conn, tenant_id, sorted(touched))
     enqueue(conn, tenant_id, "detect.findings", dedup_key="detect.findings")
-    enqueue(conn, tenant_id, "risk.recompute", dedup_key="risk.recompute")
+    enqueue_for_assets(conn, tenant_id, "risk.recompute", touched)
     enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
     job = _finish_job(conn, job_id, accepted, 0, quarantined, {"finding_matches": matches, "source": source})
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="inventory.import", object_type="import_job",
@@ -307,9 +316,9 @@ def import_sbom(conn: Connection, tenant_id: str, actor_id: str | None, asset_ex
                                  version = version + 1
                                WHERE asset_id = :a AND removed_at IS NULL AND provenance->>'source' = 'cyclonedx'
                                  AND NOT (id = ANY(:k))""", a=asset_id, k=kept)
-    matches = match_findings(conn, tenant_id)
+    matches = match_findings(conn, tenant_id, [str(asset_id)])
     enqueue(conn, tenant_id, "detect.findings", dedup_key="detect.findings")
-    enqueue(conn, tenant_id, "risk.recompute", dedup_key="risk.recompute")
+    enqueue_for_assets(conn, tenant_id, "risk.recompute", [str(asset_id)])
     enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
     detail = {"source": "cyclonedx", "asset": asset_external_id, "sbom": meta, "sha256": sha256_json(doc),
               "components_removed": removed, "finding_matches": matches}

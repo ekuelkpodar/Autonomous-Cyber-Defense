@@ -3,23 +3,26 @@ from typing import Any
 from sqlalchemy import Connection
 
 from packages.compliance.service import asset_control_gaps
-from packages.core.db import execute, jdump, rows, scalar
+from packages.core.db import execute, jdump, rows
 from packages.risk.scoring import RiskInputs, score
 
 
-def recompute(conn: Connection, tenant_id: str) -> int:
-    """Recompute risk assessments for every open or candidate finding of the tenant."""
+def recompute(conn: Connection, tenant_id: str, asset_ids: list[str] | None = None) -> int:
+    """Recompute risk assessments for the open or candidate findings of the tenant, or of the given
+    assets only when the change that triggered this is known to be limited to them."""
     n = 0
     gaps = asset_control_gaps(conn)
+    scope = None if asset_ids is None else sorted({str(a) for a in asset_ids})
+    drifted = {str(r["asset_id"]) for r in rows(conn, """SELECT DISTINCT asset_id FROM alerts
+              WHERE rule_id = 'control-drift-reported' AND disposition = 'true_positive' AND status <> 'closed'""")}
     for f in rows(conn, """
         SELECT f.id, f.asset_id, f.status, f.match_basis, a.criticality, a.internet_exposed,
                v.external_id, v.cvss_score, v.epss, v.epss_date, v.kev_listed, v.namespace, v.updated_at AS vuln_updated
         FROM vulnerability_findings f JOIN assets a ON a.id = f.asset_id
-        JOIN vulnerabilities v ON v.id = f.vulnerability_id WHERE f.status IN ('open','candidate')"""):
+        JOIN vulnerabilities v ON v.id = f.vulnerability_id WHERE f.status IN ('open','candidate')
+          AND (CAST(:ids AS uuid[]) IS NULL OR f.asset_id = ANY(CAST(:ids AS uuid[])))""", ids=scope):
         # Control gap counts only when an analyst confirmed a reported drift on the asset.
-        confirmed_drift = scalar(conn, """SELECT 1 FROM alerts WHERE asset_id = :a
-              AND rule_id = 'control-drift-reported' AND disposition = 'true_positive' AND status <> 'closed'
-              LIMIT 1""", a=f["asset_id"])
+        confirmed_drift = str(f["asset_id"]) in drifted
         # ... or from the reviewed status of the controls that apply to the asset. Controls with no
         # accepted, current evidence contribute nothing, so the input stays missing rather than zero.
         g = gaps.get(str(f["asset_id"]), {})

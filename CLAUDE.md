@@ -28,5 +28,7 @@
 - Matching reads advisories through `vulnerability_products`, which a trigger derives from
   `vulnerabilities.affected`; do not write to it directly. Generated test records must use test-only
   vendor and product names, because shared reference tables outlive a test.
+- Every foreign-key column needs an index that starts with it (a test enforces this). After a change that
+  touches known assets, queue work with `enqueue_for_assets`, not a whole-tenant message.
 - ATT&CK and D3FEND are bundled subsets too. A rule-to-technique mapping (`Rule.techniques`) is the rule
   author's claim; show it as "resembles", never as an observation, and never imply a countermeasure is deployed.
