@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: 2026-12-06 (second pass) · Gate reached: **P1 (working MVP), with the open items listed below**
+Last updated: 2026-12-07 (third pass: Neo4j graph, sliding burst rule) · Gate reached: **P1 (working MVP), with the open items listed below**
 
 Status vocabulary (from the specification): `planned` · `fixture-only` · `integrated read-only` ·
 `validated` · `operationally approved`. Nothing in this repository is above **fixture-only**.
@@ -15,21 +15,22 @@ Status vocabulary (from the specification): `planned` · `fixture-only` · `inte
 
 ## 2. Test results (actual, this environment)
 
-Environment: Linux container (4 vCPU), Python 3.13.18, PostgreSQL 16 (local), Node 22, Docker 29,
+Environment: Linux container (4 vCPU), Python 3.13.18, PostgreSQL 16 (local), Neo4j 5.26 Community
+(Docker), Node 22, Docker 29,
 Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **86 passed, 0 failed, 0 skipped** |
-| Security subset | `make test-security` | **30 passed** (56 deselected) |
-| Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **93%** overall (2379 statements, 163 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
+| Python tests | `make test` | **89 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **30 passed** (59 deselected) |
+| Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **94%** overall (2519 statements, 145 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |
 | Browser e2e | `make test-e2e` | **passed** (import → alerts → graph → incident → summary → export → denied plan → simulated plan → approval by a second user → audit → second tenant sees nothing → 100-row registry) |
 | Migrations from blank | inside the pytest session fixture | downgrade to base and upgrade to head succeed |
 | Demo seed / reset | `make seed-demo`, `make reset-demo` | succeeded; idempotent on re-run |
 | Export verification | `scripts/verify_export.py` on the e2e bundle | manifest hashes and signature verified |
-| Docker Compose demo | `make demo` | **passed**: image builds, migrations and seed run in the container, and the browser e2e passes against `http://127.0.0.1:8000`. Run twice (before and after this pass's changes). The build host sits behind a TLS-inspecting proxy, so the run used a Compose override that passes the proxy CA as a build secret (runbook) |
+| Docker Compose demo | `make demo` | **passed**: image builds, migrations and seed run in the container, and the browser e2e passes against `http://127.0.0.1:8000`. Re-run on 2026-12-07 with the Neo4j service added to the stack, followed by `scripts/graph_rebuild.py` in the container. The build host sits behind a TLS-inspecting proxy, so the run used a Compose override that passes the proxy CA as a build secret (runbook) |
 | Backup / restore drill | `scripts/restore_drill.py` | **passed** on the test database (in the test suite) and on the 191,000-row performance database |
 | Performance baseline | `scripts/perf_baseline.py` | measured once; see [docs/performance.md](docs/performance.md) |
 | Dependency audit | `pip-audit -r requirements.lock`, `npm audit` | no known vulnerabilities (after upgrading Vite 5 → 7 to clear two development-server advisories) |
@@ -44,11 +45,11 @@ on pushes to `claude/**` branches; its result for this commit is reported in the
 | T01 | Fresh checkout, compose starts, migrate, seed | Pass (run by hand: `make demo`, then the browser e2e against the container; not automated in CI) | `infra/`, `tests/conftest.py`, `scripts/seed_demo.py` |
 | T02 | Duplicate page / event replay | Pass | `test_ingestion.py::test_t02_*` |
 | T03 | Invalid JSON, stale source, partial failure | Pass | `test_ingestion.py::test_t03_*` |
-| T04 | Cross-tenant asset / graph / evidence | Pass | `test_isolation.py::test_t04_*` |
-| T05 | Known synthetic alert sequence | Pass | `test_detection.py::test_t05_*` |
+| T04 | Cross-tenant asset / graph / evidence | Pass, including Neo4j: cross-tenant reads, hostile filters, and a check that every Cypher template binds the tenant | `test_isolation.py::test_t04_*` |
+| T05 | Known synthetic alert sequence | Pass (burst rule version 2: sliding window, boundary-straddling bursts, late arrivals, merged episodes) | `test_detection.py::test_t05_*` |
 | T06 | Version mismatch / ambiguous inventory | Pass, including 19 cases against real NVD records | `test_detection.py::test_t06_*`, `test_nvd.py::test_t06_real_cpe_applicability` |
 | T07 | Risk repeatability and missing input | Pass (incl. property tests) | `test_risk_graph.py::test_t07_*` |
-| T08 | Graph worker crash and replay | Pass | `test_risk_graph.py::test_t08_*` |
+| T08 | Graph worker crash and replay | Pass, against Neo4j: Neo4j written but PostgreSQL rolled back; part of the projection lost; store outage with retry | `test_risk_graph.py::test_t08_*`, `test_graph_store_outage_*` |
 | T09 | Injected instruction in telemetry | Pass, **against the mock provider and adversarial stub providers only** | `test_agents.py::test_t09_*` |
 | T10 | Invalid agent output / provider down | Pass | `test_agents.py::test_t10_*` |
 | T11 | Out of scope / OT / kill switch | Pass | `test_policy_plans.py::test_t11_*` |
@@ -58,7 +59,7 @@ on pushes to `claude/**` branches; its result for this commit is reported in the
 | T15 | Missing / expired compliance evidence | **Not implemented**: controls and obligations do not exist yet. Only groundwork: expired evidence is flagged | — |
 | T16 | Evidence export | Pass | `test_policy_plans.py::test_t16_*` |
 | T17 | Browser workflow | Pass | `tests/e2e/flow.mjs` |
-| T18 | Restore database and rebuild graph | Pass: `pg_dump` → restore into a scratch database → row counts, audit chains, tenant isolation and graph rebuild verified. Artifacts directory and point-in-time recovery not covered | `test_risk_graph.py::test_t18_*`, `scripts/restore_drill.py` |
+| T18 | Restore database and rebuild graph | Pass: `pg_dump` → restore into a scratch database → row counts, audit chains, tenant isolation verified, and the restored tables compared with the Neo4j projection; graph rebuild from source tested separately. Artifacts directory and point-in-time recovery not covered | `test_risk_graph.py::test_t18_*`, `scripts/restore_drill.py` |
 | T19 | Role changes and revoked tokens | Pass | `test_isolation.py::test_t19_*` |
 | T20 | Log and LLM payload privacy | Pass for seeded sentinels (email, password, access key, national-id pattern, bearer token) | `test_agents.py::test_t20_*` |
 
@@ -66,8 +67,8 @@ on pushes to `claude/**` branches; its result for this commit is reported in the
 
 | Topic | Specification | Implemented | Record |
 |---|---|---|---|
-| Graph store | Neo4j projection | PostgreSQL projection tables behind `packages/graph` | ADR 0002 |
-| Policy | OPA/Rego | Deterministic Python engine, default deny | ADR 0003 |
+| Graph store | Neo4j projection, "separate graph databases or equivalent tested isolation" | **Now as specified**: Neo4j 5.26 Community. One shared database, so isolation is the "equivalent tested" kind (fixed templates + tests), not separate databases | ADR 0002 |
+| Policy | OPA/Rego | Deterministic Python engine, default deny. **Confirmed by the owner as the permanent choice** | ADR 0003 |
 | Data access | SQLAlchemy (ORM implied) | SQLAlchemy Core, explicit SQL | ADR 0001 |
 | Identity | Dev identity + OIDC in deployment | Dev identity only | ADR 0004 |
 | Python version | 3.12+ | Developed and tested on 3.13 only | — |
@@ -92,13 +93,17 @@ on pushes to `claude/**` branches; its result for this commit is reported in the
 | Normalized events (schema 1.0) | `fixture-only` | Tests and e2e |
 | ATT&CK, D3FEND, ATLAS, SBOM, Wazuh/Zeek/Suricata, cloud, identity providers, ticketing | `planned` | Nothing implemented |
 
-All 100 tools in the research catalog are in `catalog/tools.json`; 98 are `planned` (KEV and NVD are `fixture-tested`). Evidence classes
+All 100 tools in the research catalog are in `catalog/tools.json`; 97 are `planned` (KEV, NVD and Neo4j are `fixture-tested`). Evidence classes
 (A/G/I) are copied from the brief as **provisional** and were not re-audited; `source_url`, `license` and
 maintenance status are left empty until verified against primary sources.
 
 ## 5. Known limitations and unresolved risks
 
 Security
+0. **The graph projection is not protected by row-level security.** In Neo4j, tenant isolation depends on
+   `packages/graph/store.py` binding the tenant in every query (tested) and on the Neo4j credential staying
+   secret. A defect there or a stolen credential exposes every tenant's graph. Per-tenant Neo4j databases
+   need Enterprise or separate instances.
 1. A stolen application database credential can read every tenant (RLS guards against application bugs,
    not credential theft). Sensitive deployments need per-tenant databases or credentials.
 2. The audit hash chain does not stop the database owner from rewriting history; no external retention.
@@ -115,7 +120,10 @@ Correctness and scale
    editions and update levels stay candidates. Vendor and product names must equal NVD's CPE names (or the
    component must carry a CPE); there is no alias table, so differently named products are missed.
    Accuracy on a real inventory is unmeasured.
-8. `auth-failure-burst` uses tumbling windows: a burst split across a 10-minute boundary can be missed.
+8. `auth-failure-burst@2` reassembles an episode from failures within 24 hours either side of newly
+   imported events; a continuous episode longer than that is evaluated in pieces. A sustained attack
+   becomes one ever-growing alert rather than repeated ones. Alerts raised by rule version 1 (fixed
+   windows) are left as they are and are not merged into version 2 episodes.
 9. Detection rules, thresholds and the priority formula have not been evaluated against real analyst
    dispositions; false-positive rates are unknown.
 10. Performance was measured once with a single client (docs/performance.md): reads are inside the
@@ -126,7 +134,8 @@ Correctness and scale
 
 Operations
 13. The Compose demo is verified by hand only; CI does not build the image.
-14. No OpenTelemetry, metrics endpoint, or retention/deletion job. The restore drill does not cover the
+14. No OpenTelemetry, metrics endpoint, or retention/deletion job. Neo4j is a second service to operate;
+    it is unmonitored beyond the readiness check, and PostgreSQL and Neo4j are only eventually consistent. The restore drill does not cover the
     artifacts directory or point-in-time recovery, and dumps are unencrypted.
 15. No production sign-in exists (OIDC is planned), so the platform cannot be deployed for real use.
 16. The agent path has only a deterministic template; no model has been evaluated.
@@ -136,7 +145,8 @@ Operations
 ## 6. Next prioritized backlog
 
 Done since the first pass: Compose demo run (T01), performance baseline with the two worst write paths
-fixed, NVD CPE applicability and EPSS, backup/restore drill (T18), dependency audit in CI.
+fixed, NVD CPE applicability and EPSS, backup/restore drill (T18), dependency audit in CI, graph projection
+moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 
 | # | Item | Capability IDs | Why first |
 |---|---|---|---|
@@ -145,12 +155,12 @@ fixed, NVD CPE applicability and EPSS, backup/restore drill (T18), dependency au
 | 3 | ATT&CK (versioned STIX subset) and D3FEND import with provenance; technique ↔ countermeasure edges | 006, 010, 096 | Highest-priority catalog items after KEV |
 | 4 | CycloneDX SBOM import with purl validation | 066, 067 | Real component inventory source |
 | 5 | Concurrent load test; make finding matching and risk recomputation proportional to the change | 097, 010 | The baseline is single-client only |
-| 6 | Sliding-window version of the burst rule (new rule version, stable dedup under late arrivals); record analyst dispositions as labelled data | 004 | Detection quality. Needs a decision on dedup semantics |
+| 6 | Record analyst dispositions as labelled data; evaluate rule thresholds against them | 004 | Detection quality is still unmeasured |
 | 7 | CI: build the image and run the Compose demo; secret scan, SBOM, license check | — | Remaining release-gate tooling |
 | 8 | OpenTelemetry traces and metrics (ingestion lag, backlog, projection delay, policy denials) | — | Observability gap |
-| 9 | Evaluate OPA/Rego side by side on the existing policy test matrix | 085 | Resolves ADR 0003 |
+| 9 | Use Neo4j for what it is good at: variable-length path queries, blast-radius and dependency paths; decide on per-tenant graph databases | 010, 097 | The move only replaced the store so far |
 | 10 | OIDC sign-in, tenant administration, asymmetric export signing, encrypted backups, artifacts restore | — | Phase 3 entry criteria |
 
 Items that need a person rather than more code: a security review of the isolation and approval paths,
-a decision on Neo4j and OPA (ADR 0002, 0003), choosing a real model provider and evaluating it, and
+choosing a real model provider and evaluating it, whether tenants need separate graph databases, and
 verifying the licences and evidence classes in the tool catalog against primary sources.

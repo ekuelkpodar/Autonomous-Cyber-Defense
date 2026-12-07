@@ -1,6 +1,9 @@
 """T05 / T06: deterministic detection with linked evidence; no confirmed false CVE match."""
 from datetime import UTC, datetime, timedelta
 
+from hypothesis import given
+from hypothesis import strategies as st
+
 from packages.core.db import rows
 from packages.detection import rules as R
 from packages.detection.matching import match_component, parse_version
@@ -45,19 +48,48 @@ def test_t06_ambiguous_inventory_stays_candidate_and_raises_no_kev_alert(tenant_
     assert [a["asset_external_id"] for a in kev_alerts] == ["demo-web-01"]
 
 
+def _fail(i, at):
+    return {"id": f"e{i}", "event_class": "authentication", "outcome": "failure", "observed_at": at}
+
+
 def test_auth_burst_rule_threshold_window_and_dedup_key():
-    win = datetime(2026, 11, 10, 9, 0, tzinfo=UTC)
-    ev = [{"id": f"e{i}", "event_class": "authentication", "outcome": "failure",
-           "observed_at": win + timedelta(seconds=30 * i)} for i in range(5)]
-    assert R.eval_auth_burst("t", "a", win, ev[:4]) is None
-    hit = R.eval_auth_burst("t", "a", win, ev)
+    t0 = datetime(2026, 11, 10, 9, 0, tzinfo=UTC)
+    ev = [_fail(i, t0 + timedelta(seconds=30 * i)) for i in range(5)]
+    assert R.burst_episodes(ev[:4]) == []
+    (ep,) = R.burst_episodes(ev)
+    hit = R.eval_auth_burst("t", "a", ep)
     assert hit["severity"] == "medium" and hit["event_ids"] == ["e0", "e1", "e2", "e3", "e4"]
-    assert hit == R.eval_auth_burst("t", "a", win, list(reversed(ev)))    # order independent
-    outside = [{**e, "observed_at": win + timedelta(minutes=11)} for e in ev]
-    assert R.eval_auth_burst("t", "a", win, outside) is None
-    assert R.eval_auth_burst("t", "a", win, ev * 4)["severity"] == "high"
-    assert hit["dedup_key"] != R.eval_auth_burst("other-tenant", "a", win, ev)["dedup_key"]
-    assert R.window_start(win + timedelta(minutes=9, seconds=59), 600) == win
+    assert hit["rule"].version == "2" and (hit["window_start"], hit["window_end"]) == (t0, t0 + timedelta(seconds=120))
+    assert hit == R.eval_auth_burst("t", "a", R.burst_episodes(list(reversed(ev)))[0])   # order independent
+    # Five failures spread so that no 10-minute span holds five of them: one episode, no alert.
+    assert R.burst_episodes([_fail(i, t0 + timedelta(minutes=9 * i)) for i in range(5)]) == []
+    # The window is half-open: events exactly 10 minutes apart are not in the same window.
+    assert R.burst_episodes([_fail(i, t0) for i in range(4)] + [_fail(9, t0 + timedelta(minutes=10))]) == []
+    assert len(R.burst_episodes([_fail(i, t0) for i in range(4)] + [_fail(9, t0 + timedelta(seconds=599))])) == 1
+    # Successes and other classes never count; high severity needs 20 inside one window, not in total.
+    noise = [{**e, "id": "s" + e["id"], "outcome": "success"} for e in ev] + [{**e, "id": "n" + e["id"], "event_class": "network"} for e in ev]
+    assert R.burst_episodes(ev[:4] + noise) == []
+    dense = R.burst_episodes([_fail(i, t0 + timedelta(seconds=i)) for i in range(20)])[0]
+    assert R.eval_auth_burst("t", "a", dense)["severity"] == "high"
+    sparse = R.burst_episodes([_fail(i, t0 + timedelta(minutes=2 * i)) for i in range(20)])[0]
+    assert sparse["peak"] == 5 and len(sparse["events"]) == 20 and R.eval_auth_burst("t", "a", sparse)["severity"] == "medium"
+    # Two bursts separated by 10 quiet minutes are two episodes with different keys.
+    two = R.burst_episodes(ev + [_fail(10 + i, t0 + timedelta(minutes=30, seconds=i)) for i in range(5)])
+    assert len(two) == 2 and len({R.eval_auth_burst("t", "a", e)["dedup_key"] for e in two}) == 2
+    assert hit["dedup_key"] != R.eval_auth_burst("other-tenant", "a", ep)["dedup_key"]
+    assert R.eval_auth_burst("t", "a", ep, existing_key="kept")["dedup_key"] == "kept"
+
+
+@given(offset=st.integers(0, 3600), gaps=st.lists(st.integers(0, 149), min_size=4, max_size=4))
+def test_burst_is_detected_wherever_it_falls_on_the_clock(offset, gaps):
+    """The defect this rule version fixes: with clock-aligned windows a burst that straddled a
+    10-minute boundary was split and missed. Any 5 failures inside less than 10 minutes must alert."""
+    t = datetime(2026, 11, 10, 9, 0, tzinfo=UTC) + timedelta(seconds=offset)
+    times = [t]
+    for g in gaps:                      # four gaps of at most 149 s: the five events span under 10 minutes
+        times.append(times[-1] + timedelta(seconds=g))
+    episodes = R.burst_episodes([_fail(i, at) for i, at in enumerate(times)])
+    assert len(episodes) == 1 and episodes[0]["peak"] == 5
 
 
 def test_t05_known_sequence_produces_deterministic_alerts_with_evidence(tenant_a):
@@ -67,13 +99,15 @@ def test_t05_known_sequence_produces_deterministic_alerts_with_evidence(tenant_a
     burst = tenant_a.get(f"/alerts/{alerts['auth-failure-burst']['id']}").json()
     assert burst["severity"] == "medium" and burst["asset_id"] == tenant_a.asset_id("demo-workstation-01")
     assert len(burst["events"]) == 6 and all(e["outcome"] == "failure" and e["evidence_ref"].startswith("fixture://auth/") for e in burst["events"])
-    assert burst["reasons"][0] == "6 failure events >= threshold 5" and burst["priority_detail"]["missing_inputs"]
+    assert burst["reasons"][0] == "6 failure events within 10 minutes >= threshold 5" and burst["priority_detail"]["missing_inputs"]
     kev = alerts["kev-finding"]
     assert kev["kev_escalation"] is True and kev["finding_id"] and kev["evidence"]["namespace"] == "synthetic"
     drift = tenant_a.get(f"/alerts/{alerts['control-drift-reported']['id']}").json()
     assert drift["evidence"]["control_id"] == "DEMO-CTRL-MFA-ADMIN" and len(drift["events"]) == 1
     # Highest priority first is derivable; every alert carries rule version and reasons.
-    assert all(a["rule_version"] == "1" and a["reasons"] for a in alerts.values())
+    assert {a["rule_id"]: a["rule_version"] for a in alerts.values()} == {
+        "auth-failure-burst": "2", "kev-finding": "1", "control-drift-reported": "1"}
+    assert all(a["reasons"] for a in alerts.values())
 
 
 def test_below_threshold_then_late_arrival_updates_single_alert(tenant_a):
@@ -94,6 +128,45 @@ def test_below_threshold_then_late_arrival_updates_single_alert(tenant_a):
     tenant_a.post("/imports/events", {"events": [make_event(20 + i, outcome="success", minute=20, second=i) for i in range(9)]})
     tenant_a.drain()
     assert len([a for a in tenant_a.get("/alerts").json()["items"] if a["rule_id"] == "auth-failure-burst"]) == 1
+
+
+def _bursts(tenant):
+    return [a for a in tenant.get("/alerts").json()["items"] if a["rule_id"] == "auth-failure-burst"]
+
+
+def test_burst_across_a_clock_boundary_alerts_once_and_survives_late_arrivals(tenant_a):
+    tenant_a.seed(events=False)
+    # 3 failures at 09:08-09:09 and 3 at 09:10-09:11: three on each side of the 09:10 boundary.
+    first = [make_event(i, minute=8, second=20 * i) for i in range(3)] + [make_event(3 + i, minute=10, second=20 * i) for i in range(3)]
+    tenant_a.post("/imports/events", {"events": first})
+    tenant_a.drain()
+    (a,) = _bursts(tenant_a)
+    assert a["event_count"] == 6 and a["evidence"]["peak_count"] == 6 and a["rule_version"] == "2"
+    assert a["window_start"].startswith("2026-11-10T09:08:00") and a["window_end"].startswith("2026-11-10T09:10:40")
+    # Replaying the same events changes nothing.
+    tenant_a.post("/imports/events", {"events": first})
+    tenant_a.drain()
+    assert [(x["id"], x["version"]) for x in _bursts(tenant_a)] == [(a["id"], a["version"])]
+    # A late event EARLIER than the episode's first event moves its start: still the same alert.
+    tenant_a.post("/imports/events", {"events": [make_event(50, minute=5)]})
+    tenant_a.drain()
+    (b,) = _bursts(tenant_a)
+    assert b["id"] == a["id"] and b["event_count"] == 7 and b["window_start"].startswith("2026-11-10T09:05:00") and b["version"] > a["version"]
+    # A separate burst 20 minutes later is its own alert ...
+    tenant_a.post("/imports/events", {"events": [make_event(60 + i, minute=30, second=i) for i in range(5)]})
+    tenant_a.drain()
+    two = _bursts(tenant_a)
+    assert len(two) == 2 and {x["status"] for x in two} == {"open"}
+    # ... until late events fill the gap and join them: the older alert continues, the other is closed as merged.
+    tenant_a.post("/imports/events", {"events": [make_event(70 + i, minute=15 + 5 * i) for i in range(3)]})
+    tenant_a.drain()
+    merged = {x["id"]: x for x in _bursts(tenant_a)}
+    assert merged[a["id"]]["status"] == "open" and merged[a["id"]]["event_count"] == 15
+    other = next(x for x in merged.values() if x["id"] != a["id"])
+    assert other["status"] == "closed" and a["id"] in other["disposition_note"]
+    with tenant_a.conn() as c:
+        assert len(rows(c, "SELECT 1 FROM audit_log WHERE action = 'alert.merged'")) == 1
+        assert len(rows(c, "SELECT 1 FROM alert_events WHERE alert_id = :a", a=a["id"])) == 15
 
 
 def test_triage_disposition_suppression_and_optimistic_concurrency(tenant_a):

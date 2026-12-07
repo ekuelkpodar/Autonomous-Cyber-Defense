@@ -38,6 +38,32 @@ def test_t04_tenant_b_cannot_read_tenant_a_objects(tenant_a, tenant_b):
         assert tenant_a.slug not in r.text and asset["name"] not in r.text
     r = tenant_b.get("/graph/neighborhood", params={"node_key": node})
     assert r.status_code == 404 and node not in r.text
+    # Neo4j has no row-level security: isolation is the tenant binding in every query template.
+    from packages.graph import query as gq
+    from packages.graph import store as gs
+    a_keys = {n["node_key"] for n in gq.search_nodes(tenant_a.id, None, None, 200)}
+    b_keys = {n["node_key"] for n in gq.search_nodes(tenant_b.id, None, None, 200)}
+    assert node in a_keys and b_keys and not (a_keys & b_keys - {k for k in a_keys if k.startswith("Vulnerability:")})
+    assert all(n["props"].get("external_id") != asset["external_id"] or n["node_key"] not in a_keys
+               for n in tenant_b.get("/graph/nodes", params={"label": "Asset"}).json()["items"])
+    assert gq.neighborhood(tenant_b.id, node, 5, 500) is None
+    store = gs.get_store()
+    assert store.read(tenant_b.id, gs.Q_NODES, keys=sorted(a_keys - b_keys)) == []
+    assert store.read(tenant_b.id, gs.Q_FRONTIER, f=sorted(a_keys - b_keys), rels=None, lim=500) == []
+    # A relationship filter is data, never query text.
+    hostile = ["SUPPORTS'] OR true OR type(r) IN ['x", "x}) MATCH (m) DETACH DELETE m //"]
+    assert gq.neighborhood(tenant_a.id, node, 2, 100, hostile)["edges"] == []
+    assert tenant_a.get("/graph/nodes", params={"q": "' OR 1=1 //"}).json()["items"] == []
+    assert len(gq.search_nodes(tenant_a.id, None, None, 200)) == len(a_keys)       # nothing was deleted
+    # Every template binds the tenant on every node and relationship pattern it touches.
+    import re
+    for q in gs.TENANT_QUERIES:
+        patterns = re.findall(r"\((?:\w*):Entity[^)]*\)|\[r[^\]]*\]", q)
+        assert patterns and all("tenant_id: $t" in p for p in patterns if not p.startswith("[r:%s")), q
+        assert "$t" in q
+    for bad in ("Asset) DETACH DELETE (n", "Unknown", "", "asset`"):
+        with pytest.raises(ValueError):
+            gs.safe_name(bad, {"Asset", "Asset) DETACH DELETE (n", "asset`", ""})
     assert tenant_b.patch(f"/alerts/{alert['id']}", {"status": "closed"}).status_code == 404
     assert tenant_b.post(f"/plans/{plan['id']}/simulate").status_code == 404
     assert tenant_b.post("/exports", {"incident_id": inc["id"]}).status_code == 404
@@ -72,7 +98,7 @@ def test_t04_database_rls_fails_closed(tenant_a, tenant_b, engines):
     tenant_b.seed(events=False)
     _admin, app = engines
     with app.begin() as conn:  # no tenant context set at all
-        for table in ("assets", "events", "alerts", "audit_log", "graph_nodes", "evidence", "users", "tenants", "outbox"):
+        for table in ("assets", "events", "alerts", "audit_log", "evidence", "users", "tenants", "outbox"):
             assert rows(conn, f"SELECT 1 FROM {table}") == [], table
     with tenant_b.conn() as conn:
         assert all(str(r["tenant_id"]) == tenant_b.id for r in rows(conn, "SELECT tenant_id FROM assets"))
@@ -135,7 +161,11 @@ def test_production_refuses_dev_defaults():
     s = Settings(env="production")
     with pytest.raises(RuntimeError, match="Refusing to start"):
         s.assert_safe()
-    assert len(s.production_problems()) == 4
-    ok = Settings(env="production", jwt_secret="x" * 40, export_signing_key="y" * 40, dev_auth_enabled=False,
-                  database_url="postgresql+psycopg://app:S3parate@db/acip", database_admin_url="postgresql+psycopg://own:0ther@db/acip")
-    ok.assert_safe()
+    assert len(s.production_problems()) == 6
+    good = dict(env="production", jwt_secret="x" * 40, export_signing_key="y" * 40, dev_auth_enabled=False,
+                database_url="postgresql+psycopg://app:S3parate@db/acip", database_admin_url="postgresql+psycopg://own:0ther@db/acip",
+                neo4j_uri="neo4j+s://graph.internal:7687", neo4j_password="n" * 24)
+    Settings(**good).assert_safe()
+    # The graph store holds every tenant's projection: no default password, no cleartext transport.
+    assert len(Settings(**{**good, "neo4j_uri": "bolt://graph.internal:7687"}).production_problems()) == 1
+    assert len(Settings(**{**good, "neo4j_password": "acip_neo4j_dev"}).production_problems()) == 1

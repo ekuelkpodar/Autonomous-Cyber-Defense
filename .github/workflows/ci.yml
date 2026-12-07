@@ -15,6 +15,12 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U acip_owner" --health-interval 3s --health-timeout 3s --health-retries 20
+      neo4j:
+        image: neo4j:5.26-community
+        env: {NEO4J_AUTH: neo4j/acip_neo4j_dev}
+        ports: ["7687:7687"]
+        options: >-
+          --health-cmd "cypher-shell -u neo4j -p acip_neo4j_dev 'RETURN 1'" --health-interval 5s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

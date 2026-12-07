@@ -1,4 +1,5 @@
 """Database-bound detection: evaluates the deterministic rules and upserts deduplicated alerts."""
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import Connection
@@ -9,6 +10,7 @@ from packages.core.outbox import enqueue
 from packages.detection import rules as R
 from packages.risk.scoring import RiskInputs, score
 
+BURST_LOOKAROUND = timedelta(hours=24)  # how far around new events an episode is reassembled
 SEVERITY_AS_CVSS = {"info": 0.0, "low": 2.5, "medium": 5.0, "high": 7.5, "critical": 9.5}
 
 
@@ -43,7 +45,9 @@ def upsert_alert(conn: Connection, tenant_id: str, cand: dict[str, Any]) -> str:
         else:
             execute(conn, """UPDATE alerts SET severity = :s, title = :ti, reasons = CAST(:re AS jsonb),
                                evidence = CAST(:ev AS jsonb), priority = :p, priority_detail = CAST(:pd AS jsonb),
+                               window_start = :ws, window_end = :we, rule_version = :rv,
                                updated_at = now(), version = version + 1 WHERE id = :id""",
+                    ws=cand["window_start"], we=cand["window_end"], rv=rule.version,
                     id=existing["id"], s=cand["severity"], ti=cand["title"], re=jdump(cand["reasons"]),
                     ev=jdump(cand["evidence"]), p=pr["score"], pd=jdump(pr))
             alert_id, outcome = existing["id"], "updated"
@@ -71,20 +75,43 @@ def upsert_alert(conn: Connection, tenant_id: str, cand: dict[str, Any]) -> str:
     return outcome
 
 
+def _upsert_burst(conn: Connection, tenant_id: str, asset_id: str, episode: dict[str, Any]) -> str:
+    """One alert per episode. The alert is found by time overlap, so it stays the same alert when
+    late events move the episode's start or end. If late events join two episodes that already
+    had alerts, the oldest alert continues and the others are closed as merged."""
+    prior = rows(conn, """SELECT id, dedup_key FROM alerts WHERE rule_id = :r AND rule_version = :v AND asset_id = :a
+                          AND window_start <= :e AND window_end >= :s ORDER BY created_at, id""",
+                 r=R.AUTH_BURST.id, v=R.AUTH_BURST.version, a=asset_id, s=episode["start"], e=episode["end"])
+    outcome = upsert_alert(conn, tenant_id, R.eval_auth_burst(tenant_id, asset_id, episode,
+                                                             prior[0]["dedup_key"] if prior else None))
+    for dup in prior[1:]:
+        if execute(conn, """UPDATE alerts SET status = 'closed', disposition_note = :n, updated_at = now(),
+                              version = version + 1 WHERE id = :i AND status <> 'closed'""",
+                   i=dup["id"], n=f"merged into alert {prior[0]['id']}: late events joined two episodes"):
+            audit(conn, tenant_id=tenant_id, actor_id=None, action="alert.merged", object_type="alert",
+                  object_id=str(dup["id"]), reason=f"merged into {prior[0]['id']}")
+    return outcome
+
+
 def detect_events(conn: Connection, tenant_id: str, import_job_id: str) -> dict[str, int]:
-    """Evaluate event rules for the windows touched by one import job. Windows are recounted from
-    the database, so late-arriving events are included and never silently dropped."""
+    """Evaluate event rules for what one import job touched. Episodes are recomputed from the
+    database, so late-arriving events are included and never silently dropped."""
     out = {"created": 0, "updated": 0, "unchanged": 0, "suppressed": 0}
     evs = rows(conn, "SELECT * FROM events WHERE import_job_id = :j", j=import_job_id)
-    windows = {(str(e["asset_id"]), R.window_start(e["observed_at"], 600)) for e in evs
-               if e["event_class"] == "authentication" and e["outcome"] == "failure"}
-    for asset_id, win in sorted(windows):
-        in_win = rows(conn, """SELECT * FROM events WHERE asset_id = :a AND event_class = 'authentication'
-                               AND outcome = 'failure' AND observed_at >= :w
-                               AND observed_at < :w + interval '600 seconds'""", a=asset_id, w=win)
-        cand = R.eval_auth_burst(tenant_id, asset_id, win, in_win)
-        if cand:
-            out[upsert_alert(conn, tenant_id, cand)] += 1
+    touched: dict[str, list[Any]] = {}
+    for e in evs:
+        if e["event_class"] == "authentication" and e["outcome"] == "failure":
+            touched.setdefault(str(e["asset_id"]), []).append(e["observed_at"])
+    for asset_id, times in sorted(touched.items()):
+        lo, hi = min(times), max(times)
+        nearby = rows(conn, """SELECT id, event_class, outcome, observed_at FROM events
+                               WHERE asset_id = :a AND event_class = 'authentication' AND outcome = 'failure'
+                                 AND observed_at >= :lo AND observed_at <= :hi""",
+                      a=asset_id, lo=lo - BURST_LOOKAROUND, hi=hi + BURST_LOOKAROUND)
+        for episode in R.burst_episodes(nearby):
+            if episode["end"] < lo or episode["start"] > hi:
+                continue  # not touched by this import
+            out[_upsert_burst(conn, tenant_id, asset_id, episode)] += 1
     for e in evs:
         cand = R.eval_control_drift(tenant_id, e)
         if cand:

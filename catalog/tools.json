@@ -1436,16 +1436,16 @@
    "purpose": "Graph-based intelligence analysis",
    "evidence_class": "I",
    "evidence_class_status": "provisional - not independently re-audited",
-   "kind": "unclassified",
+   "kind": "graph database",
    "source_url": null,
    "license": null,
    "maintenance_status": "unverified",
    "access_requirements": null,
-   "integration_mode": null,
-   "integration_status": "planned",
+   "integration_mode": "rebuildable projection store",
+   "integration_status": "fixture-tested",
    "priority": 4,
    "last_verified": null,
-   "notes": "Graph projection is stored in PostgreSQL in the MVP; Neo4j deferred (ADR 0002)."
+   "notes": "Neo4j 5.26 Community holds the tenant-scoped graph projection (ADR 0002). Tested with synthetic tenants only."
   },
   {
    "number": 81,
@@ -1733,7 +1733,7 @@
    "integration_status": "planned",
    "priority": 15,
    "last_verified": null,
-   "notes": "Policy is a deterministic Python engine in the MVP; OPA/Rego deferred (ADR 0003)."
+   "notes": "Not adopted: policy is a deterministic Python engine by owner decision (ADR 0003)."
   },
   {
    "number": 97,

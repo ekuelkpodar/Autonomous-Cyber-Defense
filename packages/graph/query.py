@@ -1,22 +1,28 @@
-"""Typed, bounded graph queries. No caller-supplied query language is ever executed."""
+"""Typed, bounded graph queries over the Neo4j projection. No caller-supplied query language is
+ever executed: callers pass a tenant, a start node, hop and row limits and an optional list of
+relationship types; the Cypher templates are fixed in packages/graph/store.py."""
+import json
 from typing import Any
 
-from sqlalchemy import Connection, text
-
-from packages.core.db import one, rows
+from packages.graph.store import Q_FRONTIER, Q_NODE_EXISTS, Q_NODES, Q_SEARCH, GraphStore, get_store
 
 DEFAULT_HOPS, MAX_HOPS = 3, 5
 DEFAULT_LIMIT, MAX_LIMIT = 100, 500
-TIMEOUT_MS = 2000
+TIMEOUT_S = 2.0
 
 
-def neighborhood(conn: Connection, node_key: str, hops: int = DEFAULT_HOPS, limit: int = DEFAULT_LIMIT,
-                 rels: list[str] | None = None) -> dict[str, Any] | None:
+def _node(r: dict[str, Any]) -> dict[str, Any]:
+    out = {k: v for k, v in r.items() if k != "props_json"}
+    out["props"] = json.loads(r["props_json"] or "{}")
+    return out
+
+
+def neighborhood(tenant_id: str, node_key: str, hops: int = DEFAULT_HOPS, limit: int = DEFAULT_LIMIT,
+                 rels: list[str] | None = None, store: GraphStore | None = None) -> dict[str, Any] | None:
+    store = store or get_store()
     hops = max(1, min(hops, MAX_HOPS))
     limit = max(1, min(limit, MAX_LIMIT))
-    conn.execute(text(f"SET LOCAL statement_timeout = {TIMEOUT_MS}"))
-    start = one(conn, "SELECT node_key FROM graph_nodes WHERE node_key = :k", k=node_key)
-    if not start:
+    if not store.read(tenant_id, Q_NODE_EXISTS, TIMEOUT_S, k=node_key):
         return None
     seen = {node_key}
     edges: dict[tuple[str, str, str], dict[str, Any]] = {}
@@ -25,13 +31,7 @@ def neighborhood(conn: Connection, node_key: str, hops: int = DEFAULT_HOPS, limi
     for _ in range(hops):
         if not frontier:
             break
-        found = rows(conn, """SELECT src_key, rel, dst_key, confidence, asserted, observed_at, valid_from,
-                                     valid_to, inference_rule_version, provenance
-                              FROM graph_edges
-                              WHERE (src_key = ANY(:f) OR dst_key = ANY(:f))
-                                AND (CAST(:rels AS text[]) IS NULL OR rel = ANY(CAST(:rels AS text[])))
-                              ORDER BY src_key, rel, dst_key LIMIT :lim""",
-                     f=frontier, rels=rels or None, lim=limit + 1)
+        found = store.read(tenant_id, Q_FRONTIER, TIMEOUT_S, f=frontier, rels=rels or None, lim=limit + 1)
         nxt: list[str] = []
         for e in found:
             key = (e["src_key"], e["rel"], e["dst_key"])
@@ -48,15 +48,13 @@ def neighborhood(conn: Connection, node_key: str, hops: int = DEFAULT_HOPS, limi
         if truncated:
             break
         frontier = nxt
-    nodes = rows(conn, "SELECT node_key, label, ref_id, namespace, props, data_label FROM graph_nodes "
-                       "WHERE node_key = ANY(:k) ORDER BY node_key", k=list(seen))
+    nodes = [_node(r) for r in store.read(tenant_id, Q_NODES, TIMEOUT_S, keys=sorted(seen))]
     return {"root": node_key, "hops": hops, "limit": limit, "truncated": truncated,
             "nodes": nodes, "edges": list(edges.values())}
 
 
-def search_nodes(conn: Connection, label: str | None, q: str | None, limit: int = 50) -> list[dict[str, Any]]:
-    return rows(conn, """SELECT node_key, label, namespace, data_label, props FROM graph_nodes
-                         WHERE (CAST(:l AS text) IS NULL OR label = :l)
-                           AND (CAST(:q AS text) IS NULL OR props->>'name' ILIKE '%' || :q || '%')
-                         ORDER BY label, props->>'name' LIMIT :lim""",
-                l=label, q=q, lim=max(1, min(limit, 200)))
+def search_nodes(tenant_id: str, label: str | None, q: str | None, limit: int = 50,
+                 store: GraphStore | None = None) -> list[dict[str, Any]]:
+    store = store or get_store()
+    return [_node(r) for r in store.read(tenant_id, Q_SEARCH, TIMEOUT_S, label=label, q=q or None,
+                                         lim=max(1, min(limit, 200)))]

@@ -7,6 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 DEV_JWT_SECRET = "dev-only-jwt-secret-change-me-0000000000"  # noqa: S105 - placeholder, refused in production
 DEV_EXPORT_KEY = "dev-only-export-key-change-me-00000000"
 DEV_DB_PASSWORDS = ("acip_app_dev", "acip_owner_dev")
+DEV_NEO4J_PASSWORD = "acip_neo4j_dev"  # noqa: S105 - placeholder, refused in production
 
 
 class Settings(BaseSettings):
@@ -16,6 +17,10 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://acip_app:acip_app_dev@localhost:5432/acip"
     database_admin_url: str = "postgresql+psycopg://acip_owner:acip_owner_dev@localhost:5432/acip"
     app_db_password: str = "acip_app_dev"  # noqa: S105 - dev placeholder, refused in production
+    # Graph projection store (rebuildable; PostgreSQL stays the source of truth).
+    neo4j_uri: str = "bolt://localhost:7687"
+    neo4j_user: str = "neo4j"
+    neo4j_password: str = DEV_NEO4J_PASSWORD
     jwt_secret: str = DEV_JWT_SECRET
     export_signing_key: str = DEV_EXPORT_KEY
     dev_auth_enabled: bool = True
@@ -39,6 +44,10 @@ class Settings(BaseSettings):
             problems.append("ACIP_DEV_AUTH_ENABLED must be false (development login is not allowed)")
         if any(p in self.database_url or p in self.database_admin_url for p in DEV_DB_PASSWORDS):
             problems.append("database URLs use development default credentials")
+        if self.neo4j_password == DEV_NEO4J_PASSWORD:
+            problems.append("ACIP_NEO4J_PASSWORD is the development placeholder")
+        if not self.neo4j_uri.startswith(("bolt+s://", "neo4j+s://")):
+            problems.append("ACIP_NEO4J_URI must use an encrypted scheme (bolt+s:// or neo4j+s://)")
         return problems
 
     def assert_safe(self) -> None:

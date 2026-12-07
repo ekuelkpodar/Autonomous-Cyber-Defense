@@ -59,6 +59,8 @@ The initial migration creates the `acip_app` role using `ACIP_APP_DB_PASSWORD`, 
 | `health/ready` 503, `schema: not migrated` | Migrations not applied | `make migrate` |
 | Login returns "Unknown identity" | Demo tenants not seeded, or wrong database | `make seed-demo`; check `ACIP_DATABASE_URL` |
 | Imports succeed but no alerts / empty graph | Worker not running | Set `ACIP_INLINE_WORKER=true` or run `make worker`; check `outbox_backlog` |
+| Graph pages show "graph store is unavailable" (503), `health/ready` reports `graph: unreachable` | Neo4j is down or `ACIP_NEO4J_*` is wrong | Start Neo4j (`make neo4j` locally); projection jobs retry on their own. If `/graph/reconcile` is still inconsistent afterwards, `make graph-rebuild` |
+| Two burst alerts became one closed "merged into" alert and one open alert | Late events joined two episodes | Expected; the older alert continues with all events |
 | `outbox_dead` > 0 | A handler failed 5 times | Inspect `outbox.last_error`; fix the cause; set the row back to `pending` |
 | Events land in quarantine | Unknown asset, wrong payload tenant, or schema error | See the reason on the Imports page; import inventory first |
 | Feed shows `stale` | Snapshot older than the freshness SLO | Expected for the bundled snapshots (KEV after 72 h, EPSS after 48 h, NVD after 7 days); a stale feed is not "no findings" |
@@ -68,17 +70,18 @@ The initial migration creates the `acip_app` role using `ACIP_APP_DB_PASSWORD`, 
 
 ## Recovery
 
-- **Rebuild the graph projection**: delete a tenant's `graph_nodes` / `graph_edges` rows and enqueue or
-  call `project_tenant`; `reconcile` must report `consistent: true`. Covered by
-  `test_t18_graph_can_be_rebuilt_from_source_tables`.
+- **Rebuild the graph projection**: `make graph-rebuild` clears and rebuilds every tenant's Neo4j
+  projection from PostgreSQL and exits non-zero unless each is consistent (`--tenant <slug>` for one).
+  Neo4j is derived data and is **not backed up**: after losing it, start an empty Neo4j and rebuild.
+  Covered by `test_t18_graph_can_be_rebuilt_from_source_tables`.
 - **Database backup / restore**: `pg_dump -Fc` / `pg_restore` of the `acip` database plus a copy of
   `ACIP_ARTIFACTS_DIR`. Tenant tables use FORCE ROW LEVEL SECURITY, so **the plain owner role cannot take
   a backup** (pg_dump refuses rather than silently dumping no tenant rows). Use a superuser or a dedicated
   role: `CREATE ROLE acip_backup LOGIN BYPASSRLS CREATEDB PASSWORD '...'; GRANT pg_read_all_data TO
   acip_backup;`. Treat that credential like the database itself: it reads every tenant.
   `make restore-drill` (with `ACIP_BACKUP_DATABASE_URL`) dumps, restores into a scratch database, and
-  checks row counts, every tenant's audit chain, tenant isolation for the application role and a graph
-  rebuild, then drops the scratch database. Covered by `test_t18_backup_restore_drill`. Not covered:
+  checks row counts, every tenant's audit chain, tenant isolation for the application role and that the
+  restored tables imply the graph Neo4j currently holds (read-only; `--no-graph` skips it), then drops the scratch database. Covered by `test_t18_backup_restore_drill`. Not covered:
   restoring the artifacts directory, point-in-time recovery, restoring onto a different server version
   (a newer client against an older server is handled).
 - **Rollback of a release**: redeploy the previous image; migrations are reversible one revision at a

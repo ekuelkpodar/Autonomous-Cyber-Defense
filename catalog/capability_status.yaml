@@ -23,7 +23,7 @@ overrides:
           implementation: [packages/connectors/feeds.py, packages/connectors/cpe.py], tests: [T02, T03, tests/test_nvd.py],
           limitations: "Bundled public snapshots with recorded retrieval dates: the full KEV catalog, and SUBSETS of NVD (14 CVE records) and EPSS (the same 14). Live KEV and NVD fetch code exists behind an allowlist, is off by default, and is tested only with a stubbed fetcher. EPSS has no live mode. ATT&CK is not integrated."}
   "010": {status: fixture-only, policy_class: R1, inputs: [inventory, findings], outputs: [asset-finding-vulnerability-service graph],
-          implementation: [packages/graph/projection.py, packages/graph/query.py], tests: [T04, T08],
+          implementation: [packages/graph/projection.py, packages/graph/query.py, packages/graph/store.py], tests: [T04, T08],
           limitations: "Control relationships are not modelled yet (P2)."}
   "036": {status: fixture-only, policy_class: R1, inputs: [software components, advisories with affected ranges], outputs: [open or candidate findings],
           implementation: [packages/detection/matching.py, packages/connectors/cpe.py, packages/connectors/ingest.py], tests: [T06, tests/test_nvd.py],
@@ -44,10 +44,10 @@ overrides:
           limitations: "Delivered early (spec phase P2) because plan simulation needs it."}
   "085": {status: fixture-only, policy_class: R2, inputs: [server-side context], outputs: [allow/deny decision records],
           implementation: [packages/policy/engine.py, packages/policy/registry.py], tests: [T11],
-          limitations: "Deterministic Python engine, default deny. OPA/Rego is deferred (ADR 0003)."}
+          limitations: "Deterministic Python engine, default deny. OPA/Rego is not adopted (owner decision, ADR 0003)."}
   "097": {status: fixture-only, policy_class: R1, inputs: [domain tables], outputs: [tenant-scoped rebuildable projection],
-          implementation: [packages/graph/projection.py, scripts/restore_drill.py], tests: [T04, T08, T18],
-          limitations: "Projection is stored in PostgreSQL, not Neo4j (ADR 0002). Reconciled by difference; measured once on a generated 10k-asset tenant (docs/performance.md)."}
+          implementation: [packages/graph/projection.py, packages/graph/store.py, scripts/graph_rebuild.py], tests: [T04, T08, T18],
+          limitations: "Neo4j Community projection (ADR 0002). Tenant isolation there is enforced by fixed query templates and tests, not by a database mechanism. Reconciled by difference; measured once on a generated 10k-asset tenant (docs/performance.md)."}
   "100": {status: fixture-only, policy_class: R2, inputs: [risk, scenario, plan simulation], outputs: [options, expected impact, constraints, review],
           implementation: [packages/workflows/plans.py, packages/risk/scenario.py], tests: [T11, T14],
           limitations: "Options are limited to the three registered internal action types."}

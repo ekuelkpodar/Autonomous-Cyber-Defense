@@ -2,7 +2,8 @@
 
 Dumps a database with pg_dump, restores it into a NEW scratch database, and verifies the copy:
 identical row counts per table, every tenant's audit hash chain, row-level isolation for the
-application role, and that the graph projection can be rebuilt from the restored source tables.
+application role, and that the restored source tables imply exactly the graph Neo4j currently holds
+(Neo4j is a projection and is not part of the backup; it is only read here).
 The scratch database is dropped afterwards. The source database is only read.
 
 The backup role must be able to read every tenant's rows: tenant tables use FORCE ROW LEVEL
@@ -31,7 +32,7 @@ from sqlalchemy.engine import URL, make_url  # noqa: E402
 
 from packages.core.audit import verify_chain  # noqa: E402
 from packages.core.db import rows, scalar, tenant_conn  # noqa: E402
-from packages.graph.projection import project_tenant, reconcile  # noqa: E402
+from packages.graph.projection import reconcile  # noqa: E402
 
 
 class DrillError(RuntimeError):
@@ -72,7 +73,7 @@ def _restore(dst: URL, scratch: str, dump: str, tmp: str, src_engine: Any, force
 
 
 def run_drill(backup_url: str, app_user: str, app_password: str, keep: bool = False,
-              force_sql: bool = False) -> dict[str, Any]:
+              force_sql: bool = False, check_graph: bool = True) -> dict[str, Any]:
     src = make_url(backup_url)
     scratch = f"{src.database}_restore_{uuid.uuid4().hex[:8]}"
     dst = src.set(database=scratch)
@@ -108,21 +109,20 @@ def run_drill(backup_url: str, app_user: str, app_password: str, keep: bool = Fa
             # The application role, restored with its grants and policies, still sees one tenant at a time.
             with app_engine.connect() as c:
                 unscoped = scalar(c, "SELECT count(*) FROM assets")
-            isolated, chains_ok, graph_ok, rebuilt = unscoped == 0 and forced > 0, True, True, 0
+            isolated, chains_ok, graph_ok, graph_rows = unscoped == 0 and forced > 0, True, True, 0
             for tid in tenants:
                 with tenant_conn(app_engine, tid) as c:
                     isolated = isolated and scalar(c, "SELECT count(*) FROM assets") == per_tenant_assets.get(tid, 0) \
                         and scalar(c, "SELECT count(*) FROM assets WHERE tenant_id <> :t", t=tid) == 0
                     chains_ok = chains_ok and verify_chain(c)["ok"]
-                    was_consistent = reconcile(c)["consistent"]
-                    c.execute(text("DELETE FROM graph_edges"))
-                    c.execute(text("DELETE FROM graph_nodes"))
-                    stats = project_tenant(c, tid)
-                    rebuilt += stats["nodes"] + stats["edges"]
-                    graph_ok = graph_ok and was_consistent and reconcile(c)["consistent"]
-            report["checks"].update(tenant_isolation_after_restore=isolated, audit_chains_verify=chains_ok,
-                                    graph_rebuilt_from_restored_tables=graph_ok)
-            report["graph_rows_rebuilt"] = rebuilt
+                    if check_graph:
+                        state = reconcile(c, tid)
+                        graph_rows += state["source_nodes"] + state["source_edges"]
+                        graph_ok = graph_ok and state["consistent"]
+            report["checks"].update(tenant_isolation_after_restore=isolated, audit_chains_verify=chains_ok)
+            if check_graph:
+                report["checks"]["graph_matches_restored_tables"] = graph_ok
+                report["graph_rows_compared"] = graph_rows
             dst_engine.dispose()
             app_engine.dispose()
         finally:
@@ -130,7 +130,7 @@ def run_drill(backup_url: str, app_user: str, app_password: str, keep: bool = Fa
                 with create_engine(src, isolation_level="AUTOCOMMIT").connect() as c:
                     c.execute(text(f'DROP DATABASE IF EXISTS "{scratch}" WITH (FORCE)'))
     src_engine.dispose()
-    report["ok"] = all(report["checks"].values()) and len(report["checks"]) == 4
+    report["ok"] = all(report["checks"].values()) and len(report["checks"]) == (4 if check_graph else 3)
     return report
 
 
@@ -140,7 +140,8 @@ if __name__ == "__main__":
     ap.add_argument("--app-user", default="acip_app")
     ap.add_argument("--app-password", default=os.environ.get("ACIP_APP_DB_PASSWORD", "acip_app_dev"))
     ap.add_argument("--keep", action="store_true", help="keep the restored scratch database")
+    ap.add_argument("--no-graph", action="store_true", help="skip the comparison with the Neo4j projection")
     a = ap.parse_args()
-    out = run_drill(a.backup_url, a.app_user, a.app_password, a.keep)
+    out = run_drill(a.backup_url, a.app_user, a.app_password, a.keep, check_graph=not a.no_graph)
     print(json.dumps(out, indent=2, default=str))
     sys.exit(0 if out["ok"] else 1)

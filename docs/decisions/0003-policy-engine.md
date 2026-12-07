@@ -1,6 +1,7 @@
-# ADR 0003: Deterministic Python policy engine for the MVP (OPA/Rego deferred)
+# ADR 0003: Deterministic Python policy engine (OPA/Rego not adopted)
 
-Status: accepted (2026-12-06). Deviation from the specification default.
+Status: accepted (2026-12-06); **confirmed by the project owner on 2026-12-07** as the chosen policy
+engine, not a stopgap. Deviation from the specification default.
 
 **Context.** The specification's default is OPA/Rego, default deny, independent of LLM output. No OPA
 binary was available to run or test policies in the authoring environment, and shipping untested Rego
@@ -19,5 +20,5 @@ shape matches what an OPA query would return, so the engine can be swapped behin
 same process as the API; a policy "outage" cannot occur separately, so the specified
 "policy outage denies action" behaviour is trivially true and untested as a distinct failure mode.
 
-**Revisit when** external policy governance, signed bundles, or tenant-authored policy is required
-(Phase 3). At that point run both engines side by side on the existing test matrix before switching.
+**Revisit only if** external policy governance, signed bundles, or tenant-authored policy becomes a
+requirement. There is no planned migration to OPA.

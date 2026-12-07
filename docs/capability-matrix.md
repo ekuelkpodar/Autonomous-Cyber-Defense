@@ -16,15 +16,15 @@ Totals: **16 fixture-only**, **84 planned**.
 | 004 | Alert triage | P1 | T02, T05 | `packages/detection/engine.py`, `packages/detection/rules.py` | - |
 | 005 | Incident investigation | P1 | T05, T17 | `packages/core/cases.py` | - |
 | 006 | Threat intelligence | P1 | T02, T03, tests/test_nvd.py | `packages/connectors/feeds.py`, `packages/connectors/cpe.py` | Bundled public snapshots with recorded retrieval dates: the full KEV catalog, and SUBSETS of NVD (14 CVE records) and EPSS (the same 14). Live KEV and NVD fetch code exists behind an allowlist, is off by default, and is tested only with a stubbed fetcher. EPSS has no live mode. ATT&CK is not integrated. |
-| 010 | Threat knowledge graphs | P1 | T04, T08 | `packages/graph/projection.py`, `packages/graph/query.py` | Control relationships are not modelled yet (P2). |
+| 010 | Threat knowledge graphs | P1 | T04, T08 | `packages/graph/projection.py`, `packages/graph/query.py`, `packages/graph/store.py` | Control relationships are not modelled yet (P2). |
 | 036 | Vulnerability discovery | P1 | T06, tests/test_nvd.py | `packages/detection/matching.py`, `packages/connectors/cpe.py`, `packages/connectors/ingest.py` | Matches NVD CPE applicability (ranges, exact versions, all-versions) and synthetic advisories. Only the 14 bundled NVD records are loaded by default. Versions that are not dotted numbers (optionally one trailing letter), platform combinations, editions and update levels are never auto-confirmed; they stay candidates. Not evaluated against a real inventory, so false-positive and false-negative rates are unknown. |
 | 040 | Risk-based prioritization | P1 | T07 | `packages/risk/scoring.py`, `packages/risk/service.py` | Heuristic; not evaluated against historical analyst dispositions. |
 | 052 | Agent security | P1 | T09, T10 | `packages/agents/gateway.py` | Only a deterministic mock provider exists. The gateway exposes no tools. |
 | 071 | Incident response | P1 | T17 | `packages/core/cases.py`, `packages/workflows/plans.py` | - |
 | 075 | Incident documentation | P1 | T16 | `packages/core/cases.py`, `scripts/verify_export.py` | Machine-readable JSON bundle; no formatted human report yet. HMAC signature with a shared key. |
 | 080 | Cascading failure prevention | P2 | T14 | `packages/risk/scenario.py` | Delivered early (spec phase P2) because plan simulation needs it. |
-| 085 | Policy-as-code | P1 | T11 | `packages/policy/engine.py`, `packages/policy/registry.py` | Deterministic Python engine, default deny. OPA/Rego is deferred (ADR 0003). |
-| 097 | Cybersecurity knowledge graphs | P1 | T04, T08, T18 | `packages/graph/projection.py`, `scripts/restore_drill.py` | Projection is stored in PostgreSQL, not Neo4j (ADR 0002). Reconciled by difference; measured once on a generated 10k-asset tenant (docs/performance.md). |
+| 085 | Policy-as-code | P1 | T11 | `packages/policy/engine.py`, `packages/policy/registry.py` | Deterministic Python engine, default deny. OPA/Rego is not adopted (owner decision, ADR 0003). |
+| 097 | Cybersecurity knowledge graphs | P1 | T04, T08, T18 | `packages/graph/projection.py`, `packages/graph/store.py`, `scripts/graph_rebuild.py` | Neo4j Community projection (ADR 0002). Tenant isolation there is enforced by fixed query templates and tests, not by a database mechanism. Reconciled by difference; measured once on a generated 10k-asset tenant (docs/performance.md). |
 | 100 | Decision intelligence | P1 | T11, T14 | `packages/workflows/plans.py`, `packages/risk/scenario.py` | Options are limited to the three registered internal action types. |
 
 ## All 100 capabilities
@@ -217,7 +217,7 @@ Research inventory, not a usage ranking and not proof of agency deployment or pr
 | 77 | TAXII | Threat intelligence and knowledge graphs | G | planned | - | - |
 | 78 | VirusTotal | Threat intelligence and knowledge graphs | I | planned | - | - |
 | 79 | Recorded Future | Threat intelligence and knowledge graphs | I | planned | - | - |
-| 80 | Neo4j | Threat intelligence and knowledge graphs | I | planned | 4 | Graph projection is stored in PostgreSQL in the MVP; Neo4j deferred (ADR 0002). |
+| 80 | Neo4j | Threat intelligence and knowledge graphs | I | fixture-tested | 4 | Neo4j 5.26 Community holds the tenant-scoped graph projection (ADR 0002). Tested with synthetic tenants only. |
 | 81 | Tenable Nessus | Vulnerability management and compliance | I | planned | - | - |
 | 82 | Greenbone OpenVAS | Vulnerability management and compliance | I | planned | - | - |
 | 83 | Qualys VMDR | Vulnerability management and compliance | I | planned | - | - |
@@ -233,7 +233,7 @@ Research inventory, not a usage ranking and not proof of agency deployment or pr
 | 93 | Microsoft Defender for Cloud | Cloud security, zero trust and critical infrastructure | I | planned | - | - |
 | 94 | Google Security Command Center | Cloud security, zero trust and critical infrastructure | I | planned | - | - |
 | 95 | Prowler | Cloud security, zero trust and critical infrastructure | I | planned | - | - |
-| 96 | Open Policy Agent | Cloud security, zero trust and critical infrastructure | I | planned | 15 | Policy is a deterministic Python engine in the MVP; OPA/Rego deferred (ADR 0003). |
+| 96 | Open Policy Agent | Cloud security, zero trust and critical infrastructure | I | planned | 15 | Not adopted: policy is a deterministic Python engine by owner decision (ADR 0003). |
 | 97 | HashiCorp Vault | Cloud security, zero trust and critical infrastructure | I | planned | - | - |
 | 98 | Dragos Platform | Cloud security, zero trust and critical infrastructure | I | planned | - | - |
 | 99 | Claroty xDome | Cloud security, zero trust and critical infrastructure | I | planned | - | - |

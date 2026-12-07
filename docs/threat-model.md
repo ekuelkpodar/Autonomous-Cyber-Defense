@@ -42,7 +42,10 @@ export); database credentials; shared reference data integrity.
 | Tenant breakout through a missing filter (I) | Forced RLS with `USING` and `WITH CHECK`; non-owner role; no tenant context means zero rows | `test_t04_database_rls_fails_closed`, `test_t04_lists_only_contain_own_tenant` |
 | Cross-tenant write (T) | `WITH CHECK` rejects rows for another tenant | `test_t04_database_rls_fails_closed` |
 | SQL injection (T/E) | Bound parameters only; identifiers are code constants; no model- or user-generated SQL | Code review; `test_api_contract_errors_pagination_and_catalogs` exercises filters |
-| Graph query exhaustion (D) | Typed templates, hop ≤5, edge limit ≤500, 2 s statement timeout | `test_graph_queries_are_bounded_and_carry_provenance` |
+| Graph query exhaustion (D) | Typed templates, hop ≤5, edge limit ≤500, 2 s transaction timeout per statement | `test_graph_queries_are_bounded_and_carry_provenance` |
+| Cross-tenant read through the graph store (I) | Neo4j has no row-level security: every Cypher template binds the tenant on every node and relationship pattern; no caller-supplied Cypher; labels and types only from allowlists; filters are parameters. **Residual:** a defect in `packages/graph/store.py` or a stolen Neo4j credential exposes all tenants' graph projections (names and relationships of assets, findings, alerts), with no second mechanism behind it | `test_t04_tenant_b_cannot_read_tenant_a_objects` |
+| Graph store unavailable or out of step with the source (T/D) | Graph endpoints return 503 rather than an empty graph; readiness fails; projection is an idempotent reconciliation replayed until consistent; `/graph/reconcile` reports drift | `test_t08_projection_replay_after_crash_is_consistent` |
+| Cleartext or default-credential graph connection (I) | Production start is refused with the development Neo4j password or an unencrypted Bolt scheme | `test_production_refuses_dev_defaults` |
 | Audit tampering by the application (T/R) | App role has INSERT/SELECT only; per-tenant hash chain | `test_audit_log_is_append_only_for_app_role` |
 | Audit tampering by the owner role (T/R) | **Not mitigated in the MVP.** The chain detects edits that do not recompute later hashes; an owner can rewrite the whole chain | Not verified. Needs independently protected retention storage |
 

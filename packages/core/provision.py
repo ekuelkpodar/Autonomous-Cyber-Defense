@@ -29,7 +29,7 @@ TENANT_DATA_TABLES = [
     "exports", "agent_runs", "plan_reviews", "action_plans", "risk_scenarios", "risk_assessments", "evidence",
     "incident_timeline", "incident_alerts", "incidents", "alert_events", "alerts", "quarantine", "events",
     "import_jobs", "vulnerability_findings", "software_components", "identity_assets", "identities",
-    "service_dependencies", "asset_services", "business_services", "assets", "graph_edges", "graph_nodes",
+    "service_dependencies", "asset_services", "business_services", "assets",
     "outbox", "connector_state", "audit_log",
 ]
 
@@ -45,4 +45,7 @@ def reset_demo_tenant(admin: Engine, slug: str) -> bool:
         scalar(conn, "SELECT set_config('app.tenant_id', :t, true)", t=str(t["id"]))
         for table in TENANT_DATA_TABLES:
             conn.exec_driver_sql(f"DELETE FROM {table} WHERE tenant_id = %s", (t["id"],))  # noqa: S608
+    # The Neo4j projection is derived data: remove it once the source rows are gone.
+    from packages.graph.projection import clear_tenant
+    clear_tenant(str(t["id"]))
     return True

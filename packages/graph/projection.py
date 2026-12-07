@@ -1,17 +1,32 @@
 """Rebuildable graph projection.
 
 PostgreSQL domain tables are the source of truth. ``project_tenant`` computes the desired node
-and edge set for one tenant and reconciles the projection tables by upsert + delete, so replaying
-it any number of times (including after a worker crash) yields the same graph without duplicates.
-The store is PostgreSQL in the MVP; see docs/decisions/0002-graph-projection-store.md.
+and edge set for one tenant (read through the tenant's RLS-scoped connection) and reconciles the
+Neo4j projection with it, so replaying it any number of times (including after a worker crash)
+yields the same graph without duplicates. Neo4j is never a source of truth.
+See docs/decisions/0002-graph-projection-store.md.
 """
 from typing import Any
 
 from sqlalchemy import Connection
 
-from packages.core.db import execute, execute_many, jdump, plain, rows
+from packages.core.db import jdump, plain, rows
+from packages.core.hashing import sha256_json
+from packages.graph.store import (
+    Q_DELETE_EDGES,
+    Q_DELETE_NODES,
+    Q_DELETE_TENANT,
+    Q_EDGE_STATE,
+    Q_NODE_STATE,
+    Q_SET_LABEL,
+    Q_UPSERT_EDGES,
+    Q_UPSERT_NODES,
+    GraphStore,
+    get_store,
+    safe_name,
+)
 
-PROJECTION_VERSION = "projection-1.1"
+PROJECTION_VERSION = "projection-2.0"
 
 NODE_QUERIES: dict[str, str] = {
     "Asset": """SELECT id, name, data_label, jsonb_build_object('external_id', external_id, 'asset_type',
@@ -82,6 +97,10 @@ EDGE_QUERIES: list[tuple[str, str, str, str]] = [
 ]
 
 
+NODE_LABELS = {*NODE_QUERIES, "Vulnerability"}
+EDGE_TYPES = {rel for rel, *_ in EDGE_QUERIES} | {"REFERENCES"}
+
+
 def _desired(conn: Connection) -> tuple[dict[str, dict[str, Any]], dict[tuple[str, str, str], dict[str, Any]]]:
     nodes: dict[str, dict[str, Any]] = {}
     for label, sql in NODE_QUERIES.items():
@@ -113,62 +132,83 @@ def _desired(conn: Connection) -> tuple[dict[str, dict[str, Any]], dict[tuple[st
     return nodes, edges
 
 
-def project_tenant(conn: Connection, tenant_id: str) -> dict[str, int]:
-    """Reconcile the projection with the source tables. Only rows that differ are written, so a
-    replay with nothing changed performs no writes and a small change costs a small write."""
-    nodes, edges = _desired(conn)
-    have_nodes = {r["node_key"]: r for r in rows(conn, "SELECT node_key, props, data_label, namespace FROM graph_nodes")}
-    node_params = []
+def _node_rows(nodes: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    out = {}
     for key, n in nodes.items():
         props = plain(n["props"])
-        cur = have_nodes.get(key)
-        if cur and cur["props"] == props and cur["data_label"] == n["data_label"] and cur["namespace"] == n["namespace"]:
-            continue
-        node_params.append({"t": tenant_id, "k": key, "l": n["label"], "r": n["ref_id"], "ns": n["namespace"],
-                            "p": jdump(props), "dl": n["data_label"],
-                            "prov": jdump({"projection_version": PROJECTION_VERSION})})
-    execute_many(conn, """
-        INSERT INTO graph_nodes (tenant_id, node_key, label, ref_id, namespace, props, data_label, provenance)
-        VALUES (:t, :k, :l, :r, :ns, CAST(:p AS jsonb), :dl, CAST(:prov AS jsonb))
-        ON CONFLICT (tenant_id, node_key) DO UPDATE SET props = EXCLUDED.props,
-           data_label = EXCLUDED.data_label, namespace = EXCLUDED.namespace, updated_at = now()""", node_params)
+        row = {"node_key": key, "label": n["label"], "ref_id": n["ref_id"], "namespace": n["namespace"],
+               "data_label": n["data_label"], "name": str(props.get("name") or ""), "props_json": jdump(props),
+               "projection_version": PROJECTION_VERSION}
+        out[key] = {**row, "state": sha256_json(row)}
+    return out
 
-    def edge_state(e: dict[str, Any]) -> tuple[Any, ...]:
-        return (float(e["confidence"]), e["observed_at"], bool(e["asserted"]), e.get("rule"))
 
-    have_edges = {(r["src_key"], r["rel"], r["dst_key"]): (float(r["confidence"]), r["observed_at"], r["asserted"],
-                                                           r["inference_rule_version"])
-                  for r in rows(conn, "SELECT src_key, rel, dst_key, confidence, observed_at, asserted, "
-                                      "inference_rule_version FROM graph_edges")}
-    edge_params = [
-        {"t": tenant_id, "s": src, "r": rel, "d": dst, "o": e["observed_at"], "c": e["confidence"], "a": e["asserted"],
-         "rule": e.get("rule"), "prov": jdump({"projection_version": PROJECTION_VERSION,
-                                               "status": "asserted" if e["asserted"] else "inferred"})}
-        for (src, rel, dst), e in edges.items() if have_edges.get((src, rel, dst)) != edge_state(e)]
-    execute_many(conn, """
-        INSERT INTO graph_edges (tenant_id, src_key, rel, dst_key, observed_at, valid_from, confidence,
-           asserted, inference_rule_version, provenance)
-        VALUES (:t, :s, :r, :d, :o, :o, :c, :a, :rule, CAST(:prov AS jsonb))
-        ON CONFLICT (tenant_id, src_key, rel, dst_key) DO UPDATE SET confidence = EXCLUDED.confidence,
-           observed_at = EXCLUDED.observed_at, asserted = EXCLUDED.asserted,
-           inference_rule_version = EXCLUDED.inference_rule_version, updated_at = now()""", edge_params)
-    stale_edges = [f"{s}|{r}|{d}" for s, r, d in have_edges.keys() - edges.keys()]
-    if stale_edges:
-        execute(conn, "DELETE FROM graph_edges WHERE (src_key || '|' || rel || '|' || dst_key) = ANY(:k)", k=stale_edges)
+def _edge_rows(edges: dict[tuple[str, str, str], dict[str, Any]]) -> dict[tuple[str, str, str], dict[str, Any]]:
+    out = {}
+    for (src, rel, dst), e in edges.items():
+        observed = e["observed_at"].isoformat() if e["observed_at"] is not None else None
+        row = {"src_key": src, "rel": rel, "dst_key": dst, "observed_at": observed, "confidence": float(e["confidence"]),
+               "asserted": bool(e["asserted"]), "rule": e.get("rule"),
+               "status": "asserted" if e["asserted"] else "inferred", "projection_version": PROJECTION_VERSION}
+        out[(src, rel, dst)] = {**row, "state": sha256_json(row)}
+    return out
+
+
+def _chunks(items: list[Any], size: int = 5000) -> list[list[Any]]:
+    return [items[i:i + size] for i in range(0, len(items), size)]
+
+
+def _projected(store: GraphStore, tenant_id: str) -> tuple[dict[str, Any], dict[tuple[str, str, str], Any]]:
+    have_nodes = {r["node_key"]: r["state"] for r in store.read(tenant_id, Q_NODE_STATE)}
+    have_edges = {(r["src_key"], r["rel"], r["dst_key"]): r["state"] for r in store.read(tenant_id, Q_EDGE_STATE)}
+    return have_nodes, have_edges
+
+
+def project_tenant(conn: Connection, tenant_id: str, store: GraphStore | None = None) -> dict[str, int]:
+    """Reconcile the Neo4j projection with the PostgreSQL source tables for one tenant.
+
+    Only rows that differ are written, in one Neo4j transaction. The operation is idempotent, so a
+    crash on either side (Neo4j write, or the PostgreSQL commit that acknowledges the outbox
+    message) is repaired by replaying it."""
+    store = store or get_store()
+    desired_nodes, desired_edges = _desired(conn)
+    nodes, edges = _node_rows(desired_nodes), _edge_rows(desired_edges)
+    have_nodes, have_edges = _projected(store, tenant_id)
+    new_nodes = [n for k, n in nodes.items() if have_nodes.get(k) != n["state"]]
+    new_edges = [e for k, e in edges.items() if have_edges.get(k) != e["state"]]
+    stale_edges = [{"src_key": s, "rel": r, "dst_key": d} for s, r, d in have_edges.keys() - edges.keys()]
     stale_nodes = list(have_nodes.keys() - nodes.keys())
-    if stale_nodes:
-        execute(conn, "DELETE FROM graph_nodes WHERE node_key = ANY(:k)", k=stale_nodes)
-    return {"nodes": len(nodes), "edges": len(edges), "nodes_written": len(node_params),
-            "edges_written": len(edge_params), "nodes_deleted": len(stale_nodes), "edges_deleted": len(stale_edges)}
+    statements: list[tuple[str, dict[str, Any]]] = []
+    statements += [(Q_DELETE_EDGES, {"rows": c}) for c in _chunks(stale_edges)]
+    statements += [(Q_DELETE_NODES, {"keys": c}) for c in _chunks(stale_nodes)]
+    statements += [(Q_UPSERT_NODES, {"rows": c}) for c in _chunks(new_nodes)]
+    for label in sorted({n["label"] for n in new_nodes}):
+        name = safe_name(label, NODE_LABELS)
+        statements.append((Q_SET_LABEL % (name, name), {"label": label}))
+    for rel in sorted({e["rel"] for e in new_edges}):
+        template = Q_UPSERT_EDGES % safe_name(rel, EDGE_TYPES)
+        statements += [(template, {"rows": c}) for c in _chunks([e for e in new_edges if e["rel"] == rel])]
+    if statements:
+        store.write_all(tenant_id, statements)
+    return {"nodes": len(nodes), "edges": len(edges), "nodes_written": len(new_nodes),
+            "edges_written": len(new_edges), "nodes_deleted": len(stale_nodes), "edges_deleted": len(stale_edges)}
 
 
-def reconcile(conn: Connection) -> dict[str, Any]:
-    """Compare what the source tables imply with what the projection holds."""
-    nodes, edges = _desired(conn)
-    have_n = {r["node_key"] for r in rows(conn, "SELECT node_key FROM graph_nodes")}
-    have_e = {(r["src_key"], r["rel"], r["dst_key"]) for r in rows(conn, "SELECT src_key, rel, dst_key FROM graph_edges")}
-    return {"source_nodes": len(nodes), "projected_nodes": len(have_n),
+def reconcile(conn: Connection, tenant_id: str, store: GraphStore | None = None) -> dict[str, Any]:
+    """Compare what the source tables imply with what Neo4j holds (read-only)."""
+    desired_nodes, desired_edges = _desired(conn)
+    nodes, edges = _node_rows(desired_nodes), _edge_rows(desired_edges)
+    have_n, have_e = _projected(store or get_store(), tenant_id)
+    changed = sum(1 for k, n in nodes.items() if k in have_n and have_n[k] != n["state"]) + \
+        sum(1 for k, e in edges.items() if k in have_e and have_e[k] != e["state"])
+    return {"store": "neo4j", "source_nodes": len(nodes), "projected_nodes": len(have_n),
             "source_edges": len(edges), "projected_edges": len(have_e),
-            "missing_nodes": len(set(nodes) - have_n), "stale_nodes": len(have_n - set(nodes)),
-            "missing_edges": len(set(edges) - have_e), "stale_edges": len(have_e - set(edges)),
-            "consistent": set(nodes) == have_n and set(edges) == have_e}
+            "missing_nodes": len(nodes.keys() - have_n.keys()), "stale_nodes": len(have_n.keys() - nodes.keys()),
+            "missing_edges": len(edges.keys() - have_e.keys()), "stale_edges": len(have_e.keys() - edges.keys()),
+            "outdated": changed,
+            "consistent": nodes.keys() == have_n.keys() and edges.keys() == have_e.keys() and changed == 0}
+
+
+def clear_tenant(tenant_id: str, store: GraphStore | None = None) -> None:
+    """Remove one tenant's projection (used before a full rebuild and when a tenant is reset)."""
+    (store or get_store()).write_all(tenant_id, [(Q_DELETE_TENANT, {})])

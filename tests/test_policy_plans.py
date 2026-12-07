@@ -261,7 +261,7 @@ def test_api_contract_errors_pagination_and_catalogs(tenant_a):
     assert sum(c["status"] != "planned" for c in caps) == 16
     assert all(c["implementation"] and c["acceptance_tests"] for c in caps if c["status"] != "planned")
     tools = tenant_a.get("/tools").json()["items"]
-    assert len(tools) == 100 and [t["name"] for t in tools if t["integration_status"] != "planned"] == ["Known Exploited Vulnerabilities (KEV)", "NIST National Vulnerability Database"]
+    assert len(tools) == 100 and [t["name"] for t in tools if t["integration_status"] != "planned"] == ["Known Exploited Vulnerabilities (KEV)", "Neo4j", "NIST National Vulnerability Database"]
     assert tenant_a.client.get("/api/v1/health/live").json() == {"status": "ok"}
     assert tenant_a.client.get("/api/v1/health/ready").json()["status"] == "ready"
     feeds = {f["connector_id"]: f for f in tenant_a.get("/connectors").json()["feeds"]}

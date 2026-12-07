@@ -16,7 +16,7 @@ Environment constraints that shaped the first slice:
 |---|---|
 | PostgreSQL 16 available locally | Used for real, including row-level security tests |
 | No Docker daemon | Compose and Dockerfile written but not executed |
-| No Neo4j, no OPA binary | Graph projection and policy engine implemented without them (ADR 0002, 0003) |
+| No OPA | Policy is a Python engine by owner decision (ADR 0003). Neo4j was added later and is now the graph store (ADR 0002) |
 | CISA KEV feed reachable | Real public snapshot bundled with provenance |
 | No model API key (by design) | Deterministic mock provider only |
 
@@ -35,7 +35,7 @@ Environment constraints that shaped the first slice:
  Outbox worker (leases, retries with backoff, dead-letter)
    detect.events | detect.findings | risk.recompute | graph.project
         |
- graph_nodes / graph_edges  (rebuildable projection, tenant-scoped)
+ Neo4j  (rebuildable graph projection, tenant-scoped by query template)
 
  Agent gateway (no tools) -> mock provider         Evidence store: local volume, sha256-addressed
  Plan workflow: DRAFT -> VALIDATED -> SIMULATED -> REVIEW_REQUIRED -> APPROVED -> VERIFIED_SIMULATION
@@ -52,7 +52,7 @@ verify (`workflows/plans.py`). "Execute" does not exist.
 |---|---|---|---|
 | API | Python, FastAPI, Pydantic, SQLAlchemy, Alembic | As specified (SQLAlchemy Core with parameterized SQL, no ORM) | ADR 0001 |
 | Durable state | PostgreSQL, RLS, outbox | As specified | — |
-| Graph | Neo4j projection | Projection tables in PostgreSQL behind `packages/graph` | ADR 0002 |
+| Graph | Neo4j projection | Neo4j 5.26 Community behind `packages/graph`; isolation by fixed templates and tests | ADR 0002 |
 | Search | PostgreSQL full-text | As specified (`events.search` tsvector) | — |
 | Jobs | Outbox + worker leases | As specified | — |
 | Policy | OPA/Rego | Deterministic Python engine, same decision contract | ADR 0003 |
@@ -107,7 +107,7 @@ tenant + rule version + asset + window + attributes:
 
 | Rule | Fires when |
 |---|---|
-| `auth-failure-burst@1` | ≥5 authentication failures on one known asset in a 10-minute tumbling event-time window (high at ≥20) |
+| `auth-failure-burst@2` | ≥5 authentication failures on one known asset within any 10 minutes of event time (sliding; high at ≥20). Failures less than 10 minutes apart form one episode with one alert, found again by time overlap so late events update it; episodes joined by late events are merged |
 | `kev-finding@1` | a confirmed (not candidate) finding references a KEV-listed vulnerability |
 | `control-drift-reported@1` | a source explicitly reports drift of a named control on a known asset |
 

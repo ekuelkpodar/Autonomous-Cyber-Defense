@@ -97,24 +97,37 @@ def test_t14_scenario_api(tenant_a, tenant_b):
     assert tenant_b.post("/risk/scenarios", {"name": "cross tenant", "disrupted_service_ids": [svc["svc-identity"]]}).status_code == 404
 
 
+def _graph_counts(tenant):
+    from packages.graph.store import Q_COUNTS, get_store
+    r = get_store().read(tenant.id, Q_COUNTS)[0]
+    return r["nodes"], r["edges"]
+
+
 def test_t08_projection_replay_after_crash_is_consistent(tenant_a, engines):
+    from packages.graph.store import Q_DELETE_EDGES, Q_DELETE_NODES, Q_EDGE_STATE, get_store
     tenant_a.seed()
-    _admin, app = engines
+    store = get_store()
     with tenant_a.conn() as c:
-        base = reconcile(c)
-        assert base["consistent"] and base["projected_nodes"] > 15
-        counts = (scalar(c, "SELECT count(*) FROM graph_nodes"), scalar(c, "SELECT count(*) FROM graph_edges"))
-    # Simulated crash: the projection transaction does its writes, then dies before commit.
+        base = reconcile(c, tenant_a.id)
+        assert base["consistent"] and base["projected_nodes"] > 15 and base["store"] == "neo4j"
+    counts = _graph_counts(tenant_a)
+    # Crash 1: Neo4j was written, then the worker died before PostgreSQL committed the acknowledgement.
     with pytest.raises(RuntimeError), tenant_a.conn() as c:
-        execute(c, "DELETE FROM graph_edges")
+        execute(c, "UPDATE assets SET name = 'Renamed before crash (synthetic)' WHERE external_id = 'demo-web-01'")
         project_tenant(c, tenant_a.id)
         raise RuntimeError("worker crashed before commit")
+    with tenant_a.conn() as c:   # Neo4j is ahead of the rolled-back source: detected, then repaired by replay
+        assert not reconcile(c, tenant_a.id)["consistent"]
+    # Crash 2: the graph store lost part of the projection.
+    edges = store.read(tenant_a.id, Q_EDGE_STATE)
+    store.write_all(tenant_a.id, [(Q_DELETE_EDGES, {"rows": edges[:5]}),
+                                  (Q_DELETE_NODES, {"keys": [edges[5]["src_key"]]})])
     for _ in range(3):  # replay any number of times
         with tenant_a.conn() as c:
             project_tenant(c, tenant_a.id)
     with tenant_a.conn() as c:
-        assert (scalar(c, "SELECT count(*) FROM graph_nodes"), scalar(c, "SELECT count(*) FROM graph_edges")) == counts
-        assert reconcile(c)["consistent"]
+        assert reconcile(c, tenant_a.id)["consistent"]
+    assert _graph_counts(tenant_a) == counts
 
 
 def test_t08_expired_lease_is_reclaimed(tenant_a, engines):
@@ -143,12 +156,15 @@ def test_t08_expired_lease_is_reclaimed(tenant_a, engines):
 
 def test_t18_graph_can_be_rebuilt_from_source_tables(tenant_a):
     tenant_a.seed()
+    from packages.graph.projection import clear_tenant
+    before = _graph_counts(tenant_a)
+    clear_tenant(tenant_a.id)
+    assert _graph_counts(tenant_a) == (0, 0)
     with tenant_a.conn() as c:
-        execute(c, "DELETE FROM graph_edges")
-        execute(c, "DELETE FROM graph_nodes")
-        assert not reconcile(c)["consistent"]
+        assert not reconcile(c, tenant_a.id)["consistent"]
         project_tenant(c, tenant_a.id)
-        assert reconcile(c)["consistent"]
+        assert reconcile(c, tenant_a.id)["consistent"]
+    assert _graph_counts(tenant_a) == before and before[0] > 15
 
 
 def test_graph_queries_are_bounded_and_carry_provenance(tenant_a):
@@ -194,7 +210,7 @@ def _backup_url():
 
 
 def test_t18_backup_restore_drill(tenant_a, tenant_b):
-    """pg_dump -> restore into a scratch database -> counts, audit chains, isolation, graph rebuild."""
+    """pg_dump -> restore into a scratch database -> counts, audit chains, isolation, graph comparison."""
     import shutil
 
     from scripts.restore_drill import DrillError, run_drill
@@ -216,8 +232,8 @@ def test_t18_backup_restore_drill(tenant_a, tenant_b):
     report = run_drill(url, "acip_app", "acip_app_dev")
     assert report["ok"], report
     assert report["checks"] == {"row_counts_match": True, "tenant_isolation_after_restore": True,
-                                "audit_chains_verify": True, "graph_rebuilt_from_restored_tables": True}
-    assert report["tenants"] >= 2 and report["rows"] > 100 and report["tables_with_forced_rls"] > 10 and report["graph_rows_rebuilt"] > 0
+                                "audit_chains_verify": True, "graph_matches_restored_tables": True}
+    assert report["tenants"] >= 2 and report["rows"] > 100 and report["tables_with_forced_rls"] > 10 and report["graph_rows_compared"] > 0
     with tenant_a.admin.connect() as c:   # the scratch database is gone
         assert scalar(c, "SELECT count(*) FROM pg_database WHERE datname = :d", d=report["restored_into"]) == 0
 
@@ -227,10 +243,43 @@ def test_projection_writes_only_what_changed(tenant_a):
     with tenant_a.conn() as c:
         again = project_tenant(c, tenant_a.id)
         assert (again["nodes_written"], again["edges_written"], again["nodes_deleted"], again["edges_deleted"]) == (0, 0, 0, 0)
-        assert again["nodes"] > 20 and reconcile(c)["consistent"]
+        assert again["nodes"] > 20 and reconcile(c, tenant_a.id)["consistent"]
         execute(c, "UPDATE assets SET name = 'Renamed (synthetic)' WHERE external_id = 'demo-web-01'")
         one_change = project_tenant(c, tenant_a.id)
-        assert (one_change["nodes_written"], one_change["edges_written"]) == (1, 0) and reconcile(c)["consistent"]
+        assert (one_change["nodes_written"], one_change["edges_written"]) == (1, 0) and reconcile(c, tenant_a.id)["consistent"]
         execute(c, "DELETE FROM asset_services WHERE asset_id = (SELECT id FROM assets WHERE external_id = 'demo-web-01')")
         removed = project_tenant(c, tenant_a.id)
-        assert removed["edges_deleted"] >= 1 and removed["nodes_deleted"] == 0 and reconcile(c)["consistent"]
+        assert removed["edges_deleted"] >= 1 and removed["nodes_deleted"] == 0 and reconcile(c, tenant_a.id)["consistent"]
+
+
+def test_graph_store_outage_is_reported_not_shown_as_an_empty_graph(tenant_a, monkeypatch):
+    from neo4j.exceptions import ServiceUnavailable
+
+    from apps.api.routes import intel
+    from packages.core.outbox import enqueue
+    from workers import outbox as worker
+    tenant_a.seed()
+    web = f"Asset:{tenant_a.asset_id('demo-web-01')}"
+
+    def down(*_a, **_k):
+        raise ServiceUnavailable("graph store is down")
+
+    monkeypatch.setattr(intel, "get_store", down)
+    for path, params in (("/graph/neighborhood", {"node_key": web}), ("/graph/nodes", {}), ("/graph/reconcile", {})):
+        r = tenant_a.get(path, params=params)
+        assert r.status_code == 503 and r.json()["error"]["code"] == "graph_unavailable", r.text
+    ready = tenant_a.client.get("/api/v1/health/ready")
+    assert ready.status_code == 503 and ready.json()["checks"] == {"database": "ok", "schema": "ok", "graph": "unreachable"}
+    assert tenant_a.get("/assets").status_code == 200 and tenant_a.get("/alerts").status_code == 200   # the rest still works
+    # A projection job that cannot reach the store is kept and retried, not lost.
+    with tenant_a.conn() as c:
+        enqueue(c, tenant_a.id, "graph.project", dedup_key="graph.project")
+    assert worker.run_once(tenant_a.app, handlers={**worker.HANDLERS, "graph.project": down}) == 0
+    with tenant_a.conn() as c:
+        row = rows(c, "SELECT status, attempts, last_error FROM outbox WHERE topic = 'graph.project' ORDER BY created_at DESC LIMIT 1")[0]
+        assert row["status"] == "pending" and "ServiceUnavailable" in row["last_error"]
+        execute(c, "UPDATE outbox SET available_at = now() WHERE status = 'pending'")
+    monkeypatch.undo()
+    tenant_a.drain()
+    assert tenant_a.get("/graph/reconcile", role="tenant_admin").json()["consistent"] is True
+    assert tenant_a.client.get("/api/v1/health/ready").json()["checks"]["graph"] == "ok"

@@ -241,7 +241,8 @@
    ],
    "implementation": [
     "packages/graph/projection.py",
-    "packages/graph/query.py"
+    "packages/graph/query.py",
+    "packages/graph/store.py"
    ],
    "limitations": "Control relationships are not modelled yet (P2)."
   },
@@ -1514,7 +1515,7 @@
     "packages/policy/engine.py",
     "packages/policy/registry.py"
    ],
-   "limitations": "Deterministic Python engine, default deny. OPA/Rego is deferred (ADR 0003)."
+   "limitations": "Deterministic Python engine, default deny. OPA/Rego is not adopted (owner decision, ADR 0003)."
   },
   {
    "id": "086",
@@ -1715,9 +1716,10 @@
    ],
    "implementation": [
     "packages/graph/projection.py",
-    "scripts/restore_drill.py"
+    "packages/graph/store.py",
+    "scripts/graph_rebuild.py"
    ],
-   "limitations": "Projection is stored in PostgreSQL, not Neo4j (ADR 0002). Reconciled by difference; measured once on a generated 10k-asset tenant (docs/performance.md)."
+   "limitations": "Neo4j Community projection (ADR 0002). Tenant isolation there is enforced by fixed query templates and tests, not by a database mechanism. Reconciled by difference; measured once on a generated 10k-asset tenant (docs/performance.md)."
   },
   {
    "id": "098",

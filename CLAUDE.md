@@ -3,6 +3,10 @@
 - Source of truth for scope: `docs/spec/`. Status of everything: `IMPLEMENTATION_STATUS.md`.
 - Hard boundary: defensive and read-only. No external-write connector, no execution states, no offensive
   capability. R3/R4 actions exist in the registry only so denial can be tested.
+- Neo4j holds only the rebuildable graph projection. `packages/graph/store.py` is the only module that may
+  talk to it; every Cypher template must bind `tenant_id: $t` on every node and relationship pattern (a test
+  enforces this). Never build Cypher from caller input. Local Neo4j: `make neo4j` (needs `dockerd` running).
+- Policy is the Python engine in `packages/policy` by owner decision; do not introduce OPA.
 - PostgreSQL is canonical. Tenant access goes through `packages.core.db.tenant_conn` (sets `app.tenant_id`
   for RLS). Never query tenant tables through the owner connection in request paths.
 - Every new tenant table: add to `TENANT_TABLES` in a new migration (RLS + grants are applied there) and

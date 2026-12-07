@@ -13,7 +13,8 @@ APP_URL = os.environ.get("ACIP_TEST_DATABASE_URL",
 os.environ.update({
     "ACIP_ENV": "test", "ACIP_DATABASE_URL": APP_URL, "ACIP_DATABASE_ADMIN_URL": ADMIN_URL,
     "ACIP_INLINE_WORKER": "false", "ACIP_ARTIFACTS_DIR": tempfile.mkdtemp(prefix="acip-test-artifacts-"),
-    "ACIP_RATE_LIMIT_PER_MINUTE": "100000", "ACIP_AGENT_PROVIDER": "mock", "ACIP_ALLOW_LIVE_FEEDS": "false",
+    "ACIP_RATE_LIMIT_PER_MINUTE": "100000",
+    "ACIP_NEO4J_URI": os.environ.get("ACIP_TEST_NEO4J_URI", "bolt://localhost:7687"), "ACIP_AGENT_PROVIDER": "mock", "ACIP_ALLOW_LIVE_FEEDS": "false",
 })
 
 import pytest  # noqa: E402
@@ -28,6 +29,7 @@ from packages.core.provision import ensure_tenant, ensure_user  # noqa: E402
 from workers.outbox import drain  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
+CREATED_TENANTS: list[str] = []
 ROLES = ["analyst", "approver", "tenant_admin", "auditor", "viewer"]
 
 
@@ -39,6 +41,11 @@ def migrated_db():
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
     yield
+    # The PostgreSQL test database is rebuilt every session; remove this session's tenants from the
+    # shared Neo4j instance too, so test graphs do not accumulate next to development data.
+    from packages.graph.projection import clear_tenant
+    for tid in CREATED_TENANTS:
+        clear_tenant(tid)
 
 
 @pytest.fixture(scope="session")
@@ -57,6 +64,7 @@ class Tenant:
         self.client, (self.admin, self.app) = client, engines
         self.slug = f"t-{label}-{uuid.uuid4().hex[:8]}"
         self.id = ensure_tenant(self.admin, self.slug, f"Test tenant {label}", is_demo=True)
+        CREATED_TENANTS.append(self.id)
         self.users = {r: ensure_user(self.admin, self.id, f"{r}@{self.slug}.example", r, r) for r in ROLES}
         self._tokens: dict[str, str] = {}
 

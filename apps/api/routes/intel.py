@@ -16,6 +16,7 @@ from packages.detection.rules import RULES
 from packages.domain.contracts import ScenarioCreate
 from packages.graph import query as gq
 from packages.graph.projection import reconcile
+from packages.graph.store import GraphUnavailable, get_store
 from packages.policy.engine import POLICY_VERSION
 from packages.risk.scenario import simulate
 from packages.risk.scoring import MODEL_VERSION, WEIGHTS
@@ -38,6 +39,10 @@ def ready(settings: Settings = Depends(get_settings)):
             checks["schema"] = "ok" if scalar(conn, "SELECT to_regclass('public.audit_log') IS NOT NULL") else "not migrated"
     except Exception:  # noqa: BLE001
         checks["database"] = "unreachable"
+    try:
+        checks["graph"] = "ok" if get_store(settings).ping() else "failed"
+    except Exception:  # noqa: BLE001
+        checks["graph"] = "unreachable"
     ok = all(v == "ok" for v in checks.values())
     return JSONResponse({"status": "ready" if ok else "not_ready", "checks": checks}, 200 if ok else 503)
 
@@ -147,11 +152,21 @@ def sync(connector_id: str, ctx: Ctx = Depends(get_ctx)):
 
 
 # ---- graph ----------------------------------------------------------------------------------
+def _graph(call):
+    """The graph is a projection in a separate store: when it is down, say so instead of
+    returning an empty graph that would read as 'nothing is connected'."""
+    try:
+        return call()
+    except GraphUnavailable:
+        raise ApiError(503, "graph_unavailable", "The graph store is unavailable or the query timed out. "
+                       "Other data is unaffected; retry shortly.") from None
+
+
 @router.get("/graph/nodes")
 def graph_nodes(ctx: Ctx = Depends(get_ctx), label: str | None = None, q: str | None = Query(default=None, max_length=100),
                 limit: int = 50):
     ctx.require("tenant.read")
-    return {"items": gq.search_nodes(ctx.conn, label, q, limit)}
+    return {"items": _graph(lambda: gq.search_nodes(ctx.tenant_id, label, q, limit, get_store(ctx.settings)))}
 
 
 @router.get("/graph/neighborhood")
@@ -160,7 +175,7 @@ def graph_neighborhood(node_key: str = Query(max_length=200), ctx: Ctx = Depends
                        limit: int = Query(default=gq.DEFAULT_LIMIT, ge=1, le=gq.MAX_LIMIT),
                        rel: list[str] | None = Query(default=None)):
     ctx.require("tenant.read")
-    result = gq.neighborhood(ctx.conn, node_key, hops, limit, rel)
+    result = _graph(lambda: gq.neighborhood(ctx.tenant_id, node_key, hops, limit, rel, get_store(ctx.settings)))
     if result is None:
         raise ApiError(404, "not_found", "Graph node not found.")
     return result
@@ -169,7 +184,7 @@ def graph_neighborhood(node_key: str = Query(max_length=200), ctx: Ctx = Depends
 @router.get("/graph/reconcile")
 def graph_reconcile(ctx: Ctx = Depends(get_ctx)):
     ctx.require("tenant.read")
-    return reconcile(ctx.conn)
+    return _graph(lambda: reconcile(ctx.conn, ctx.tenant_id, get_store(ctx.settings)))
 
 
 # ---- risk -----------------------------------------------------------------------------------

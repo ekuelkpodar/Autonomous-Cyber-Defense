@@ -27,8 +27,9 @@ def test_t02_event_replay_creates_no_duplicate_events_or_alerts(tenant_a):
     assert len(tenant_a.get("/findings").json()["items"]) == 1
     with tenant_a.conn() as c:
         assert scalar(c, "SELECT count(*) FROM alert_events") == 7
-        assert scalar(c, "SELECT count(*) FROM graph_edges") == scalar(
-            c, "SELECT count(*) FROM (SELECT DISTINCT src_key, rel, dst_key FROM graph_edges) x")
+        from packages.graph.projection import reconcile
+        state = reconcile(c, tenant_a.id)   # replay produced no duplicate or stale graph rows
+        assert state["consistent"] and state["projected_edges"] == state["source_edges"] > 0
 
 
 def test_t02_feed_replay_is_idempotent(tenant_a):

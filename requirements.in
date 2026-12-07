@@ -8,6 +8,7 @@ pyjwt
 pyyaml
 uvicorn
 httpx
+neo4j>=5.26,<6
 # dev / test
 pytest
 hypothesis

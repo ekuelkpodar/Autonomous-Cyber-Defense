@@ -55,8 +55,9 @@ TOOL_OVERRIDES = {
     88: {"integration_status": "fixture-tested", "kind": "data source", "integration_mode": "public API import",
          "notes": "Bundled SUBSET of 14 public CVE records retrieved 2026-12-06; see fixtures/public/nvd/SNAPSHOT.json. "
                   "Uses data from the NVD API but is not endorsed or certified by the NVD."},
-    96: {"notes": "Policy is a deterministic Python engine in the MVP; OPA/Rego deferred (ADR 0003)."},
-    80: {"notes": "Graph projection is stored in PostgreSQL in the MVP; Neo4j deferred (ADR 0002)."},
+    96: {"notes": "Not adopted: policy is a deterministic Python engine by owner decision (ADR 0003)."},
+    80: {"integration_status": "fixture-tested", "kind": "graph database", "integration_mode": "rebuildable projection store",
+         "notes": "Neo4j 5.26 Community holds the tenant-scoped graph projection (ADR 0002). Tested with synthetic tenants only."},
 }
 PRIORITY = {"CISA KEV": 1, "MITRE ATT&CK": 2, "MITRE D3FEND": 3, "Neo4j": 4, "OpenCTI": 5, "MISP": 6, "Malcolm": 7,
             "Wazuh": 8, "Suricata": 9, "Velociraptor": 10, "CSET": 11, "Apache NiFi": 12, "Ghidra": 13,

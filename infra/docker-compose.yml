@@ -1,6 +1,6 @@
 # LOCAL DEVELOPMENT ONLY. Development credentials below are placeholders the API refuses in
 # production mode. The database is on a private network with no published port; the API is
-# published on localhost only.
+# published on localhost only. Neo4j (the graph projection) is likewise on the private network only.
 name: acip
 services:
   db:
@@ -17,6 +17,19 @@ services:
       timeout: 3s
       retries: 20
     deploy: {resources: {limits: {memory: 1g}}}
+  graph:
+    image: neo4j:5.26-community
+    environment:
+      NEO4J_AUTH: neo4j/acip_neo4j_dev
+      NEO4J_server_memory_heap_max__size: 512m
+    volumes: [graphdata:/data]
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p acip_neo4j_dev 'RETURN 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    deploy: {resources: {limits: {memory: 1g}}}
   api:
     build: {context: .., dockerfile: infra/Dockerfile}
     environment:
@@ -24,11 +37,13 @@ services:
       ACIP_DATABASE_URL: postgresql+psycopg://acip_app:acip_app_dev@db:5432/acip
       ACIP_DATABASE_ADMIN_URL: postgresql+psycopg://acip_owner:acip_owner_dev@db:5432/acip
       ACIP_APP_DB_PASSWORD: acip_app_dev
+      ACIP_NEO4J_URI: bolt://graph:7687
+      ACIP_NEO4J_PASSWORD: acip_neo4j_dev
       ACIP_ARTIFACTS_DIR: /app/var/artifacts
       ACIP_INLINE_WORKER: "true"
     # Migrations create the non-owner application role, so they run before the server starts.
     command: ["sh", "-c", "python -m alembic upgrade head && python -m uvicorn apps.api.main:app --host 0.0.0.0 --port 8000"]
-    depends_on: {db: {condition: service_healthy}}
+    depends_on: {db: {condition: service_healthy}, graph: {condition: service_healthy}}
     ports: ["127.0.0.1:8000:8000"]
     volumes: [artifacts:/app/var]
     networks: [internal, edge]
@@ -43,4 +58,5 @@ networks:
   edge: {}
 volumes:
   dbdata: {}
+  graphdata: {}
   artifacts: {}

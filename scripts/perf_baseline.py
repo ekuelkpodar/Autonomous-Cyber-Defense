@@ -151,10 +151,15 @@ result["events_per_s_import"] = round(args.events / max(result["timings_s"]["imp
 with tenant_conn(appdb, tid) as c:
     result["rows"] = {t: scalar(c, f"SELECT count(*) FROM {t}") for t in  # noqa: S608 - fixed table names
                       ("assets", "software_components", "events", "vulnerability_findings", "alerts",
-                       "risk_assessments", "graph_nodes", "graph_edges")}
+                       "risk_assessments")}
     a_alert = scalar(c, "SELECT asset_id FROM alerts ORDER BY priority DESC NULLS LAST LIMIT 1")
     a_find = scalar(c, "SELECT asset_id FROM vulnerability_findings LIMIT 1")
     svc = scalar(c, "SELECT id FROM business_services ORDER BY external_id LIMIT 1")
+
+from packages.graph.store import Q_COUNTS, get_store  # noqa: E402
+
+graph = get_store(s).read(tid, Q_COUNTS)[0]
+result["rows"].update(graph_nodes=graph["nodes"], graph_edges=graph["edges"])
 
 # ---- idempotent re-projection (the cost paid on every later change) -----------------------------
 post("/imports/assets", {"data_label": "synthetic", "source": "synthetic-fixture:perf", "assets": [asset(0)]})

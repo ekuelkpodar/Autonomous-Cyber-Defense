@@ -56,7 +56,7 @@ try {
     throw new Error("expected 3 alerts");
   });
   await page.getByText("6 authentication failures in 10 minutes").click();
-  await page.getByText("6 failure events >= threshold 5").waitFor();
+  await page.getByText("6 failure events within 10 minutes >= threshold 5").waitFor();
   await shot("02-alerts");
 
   step("overview counts match what was imported");

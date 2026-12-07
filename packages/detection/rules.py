@@ -17,10 +17,11 @@ class Rule:
     description: str
 
 
-AUTH_BURST = Rule("auth-failure-burst", "1", "Repeated authentication failures on a known asset",
+AUTH_BURST = Rule("auth-failure-burst", "2", "Repeated authentication failures on a known asset",
                   "event/1.0 authentication", 600,
-                  "At least 5 authentication failures on one known asset within one 10-minute "
-                  "event-time window (tumbling, UTC-aligned).")
+                  "At least 5 authentication failures on one known asset within any 10-minute span of event "
+                  "time (sliding, not aligned to the clock). Failures less than 10 minutes apart form one "
+                  "episode, and an episode raises one alert that grows as events arrive.")
 KEV_FINDING = Rule("kev-finding", "1", "Verified finding matches the KEV catalog",
                    "vulnerability_finding(status=open) + vulnerabilities.kev_listed", None,
                    "A confirmed (not candidate) inventory finding references a KEV-listed vulnerability.")
@@ -45,25 +46,55 @@ def dedup_key(tenant_id: str, rule: Rule, asset_id: str, window: datetime | None
     return sha256_bytes("|".join(parts).encode())
 
 
-def eval_auth_burst(tenant_id: str, asset_id: str, win: datetime,
-                    events: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """``events``: all authentication failures for the asset inside [win, win+10m)."""
-    end = win + timedelta(seconds=AUTH_BURST.window_seconds or 0)
-    hits = [e for e in events if e["event_class"] == "authentication" and e["outcome"] == "failure"
-            and win <= e["observed_at"] < end]
-    if len(hits) < AUTH_BURST_THRESHOLD:
-        return None
-    sev = "high" if len(hits) >= AUTH_BURST_HIGH else "medium"
+def burst_episodes(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Group one asset's authentication failures into episodes and keep those that reach the
+    threshold. An episode is a maximal run of failures in which consecutive events are less than
+    the window apart; ``peak`` is the largest number of its events inside any half-open window
+    [t, t + 10 min). Any 5 failures closer together than 10 minutes therefore always alert,
+    wherever they fall on the clock. Order of the input does not matter."""
+    span = timedelta(seconds=AUTH_BURST.window_seconds or 600)
+    hits = sorted((e for e in events if e["event_class"] == "authentication" and e["outcome"] == "failure"),
+                  key=lambda e: (e["observed_at"], str(e["id"])))
+    runs: list[list[dict[str, Any]]] = []
+    for e in hits:
+        if runs and e["observed_at"] - runs[-1][-1]["observed_at"] < span:
+            runs[-1].append(e)
+        else:
+            runs.append([e])
+    out = []
+    for run in runs:
+        peak, peak_start, lo = 0, run[0]["observed_at"], 0
+        for hi, e in enumerate(run):
+            while e["observed_at"] - run[lo]["observed_at"] >= span:
+                lo += 1
+            if hi - lo + 1 > peak:
+                peak, peak_start = hi - lo + 1, run[lo]["observed_at"]
+        if peak >= AUTH_BURST_THRESHOLD:
+            out.append({"start": run[0]["observed_at"], "end": run[-1]["observed_at"], "events": run,
+                        "peak": peak, "peak_start": peak_start})
+    return out
+
+
+def eval_auth_burst(tenant_id: str, asset_id: str, episode: dict[str, Any],
+                    existing_key: str | None = None) -> dict[str, Any]:
+    """Alert candidate for one episode from ``burst_episodes``. ``existing_key`` is the dedup key of
+    the alert already raised for this episode, if any: the episode's first event can change when
+    late events arrive, so the key is fixed when the alert is first created and reused afterwards."""
+    peak, total = episode["peak"], len(episode["events"])
+    sev = "high" if peak >= AUTH_BURST_HIGH else "medium"
     return {
         "rule": AUTH_BURST, "severity": sev, "asset_id": asset_id,
-        "dedup_key": dedup_key(tenant_id, AUTH_BURST, asset_id, win, "authentication", "failure"),
-        "title": f"{len(hits)} authentication failures in 10 minutes",
-        "window_start": win, "window_end": end,
-        "reasons": [f"{len(hits)} failure events >= threshold {AUTH_BURST_THRESHOLD}",
-                    f"severity {sev}: high at >= {AUTH_BURST_HIGH} events"],
-        "event_ids": sorted(str(e["id"]) for e in hits),
-        "evidence": {"event_count": len(hits),
-                     "evidence_query": "events where asset, class=authentication, outcome=failure, in window"},
+        "dedup_key": existing_key or dedup_key(tenant_id, AUTH_BURST, asset_id, episode["start"],
+                                               "authentication", "failure"),
+        "title": f"{peak} authentication failures in 10 minutes",
+        "window_start": episode["start"], "window_end": episode["end"],
+        "reasons": [f"{peak} failure events within 10 minutes >= threshold {AUTH_BURST_THRESHOLD}",
+                    f"severity {sev}: high at >= {AUTH_BURST_HIGH} events within 10 minutes",
+                    f"episode of {total} failures with no gap of 10 minutes or more"],
+        "event_ids": sorted(str(e["id"]) for e in episode["events"]),
+        "evidence": {"event_count": total, "peak_count": peak, "peak_window_start": episode["peak_start"].isoformat(),
+                     "episode_start": episode["start"].isoformat(), "episode_end": episode["end"].isoformat(),
+                     "evidence_query": "events where asset, class=authentication, outcome=failure, in episode"},
     }
 
 

@@ -19,16 +19,19 @@ evidence-linked timeline → rebuildable knowledge-graph projection → explaina
 dependency what-if simulation → a bounded mock "agent" summary with evidence citations →
 policy-governed plan → simulate → independent approval → re-verification → signed evidence export.
 All of it is tenant-isolated by PostgreSQL row-level security and written to a hash-chained audit log.
+The graph projection lives in Neo4j, where isolation is enforced by fixed, tested query templates.
 
 ## Quick start (local PostgreSQL: the verified path)
 
-Prerequisites: Python 3.12+, Node 20.19+ (or 22.12+), PostgreSQL 16 reachable on `localhost:5432`.
+Prerequisites: Python 3.12+, Node 20.19+ (or 22.12+), PostgreSQL 16 reachable on `localhost:5432`, and
+Neo4j 5.26 on `localhost:7687` (`make neo4j` starts one in Docker).
 
 ```bash
 # one-time: an owner role and two databases (dev credentials; change for anything shared)
 psql -U postgres -c "CREATE ROLE acip_owner LOGIN CREATEROLE PASSWORD 'acip_owner_dev'" \
                  -c "CREATE DATABASE acip OWNER acip_owner" -c "CREATE DATABASE acip_test OWNER acip_owner"
 
+make neo4j         # graph projection store (Docker); skip if you already run Neo4j 5.26
 make bootstrap     # venv, locked deps, web build, .env from .env.example
 make migrate       # schema + row-level security + non-owner app role
 make seed-demo     # two isolated synthetic tenants
@@ -66,6 +69,7 @@ the [runbook](docs/runbook.md#building-behind-a-tls-inspecting-proxy).
 | `make catalog` | regenerate the capability / tool registries and matrix |
 | `make perf` | performance baseline on a generated 10k-asset / 100k-event tenant (scratch database) |
 | `make restore-drill` | back up, restore into a scratch database and verify (needs a backup role) |
+| `make neo4j` / `make graph-rebuild` | start a local Neo4j / rebuild every tenant's graph projection from PostgreSQL |
 
 ## Repository map
 
@@ -77,7 +81,7 @@ packages/core/       db/RLS helpers, audit chain, outbox, cases, evidence export
 packages/domain/     typed contracts, plan state machine
 packages/connectors/ connector contract, KEV / NVD / EPSS / synthetic feeds, CPE parsing, allowlisted fetch, ingestion
 packages/detection/  deterministic rules, version-aware matcher, detection engine
-packages/graph/      projection, bounded queries
+packages/graph/      Neo4j store (fixed Cypher templates), projection, bounded queries
 packages/risk/       priority scoring, dependency scenario simulation
 packages/agents/     agent contracts, gateway, redaction, mock provider
 packages/policy/     default-deny policy engine, action registry
