@@ -13,6 +13,7 @@ from packages.core.audit import audit
 from packages.core.db import get_engine, jdump, one, plain, rows, scalar
 from packages.core.outbox import enqueue
 from packages.detection import attack
+from packages.detection.evaluation import evaluate_rules
 from packages.detection.rules import RULES
 from packages.domain.contracts import ScenarioCreate
 from packages.graph import query as gq
@@ -64,6 +65,13 @@ def tools(ctx: Ctx = Depends(get_ctx)):
 def detection_rules(ctx: Ctx = Depends(get_ctx)):
     ctx.require("reference.read")
     return {"items": [r.__dict__ for r in RULES]}
+
+
+@router.get("/detection-rules/evaluation")
+def detection_rule_evaluation(ctx: Ctx = Depends(get_ctx)):
+    """Rule quality estimated from this tenant's analyst dispositions; see the caveats in the response."""
+    ctx.require("tenant.read")
+    return evaluate_rules(ctx.conn)
 
 
 @router.get("/techniques")

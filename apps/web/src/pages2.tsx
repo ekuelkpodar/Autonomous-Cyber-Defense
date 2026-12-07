@@ -13,8 +13,10 @@ export function Alerts({ me }: P) {
   const [picked, setPicked] = useState<string[]>([]);
   const q = useFetch(`/alerts${qs(f)}`);
   const detail = useFetch(sel ? `/alerts/${sel}` : null);
+  const quality = useFetch("/detection-rules/evaluation");
   const act = useAction();
-  const triage = (a: any, body: object) => act.run(async () => { await api(`/alerts/${a.id}`, { method: "PATCH", body: { ...body, expected_version: a.version } }); q.reload(); detail.reload(); return "Alert updated."; });
+  const triage = (a: any, body: object) => act.run(async () => { await api(`/alerts/${a.id}`, { method: "PATCH", body: { ...body, expected_version: a.version } }); q.reload(); detail.reload(); quality.reload(); return "Alert updated."; });
+  const share = (r: any) => r.true_positive_share === null ? "—" : `${Math.round(r.true_positive_share * 100)}% (95% interval ${Math.round(r.true_positive_share_interval_95[0] * 100)}–${Math.round(r.true_positive_share_interval_95[1] * 100)}%)`;
   const open = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
     const fd = new FormData(ev.currentTarget);
@@ -77,6 +79,12 @@ export function Alerts({ me }: P) {
             <h3>Evidence ({a.events.length} event(s))</h3>
             {a.events.length ? <ul className="small">{a.events.map((e: any) => <li key={e.id}>{when(e.observed_at)} · {e.event_class} {e.outcome} · <code>{e.evidence_ref}</code> <Label v={e.classification} /></li>)}</ul>
               : <p className="muted small">No raw events; derived from finding {JSON.stringify(a.evidence)}.</p>}
+            {a.labels.length > 0 && (
+              <>
+                <h3>Judgements</h3>
+                <ul className="small">{a.labels.map((l: any, i: number) => <li key={l.id}><State v={l.disposition} /> {when(l.created_at)} · {l.labelled_by ?? "unknown user"}{l.note ? ` · ${l.note}` : ""}{i > 0 ? " (superseded)" : ""}</li>)}</ul>
+              </>
+            )}
             {isAnalyst(me) && a.status !== "closed" && (
               <div className="actions wrap">
                 {a.status === "open" && <button disabled={act.busy} onClick={() => triage(a, { status: "acknowledged" })}>Acknowledge</button>}
@@ -88,6 +96,27 @@ export function Alerts({ me }: P) {
           </>
         )}</Async></aside>}
       </div>
+      <h2>Rule quality from analyst judgements</h2>
+      <Async q={quality}>{(d) => (
+        <>
+          <Table caption="Rule quality" rows={d.items.map((r: any) => ({ ...r, id: `${r.rule_id}@${r.rule_version}` }))} cols={[
+            { h: "Rule", r: (r: any) => <>{r.title ?? r.rule_id}<br /><span className="muted">{r.rule_id}@{r.rule_version}{r.is_current_version ? "" : " (earlier version)"}</span></> },
+            { h: "Alerts", r: (r: any) => r.alerts }, { h: "Judged", r: (r: any) => r.labelled },
+            { h: "True positive", r: (r: any) => r.true_positive }, { h: "False positive", r: (r: any) => r.false_positive }, { h: "Benign", r: (r: any) => r.benign },
+            { h: "True-positive share of judged", r: (r: any) => share(r) },
+            { h: "Enough to act on", r: (r: any) => (r.sufficient ? "yes" : `no (fewer than ${d.min_labels} judged)`) }]} />
+          {d.items.filter((r: any) => r.threshold?.sweep.length).map((r: any) => (
+            <details key={r.rule_id} className="card"><summary>What a higher threshold would have kept: {r.rule_id} (now {r.threshold.current} {r.threshold.parameter})</summary>
+              <Table caption={`Threshold comparison for ${r.rule_id}`} rows={r.threshold.sweep.map((x: any) => ({ ...x, id: String(x.threshold) }))} cols={[
+                { h: "Threshold", r: (x: any) => `${x.threshold}${x.is_current ? " (current)" : ""}` }, { h: "Judged alerts kept", r: (x: any) => x.alerts_kept },
+                { h: "True positives kept", r: (x: any) => x.true_positives_kept }, { h: "True positives lost", r: (x: any) => x.true_positives_dropped },
+                { h: "Other alerts kept", r: (x: any) => x.not_true_positive_kept }, { h: "True-positive share", r: (x: any) => share(x) }]} />
+              <p className="muted small">{r.threshold.note}</p>
+            </details>
+          ))}
+          <ul className="muted small">{d.caveats.map((c: string) => <li key={c}>{c}</li>)}</ul>
+        </>
+      )}</Async>
     </Page>
   );
 }

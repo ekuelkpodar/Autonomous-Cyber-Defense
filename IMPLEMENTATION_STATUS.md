@@ -25,8 +25,8 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **120 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **31 passed** (89 deselected) |
+| Python tests | `make test` | **123 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **31 passed** (92 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |
@@ -148,8 +148,12 @@ Correctness and scale
     not a statement that it is deployed or sufficient. Countermeasures are not linked to the tenant's
     controls. Shared reference data loaded by one tenant appears in another tenant's graph only at that
     tenant's next projection; the reconcile check reports the difference until then.
-9. Detection rules, thresholds and the priority formula have not been evaluated against real analyst
-   dispositions; false-positive rates are unknown.
+9. Analyst dispositions are now kept as append-only labelled data and summarised per rule version
+   (`rule-evaluation-1.0`): share judged true positive with a 95% interval, and for the burst rule what
+   a higher threshold would have kept. **No real dispositions exist yet**, so false-positive rates are
+   still unknown; the mechanism is tested on synthetic alerts only. It cannot measure missed activity
+   (no recall), cannot evaluate a lower threshold, does not change any rule, and does not cover the
+   priority formula.
 10. Performance was measured once with a single client (docs/performance.md): reads are inside the
     targets at 10,000 assets / 100,000 events, but nothing was measured under concurrency. Projection,
     finding matching and risk recomputation still read a whole tenant on every change. Matching no longer
@@ -181,7 +185,7 @@ Operations
 
 ## 6. Next prioritized backlog
 
-Done in Phase 2 so far: controls, obligations, evidence states, second-person review, compliance export (T15); controls scoped to assets, with reviewed status feeding the risk score; CycloneDX SBOM import; ATT&CK and D3FEND subsets with technique ↔ countermeasure edges; offline NVD file import and tenant product aliases.
+Done in Phase 2 so far: controls, obligations, evidence states, second-person review, compliance export (T15); controls scoped to assets, with reviewed status feeding the risk score; CycloneDX SBOM import; ATT&CK and D3FEND subsets with technique ↔ countermeasure edges; offline NVD file import and tenant product aliases; analyst dispositions as labelled data with a per-rule quality summary.
 
 Done since the first pass: Compose demo run (T01), performance baseline with the two worst write paths
 fixed, NVD CPE applicability and EPSS, backup/restore drill (T18), dependency audit in CI, graph projection
@@ -194,7 +198,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 | 3 | Full ATT&CK and D3FEND offline import; map more rules to techniques; link countermeasures to tenant controls | 006, 010, 096 | Subsets with one mapped rule exist; coverage is the gap |
 | 4 | OSV (package-URL keyed) vulnerability source so SBOM components match without a CPE; SBOM signature and hash verification | 066, 067 | SBOM import exists, but most packages cannot be matched yet |
 | 5 | Concurrent load test; make finding matching and risk recomputation proportional to the change | 097, 010 | The baseline is single-client only |
-| 6 | Record analyst dispositions as labelled data; evaluate rule thresholds against them | 004 | Detection quality is still unmeasured |
+| 6 | Collect real dispositions and act on them: a reviewed process for changing a threshold; replay stored events against a candidate rule version; evaluate the priority formula | 004 | The measurement exists but has no real data behind it |
 | 7 | CI: build the image and run the Compose demo; secret scan, SBOM, license check | — | Remaining release-gate tooling |
 | 8 | OpenTelemetry traces and metrics (ingestion lag, backlog, projection delay, policy denials) | — | Observability gap |
 | 9 | Use Neo4j for what it is good at: variable-length path queries, blast-radius and dependency paths; decide on per-tenant graph databases | 010, 097 | The move only replaced the store so far |

@@ -106,13 +106,15 @@
    "acceptance_criterion": "Deduplicated prioritized alerts with reasons",
    "acceptance_tests": [
     "T02",
-    "T05"
+    "T05",
+    "tests/test_rule_evaluation.py"
    ],
    "implementation": [
     "packages/detection/engine.py",
-    "packages/detection/rules.py"
+    "packages/detection/rules.py",
+    "packages/detection/evaluation.py"
    ],
-   "limitations": ""
+   "limitations": "Three rules. Analyst dispositions are kept as labelled data and summarised per rule with sample size and interval, but no real dispositions exist, so rule quality is unmeasured. No recall estimate; thresholds are not changed automatically."
   },
   {
    "id": "005",

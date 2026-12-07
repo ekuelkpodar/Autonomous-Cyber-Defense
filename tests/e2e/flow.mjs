@@ -50,7 +50,7 @@ try {
     for (let i = 0; i < 40; i++) {
       await page.reload(); await page.getByRole("heading", { name: "Alert triage" }).waitFor();
       await page.waitForLoadState("networkidle");
-      if ((await page.locator("tbody tr").count()) === 3) return;
+      if ((await page.getByRole("table", { name: "Alerts", exact: true }).locator("tbody tr").count()) === 3) return;
       await page.waitForTimeout(500);
     }
     throw new Error("expected 3 alerts");
@@ -59,6 +59,13 @@ try {
   await page.getByText("6 failure events within 10 minutes >= threshold 5").waitFor();
   await page.getByRole("link", { name: "T1110" }).waitFor();
   await page.getByText(/D3FEND countermeasures published for this technique/).waitFor();
+  step("an analyst judgement is recorded and shown as too few to act on");
+  await page.getByRole("button", { name: "Confirm true positive" }).click();
+  await page.getByText("Alert updated.").waitFor();
+  await page.getByRole("heading", { name: "Judgements", exact: true }).waitFor();
+  const quality = page.getByRole("table", { name: "Rule quality" }).getByRole("row", { name: /auth-failure-burst@2/ });
+  await quality.getByText("100% (95% interval 21–100%)").waitFor();
+  await quality.getByText("no (fewer than 30 judged)").waitFor();
   await shot("02-alerts");
 
   step("overview counts match what was imported");

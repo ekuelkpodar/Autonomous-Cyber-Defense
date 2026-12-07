@@ -61,6 +61,10 @@ def get_alert(alert_id: str, ctx: Ctx = Depends(get_ctx)):
                                            e.evidence_ref, e.classification FROM events e
                                     JOIN alert_events ae ON ae.event_id = e.id WHERE ae.alert_id = :a
                                     ORDER BY e.observed_at""", a=a["id"])
+    a["labels"] = rows(ctx.conn, """SELECT l.id, l.disposition, l.note, l.created_at, l.rule_version, l.features,
+                                           u.email AS labelled_by
+                                    FROM alert_labels l LEFT JOIN users u ON u.id = l.labelled_by
+                                    WHERE l.alert_id = :a ORDER BY l.created_at DESC, l.id DESC""", a=a["id"])
     a["techniques"] = attack.for_rule(ctx.conn, a["rule_id"], a["rule_version"])
     a["technique_note"] = attack.DISCLAIMER
     return a
@@ -83,6 +87,15 @@ def patch_alert(alert_id: str, body: AlertPatch, ctx: Ctx = Depends(get_ctx)):
                 m=body.suppress_minutes)
     if after is None:
         raise ApiError(409, "conflict", "The alert changed since you loaded it. Reload and retry.")
+    if body.disposition is not None and body.disposition != before["disposition"]:
+        # Every changed judgement is kept as labelled data, with what the rule measured at that moment.
+        features = {k: after["evidence"][k] for k in ("peak_count", "event_count") if k in after["evidence"]}
+        execute(ctx.conn, """INSERT INTO alert_labels (tenant_id, alert_id, rule_id, rule_version, disposition, note,
+                               labelled_by, features)
+                             VALUES (:t, :a, :r, :v, :d, :n, :u, CAST(:f AS jsonb))""",
+                t=ctx.tenant_id, a=after["id"], r=after["rule_id"], v=after["rule_version"], d=body.disposition,
+                n=body.disposition_note, u=ctx.user_id,
+                f=jdump({**features, "severity": after["severity"], "kev_escalation": after["kev_escalation"]}))
     audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="alert.triage", object_type="alert",
           object_id=str(before["id"]), before={"status": before["status"], "disposition": before["disposition"]},
           after={"status": after["status"], "disposition": after["disposition"]}, correlation_id=ctx.request_id)
