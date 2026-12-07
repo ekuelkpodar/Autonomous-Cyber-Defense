@@ -19,13 +19,10 @@ def otel(engines):
     spans, reader = InMemorySpanExporter(), InMemoryMetricReader()
     telemetry.configure("acip-test", spans, reader, batch=False)
     _admin, app = engines
-
-    def backlog():
-        with app.connect() as c:
-            return rows(c, "SELECT * FROM outbox_stats()")
-    telemetry.set_backlog_source(backlog)
+    telemetry.use_database(app)
     yield spans, reader
     telemetry.set_backlog_source(None)
+    telemetry.set_feed_source(None)
     telemetry.shutdown()
 
 
@@ -193,3 +190,55 @@ def test_otlp_http_export_reaches_a_local_receiver(tenant_a):
     metric_names = {m.name for body in got["/v1/metrics"] for rm in ExportMetricsServiceRequest.FromString(body).resource_metrics
                     for sm in rm.scope_metrics for m in sm.metrics}
     assert {"acip.http.server.requests", "acip.http.server.duration", "acip.policy.decisions"} <= metric_names
+
+
+def test_worker_spans_join_the_trace_of_the_request_that_queued_the_work(tenant_a, otel):
+    """One trace from the import request through detection to the projection it caused."""
+    spans, _reader = otel
+    tenant_a.seed(events=False)
+    spans.clear()
+    import json as _json
+    from pathlib import Path
+    events = _json.loads(Path("fixtures/synthetic/demo_a_events.json").read_text())["events"]
+    for e in events:
+        e["tenant_id"] = tenant_a.slug
+    assert tenant_a.post("/imports/events", {"events": events}).status_code == 201
+    with tenant_a.conn() as c:
+        queued = rows(c, "SELECT topic, trace_context FROM outbox WHERE status = 'pending'")
+    assert queued and all(q["trace_context"] and len(q["trace_context"]) == 55 for q in queued)
+    tenant_a.drain()
+    done = spans.get_finished_spans()
+    request = next(s for s in done if s.name == "POST /api/v1/imports/events")
+    detect = next(s for s in done if s.name == "outbox detect.events")
+    project = next(s for s in done if s.name == "outbox graph.project")
+    # Detection was queued by the request; the projection was queued by detection.
+    assert detect.context.trace_id == request.context.trace_id and detect.parent.span_id == request.context.span_id
+    assert project.context.trace_id == request.context.trace_id and project.parent.span_id == detect.context.span_id
+    # With telemetry off nothing is stored.
+    telemetry.shutdown()
+    with tenant_a.conn() as c:
+        enqueue(c, tenant_a.id, "test.untraced", {})
+        assert rows(c, "SELECT trace_context FROM outbox WHERE topic = 'test.untraced'") == [{"trace_context": None}]
+        execute(c, "DELETE FROM outbox WHERE topic = 'test.untraced'")
+
+
+def test_plan_agent_export_and_feed_age_are_measured(tenant_a, otel):
+    _spans, reader = otel
+    tenant_a.seed()
+    alerts = tenant_a.get("/alerts").json()["items"]
+    inc = tenant_a.post("/incidents", {"title": "Telemetry", "severity": "low", "alert_ids": [alerts[0]["id"]]}).json()
+    assert tenant_a.post("/agent-runs", {"incident_id": inc["id"], "task_type": "incident_summary"}).status_code == 201
+    assert tenant_a.post("/exports", {"incident_id": inc["id"]}).status_code == 201
+    plan = tenant_a.post("/plans", {"incident_id": inc["id"], "action_type": "isolate_endpoint",
+                                    "target_asset_ids": [alerts[0]["asset_id"]], "rationale": "telemetry test",
+                                    "expected_outcome": "endpoint isolated", "rollback_description": "rejoin",
+                                    "idempotency_key": "telemetry-0001"}).json()
+    assert plan["state"] == "DENIED"
+    pts = points(reader)
+    assert total(pts, "acip.agent.runs", provider="mock") == 1 and total(pts, "acip.agent.tokens", provider="mock") > 0
+    assert total(pts, "acip.exports", outcome="created") == 1
+    # The external action is refused by policy, and that shows up as a denied transition.
+    assert total(pts, "acip.plan.transitions", state="DENIED", outcome="deny") == 1
+    assert total(pts, "acip.policy.decisions", kind="plan", outcome="deny", rule="class_ceiling") == 1
+    ages = {a["source"]: p.value for a, p in pts["acip.feed.dataset.age"]}
+    assert "synthetic-advisories" in ages and all(v >= 0 for v in ages.values())

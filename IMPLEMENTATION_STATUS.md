@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **166 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **168 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -192,8 +192,7 @@ Operations
     packages) and is unsigned; the licence gate trusts what each package declares; the image itself is
     not vulnerability-scanned; the secret scanner was run in CI only, never locally.
 14. OpenTelemetry traces and metrics exist but are off by default and were only run against a local
-    collector that prints them: no backend, dashboards, alert rules or SLOs, and request and worker traces
-    are not linked (docs/runbook.md, Telemetry). No retention/deletion job. Neo4j is a second service to operate;
+    collector that prints them: no backend, dashboards, alert rules or SLOs (docs/runbook.md, Telemetry). No retention/deletion job. Neo4j is a second service to operate;
     it is unmonitored beyond the readiness check, and PostgreSQL and Neo4j are only eventually consistent. The restore drill does not cover the
     artifacts directory or point-in-time recovery, and dumps are unencrypted.
 15. No production sign-in exists (OIDC is planned), so the platform cannot be deployed for real use.
@@ -220,7 +219,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 | 5 | Scope the projection for the remaining change types (incidents, plans, controls); load test from separate machines and for longer | 097, 010 | Whole-tenant projections remain for those changes; all load figures come from one shared machine |
 | 6 | Collect real dispositions and act on them: a reviewed process for changing a threshold; replay stored events against a candidate rule version; evaluate the priority formula | 004 | The measurement exists but has no real data behind it |
 | 7 | Scan the built image (base image and OS packages) and add them to the SBOM; sign the image and SBOM; pin base images by digest | 066, 067 | CI covers lockfile dependencies only |
-| 8 | Carry trace context through the outbox; add the missing measures (source freshness, plan states, agent tokens, export failures); dashboards and alert rules on a real backend | — | Telemetry is emitted but nothing consumes it yet |
+| 8 | Dashboards and alert rules on a real metrics and tracing backend; database and Neo4j server metrics | — | Telemetry is emitted but nothing consumes it yet |
 | 9 | Extend the path queries beyond services: identities that can reach an asset, findings on anything a service relies on; carry redundancy on the dependency edge so impact can use it; decide on per-tenant graph databases | 010, 097 | Impact and dependency paths exist for assets and services only, as plain reachability |
 | 10 | OIDC sign-in, tenant administration, asymmetric export signing, encrypted backups, artifacts restore | — | Phase 3 entry criteria |
 

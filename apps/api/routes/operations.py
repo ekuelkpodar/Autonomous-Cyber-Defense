@@ -9,7 +9,7 @@ from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
 from packages.agents import gateway
 from packages.agents.contracts import AgentRequest, EvidenceItem
 from packages.agents.providers import DisabledProvider, MockProvider, Provider
-from packages.core import cases
+from packages.core import cases, telemetry
 from packages.core.audit import audit, verify_chain
 from packages.core.db import execute, jdump, one, plain, rows
 from packages.core.outbox import enqueue_for_assets, enqueue_projection
@@ -308,8 +308,13 @@ def audit_verify(ctx: Ctx = Depends(get_ctx, scope="function")):
 def create_export(body: ExportCreate, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("export.create")
     get_or_404(ctx.conn, "incidents", body.incident_id, "Incident")
-    out = cases.export_incident(ctx.conn, ctx.tenant_id, ctx.tenant["slug"], ctx.user_id, body.incident_id,
-                                ctx.settings.artifacts_dir, ctx.settings.export_signing_key)
+    try:
+        out = cases.export_incident(ctx.conn, ctx.tenant_id, ctx.tenant["slug"], ctx.user_id, body.incident_id,
+                                    ctx.settings.artifacts_dir, ctx.settings.export_signing_key)
+    except Exception:
+        telemetry.count("acip.exports", outcome="failed")
+        raise
+    telemetry.count("acip.exports", outcome="created")
     out.pop("path")
     return out
 

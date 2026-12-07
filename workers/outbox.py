@@ -81,7 +81,8 @@ def run_once(engine: Engine, worker_id: str | None = None, limit: int = 20,
         # A topic nobody handles is reported under one label, so a bad message cannot create series.
         label = topic if topic in handlers else "unknown"
         try:
-            with telemetry.span(f"outbox {label}", kind="consumer", topic=label, **{
+            # Continues the trace of whatever queued the message, when that was recorded.
+            with telemetry.span(f"outbox {label}", kind="consumer", traceparent=msg.get("trace_context"), topic=label, **{
                     "acip.tenant_id": tenant_id, "acip.outbox.message_id": str(msg["id"]),
                     "acip.outbox.attempt": msg["attempts"]}), tenant_conn(engine, tenant_id) as conn:
                 handler = handlers.get(topic)
@@ -132,12 +133,7 @@ if __name__ == "__main__":
     s = get_settings()
     s.assert_safe()
     if telemetry.configure_from_settings(s, "acip-worker"):
-        _eng = get_engine(s.database_url)
-
-        def _backlog() -> list[dict[str, Any]]:
-            with _eng.connect() as c:
-                return rows(c, "SELECT * FROM outbox_stats()")
-        telemetry.set_backlog_source(_backlog)
+        telemetry.use_database(get_engine(s.database_url))
     ev = threading.Event()
     try:
         run_forever(get_engine(s.database_url), ev)

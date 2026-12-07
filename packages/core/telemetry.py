@@ -28,7 +28,7 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 ALLOWED_ATTRIBUTES = frozenset({
     "http.request.method", "http.route", "http.response.status_code", "status_class",
     "acip.request_id", "acip.tenant_id", "acip.outbox.message_id", "acip.outbox.attempt",
-    "topic", "outcome", "kind", "rule", "status", "source",
+    "topic", "outcome", "kind", "rule", "status", "source", "state", "provider",
 })
 # name -> (instrument type, unit, description). The only instruments that exist.
 COUNTERS = {
@@ -37,6 +37,10 @@ COUNTERS = {
     "acip.import.records": ("{record}", "Imported records by import kind and outcome (accepted, duplicate, quarantined)"),
     "acip.outbox.messages": ("{message}", "Outbox messages processed by topic and outcome"),
     "acip.feed.syncs": ("{sync}", "Reference feed syncs by source and status"),
+    "acip.plan.transitions": ("{transition}", "Action plan state changes by new state and decision (allow, deny)"),
+    "acip.agent.runs": ("{run}", "Agent gateway runs by provider and status (completed, review_required)"),
+    "acip.agent.tokens": ("{token}", "Tokens the agent gateway accounted for, by provider (an estimate for the mock provider)"),
+    "acip.exports": ("{export}", "Evidence exports by outcome (created, failed)"),
 }
 HISTOGRAMS = {
     "acip.http.server.duration": ("ms", "API request duration"),
@@ -47,6 +51,7 @@ HISTOGRAMS = {
 GAUGES = {
     "acip.outbox.backlog": ("{message}", "Outbox messages waiting or in progress, by topic and status"),
     "acip.outbox.oldest.age": ("s", "Age of the oldest waiting outbox message, by topic"),
+    "acip.feed.dataset.age": ("s", "Time since the newest loaded dataset of each reference source was retrieved"),
 }
 _propagator = TraceContextTextMapPropagator()
 _lock = threading.Lock()
@@ -58,6 +63,7 @@ class _State:
         self.instruments: dict[str, Any] = {}
         self.providers: tuple[Any, ...] = ()
         self.backlog: Callable[[], list[dict[str, Any]]] | None = None
+        self.feeds: Callable[[], list[dict[str, Any]]] | None = None
 
 
 _state = _State()
@@ -93,6 +99,8 @@ def configure(service_name: str, span_exporter: SpanExporter | None, metric_read
                                       unit=GAUGES["acip.outbox.backlog"][0], description=GAUGES["acip.outbox.backlog"][1])
         meter.create_observable_gauge("acip.outbox.oldest.age", callbacks=[_observe_oldest],
                                       unit=GAUGES["acip.outbox.oldest.age"][0], description=GAUGES["acip.outbox.oldest.age"][1])
+        meter.create_observable_gauge("acip.feed.dataset.age", callbacks=[_observe_feeds],
+                                      unit=GAUGES["acip.feed.dataset.age"][0], description=GAUGES["acip.feed.dataset.age"][1])
         _state.instruments, _state.providers = inst, (tp, mp)
         _state.tracer = tp.get_tracer("acip")
 
@@ -132,13 +140,39 @@ def set_backlog_source(fn: Callable[[], list[dict[str, Any]]] | None) -> None:
     _state.backlog = fn
 
 
-def _backlog_rows() -> list[dict[str, Any]]:
-    if _state.backlog is None:
+def set_feed_source(fn: Callable[[], list[dict[str, Any]]] | None) -> None:
+    """``fn`` returns rows {source, age_seconds}: shared reference data, no tenant."""
+    _state.feeds = fn
+
+
+def use_database(engine: Any) -> None:
+    """Read the gauges from this database. Both queries return aggregates without any tenant."""
+    from sqlalchemy import text
+
+    def read(sql: str) -> list[dict[str, Any]]:
+        with engine.connect() as conn:
+            return [dict(r) for r in conn.execute(text(sql)).mappings().all()]
+    set_backlog_source(lambda: read("SELECT * FROM outbox_stats()"))
+    set_feed_source(lambda: read("SELECT source_id AS source, extract(epoch FROM now() - max(retrieved_at))::float8 "
+                                 "AS age_seconds FROM reference_datasets GROUP BY source_id"))
+
+
+def _safe(fn: Callable[[], list[dict[str, Any]]] | None) -> list[dict[str, Any]]:
+    if fn is None:
         return []
     try:
-        return _state.backlog()
+        return fn()
     except Exception:  # noqa: BLE001 - a failed observation is a gap in the series, not an error for the caller
         return []
+
+
+def _backlog_rows() -> list[dict[str, Any]]:
+    return _safe(_state.backlog)
+
+
+def _observe_feeds(_: CallbackOptions) -> list[Observation]:
+    return [Observation(float(r["age_seconds"]), {"source": r["source"]})
+            for r in _safe(_state.feeds) if r["age_seconds"] is not None]
 
 
 def _observe_backlog(_: CallbackOptions) -> list[Observation]:
@@ -209,6 +243,15 @@ def span(name: str, kind: str = "internal", traceparent: str | None = None, **at
         except Exception as e:
             wrapped.fail(type(e).__name__)
             raise
+
+
+def current_traceparent() -> str | None:
+    """The W3C traceparent of the span in progress, to hand to work that continues elsewhere."""
+    if _state.tracer is None:
+        return None
+    carrier: dict[str, str] = {}
+    _propagator.inject(carrier)
+    return carrier.get("traceparent")
 
 
 def current_trace_id() -> str | None:

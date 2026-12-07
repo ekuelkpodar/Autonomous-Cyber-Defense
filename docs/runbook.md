@@ -178,19 +178,26 @@ docker compose -f infra/docker-compose.yml -f infra/docker-compose.observability
 | `acip.outbox.lag` (s) | topic | Queue-to-finish delay: for `graph.project` the projection delay, for `detect.events` the detection delay |
 | `acip.outbox.handler.duration` (ms) | topic | Handling time per message |
 | `acip.outbox.backlog`, `acip.outbox.oldest.age` (s) | topic, status | Worker backlog; alert on a growing backlog or any `dead` message |
+| `acip.feed.dataset.age` (s) | source | Source freshness: time since the newest loaded dataset was retrieved |
+| `acip.plan.transitions` | new state, decision | Plan states, including plans denied by policy |
+| `acip.agent.runs`, `acip.agent.tokens` | provider, status | Agent use. Token numbers are the gateway's own estimate; only the mock provider exists |
+| `acip.exports` | outcome (created, failed) | Evidence export failures |
 
 Spans: one per API request (named `METHOD route-template`, continuing an incoming `traceparent`) and
-one per outbox message (`outbox <topic>`). The request log line carries the `trace_id`.
+one per outbox message (`outbox <topic>`). The request log line carries the `trace_id`. A message
+remembers the trace of whatever queued it, so one trace runs from an import request through detection
+to the graph projection it caused.
 
 Limits to know before relying on it:
 
-- A request span and the worker spans for the work it queued are separate traces: the trace context is
-  not carried through the outbox.
+- When a queued message is merged with an identical one already waiting, the work appears only in the
+  trace of the request that queued it first.
 - Counters are incremented when the code runs, not when its transaction commits, so a rolled-back
   import is still counted.
 - With several API processes each reports the same backlog gauge; aggregate with max, not sum.
-- Not measured: source freshness as a gauge, alert precision, plan states, agent token use, export
-  failures. There are no dashboards, alert rules or SLOs, and no database or Neo4j server metrics.
+- Not measured: alert precision (the labelled-data summary is an API, not a metric), and a failed
+  export is counted only when the request itself fails. There are no dashboards, alert rules or SLOs,
+  and no database or Neo4j server metrics.
 - Tested against in-memory exporters, a local OTLP receiver in the test suite, and once by hand with
   OpenTelemetry Collector 0.115.1 in Compose. Not tested with any metrics or tracing backend.
 

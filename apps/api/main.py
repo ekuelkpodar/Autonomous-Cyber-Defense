@@ -20,7 +20,7 @@ from apps.api.routes import auth, compliance, intel, inventory, operations
 from apps.api.settings import get_settings
 from packages.core import telemetry
 from packages.core.cases import CaseError
-from packages.core.db import get_engine, rows
+from packages.core.db import get_engine
 from packages.workflows.plans import PlanError
 from workers.outbox import run_forever
 
@@ -36,12 +36,7 @@ async def lifespan(app: FastAPI):
     settings.assert_safe()
     stop = threading.Event()
     if telemetry.configure_from_settings(settings, "acip-api"):
-        engine = get_engine(settings.database_url)
-
-        def backlog() -> list[dict]:
-            with engine.connect() as conn:
-                return rows(conn, "SELECT * FROM outbox_stats()")
-        telemetry.set_backlog_source(backlog)
+        telemetry.use_database(get_engine(settings.database_url))
         log.info("telemetry: OTLP export on")
     if settings.inline_worker:
         threading.Thread(target=run_forever, args=(get_engine(settings.database_url), stop, 0.5),

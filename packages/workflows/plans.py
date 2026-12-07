@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlalchemy import Connection
 
+from packages.core import telemetry
 from packages.core.audit import audit
 from packages.core.db import execute, jdump, one, plain, rows, scalar
 from packages.core.hashing import sha256_json
@@ -66,6 +67,7 @@ def _transition(conn: Connection, tenant_id: str, plan: dict[str, Any], new: str
                   new=new, id=plan["id"], v=plan["version"], **params)
     if updated is None:
         raise PlanError("conflict", "plan was modified concurrently; reload and retry")
+    telemetry.count("acip.plan.transitions", state=new, outcome=decision)
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action=f"plan.{new.lower()}", object_type="action_plan",
           object_id=str(plan["id"]), decision=decision, reason=reason, policy_version=POLICY_VERSION,
           before={"state": plan["state"]}, after={"state": new},

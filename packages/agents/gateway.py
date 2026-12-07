@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from packages.agents.contracts import OUTPUT_SCHEMA_VERSION, AgentOutput, AgentRequest, AgentResult
 from packages.agents.providers import Provider
 from packages.agents.redaction import redact
+from packages.core import telemetry
 from packages.core.db import jdump
 from packages.policy.registry import ACTIONS
 
@@ -30,6 +31,14 @@ def build_payload(req: AgentRequest) -> dict[str, Any]:
 
 
 def run(req: AgentRequest, provider: Provider) -> AgentResult:
+    """Run one request through the gateway and account for it."""
+    result = _run(req, provider)
+    telemetry.count("acip.agent.runs", provider=provider.name, status=result.status)
+    telemetry.count("acip.agent.tokens", result.tokens_used, provider=provider.name)
+    return result
+
+
+def _run(req: AgentRequest, provider: Provider) -> AgentResult:
     def fail(problem: str, tokens: int = 0) -> AgentResult:
         return AgentResult(status="review_required", output=None, provider=provider.name,
                            model=provider.model, tokens_used=tokens, problems=[problem])

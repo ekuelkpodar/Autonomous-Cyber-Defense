@@ -3,6 +3,7 @@ from typing import Any
 
 from sqlalchemy import Connection
 
+from packages.core import telemetry
 from packages.core.db import execute, jdump
 from packages.core.hashing import sha256_json
 
@@ -12,10 +13,10 @@ def enqueue(conn: Connection, tenant_id: str, topic: str, payload: dict[str, Any
     """Enqueue a message. With ``dedup_key`` an identical not-yet-claimed message is coalesced."""
     execute(
         conn,
-        """INSERT INTO outbox (tenant_id, topic, payload, dedup_key)
-           VALUES (:t, :topic, CAST(:p AS jsonb), :d)
+        """INSERT INTO outbox (tenant_id, topic, payload, dedup_key, trace_context)
+           VALUES (:t, :topic, CAST(:p AS jsonb), :d, :tc)
            ON CONFLICT (tenant_id, dedup_key) WHERE status = 'pending' DO NOTHING""",
-        t=str(tenant_id), topic=topic, p=jdump(payload or {}), d=dedup_key,
+        t=str(tenant_id), topic=topic, p=jdump(payload or {}), d=dedup_key, tc=telemetry.current_traceparent(),
     )
 
 
