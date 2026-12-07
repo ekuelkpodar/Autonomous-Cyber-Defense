@@ -41,6 +41,7 @@ services:
       ACIP_NEO4J_PASSWORD: acip_neo4j_dev
       ACIP_ARTIFACTS_DIR: /app/var/artifacts
       ACIP_INLINE_WORKER: "true"
+      ACIP_RATE_LIMIT_PER_MINUTE: ${ACIP_RATE_LIMIT_PER_MINUTE:-600}
     # Migrations create the non-owner application role, so they run before the server starts.
     command: ["sh", "-c", "python -m alembic upgrade head && python -m uvicorn apps.api.main:app --host 0.0.0.0 --port 8000"]
     depends_on: {db: {condition: service_healthy}, graph: {condition: service_healthy}}

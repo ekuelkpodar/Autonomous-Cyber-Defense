@@ -4,7 +4,7 @@
 PY ?= .venv/bin/python
 COMPOSE ?= docker compose -f infra/docker-compose.yml
 
-.PHONY: bootstrap up down migrate seed-demo reset-demo demo api worker web-build test test-security test-e2e lint catalog perf restore-drill neo4j graph-rebuild nvd-import
+.PHONY: bootstrap up down migrate seed-demo reset-demo demo api worker web-build test test-security test-e2e lint catalog perf restore-drill neo4j graph-rebuild nvd-import licenses sbom demo-test
 
 bootstrap:            ## Create venv, install locked Python deps, install and build the web app
 	python3 -m venv .venv
@@ -72,3 +72,12 @@ graph-rebuild:        ## Drop and rebuild every tenant's Neo4j projection from P
 
 nvd-import:           ## Load NVD CVE files from disk: make nvd-import FILES="/data/nvd" (add ARGS=--rematch)
 	$(PY) scripts/nvd_import.py $(FILES) $(ARGS)
+
+licenses:             ## Fail on a denied or undeclared dependency licence (both lockfiles)
+	$(PY) scripts/check_licenses.py
+
+sbom:                 ## Write sbom.cdx.json (CycloneDX 1.5) from the two lockfiles
+	$(PY) scripts/build_sbom.py
+
+demo-test:            ## Build the image, start Compose, seed, run the browser test against the container, tear down
+	./scripts/compose_e2e.sh

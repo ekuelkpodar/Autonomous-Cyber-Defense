@@ -30,7 +30,7 @@ Q_NODE_STATE = "MATCH (n:Entity {tenant_id: $t}) RETURN n.node_key AS node_key, 
 Q_EDGE_STATE = ("MATCH (a:Entity {tenant_id: $t})-[r {tenant_id: $t}]->(b:Entity {tenant_id: $t}) "
                 "RETURN a.node_key AS src_key, type(r) AS rel, b.node_key AS dst_key, r.state AS state")
 Q_UPSERT_NODES = """UNWIND $rows AS row
-MERGE (n:Entity {tenant_id: $t, node_key: row.node_key})
+MERGE (n:Entity {uid: $t + '|' + row.node_key, tenant_id: $t, node_key: row.node_key})
 SET n = {uid: $t + '|' + row.node_key, tenant_id: $t, node_key: row.node_key, label: row.label, ref_id: row.ref_id,
          namespace: row.namespace, data_label: row.data_label, name: row.name, props_json: row.props_json,
          state: row.state, projection_version: row.projection_version}"""

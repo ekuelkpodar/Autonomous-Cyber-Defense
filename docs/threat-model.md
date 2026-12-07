@@ -113,7 +113,7 @@ Residual: redaction is pattern-based and will miss personal data that does not l
 
 - No TLS termination, encryption at rest, secret manager integration or network egress restriction:
   these are deployment concerns for Phase 3.
-- CI audits runtime dependencies (pip-audit, npm audit) but has no license check, SBOM, secret scanning
+- CI audits runtime dependencies (pip-audit, npm audit), scans history for secrets, gates declared licences and publishes a lockfile SBOM, but has no image scan, signing
   or signed artifacts.
 - A backup role must bypass row-level security and therefore reads every tenant; its credential and the
   dump files need the same protection as the database. Dumps are not encrypted by the drill script.

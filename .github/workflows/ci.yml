@@ -38,3 +38,37 @@ jobs:
       - run: .venv/bin/python -m pytest
       - run: npx --yes playwright@1 install --with-deps chromium && npm install --no-save playwright@1
       - run: ./scripts/e2e.sh
+
+  supply-chain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}          # the secret scan reads the whole history, not just the tip
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13", cache: pip, cache-dependency-path: requirements.lock}
+      # Secret scan over every commit. The release archive is pinned and verified before it runs.
+      - name: Secret scan (gitleaks)
+        env:
+          GITLEAKS_VERSION: "8.21.2"
+          GITLEAKS_SHA256: 5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          /tmp/gitleaks detect --source . --config .gitleaks.toml --redact --no-banner
+      - run: python -m venv .venv && .venv/bin/pip install -q -r requirements.lock
+      # Licence gate: a denied or undeclared licence in either lockfile fails the build.
+      - run: .venv/bin/python scripts/check_licenses.py --json licences.json
+      - run: .venv/bin/python scripts/build_sbom.py -o sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        with: {name: supply-chain, path: "sbom.cdx.json\nlicences.json", if-no-files-found: error}
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - run: npx --yes playwright@1 install --with-deps chromium && npm install --no-save playwright@1
+      # Builds the image, starts the stack, seeds the demo and runs the browser test against the container.
+      - run: ./scripts/compose_e2e.sh

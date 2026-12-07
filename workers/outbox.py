@@ -13,6 +13,7 @@ from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy import Connection, Engine
+from sqlalchemy.exc import IntegrityError
 
 from packages.connectors.ingest import match_findings
 from packages.core.db import execute, rows, tenant_conn
@@ -42,6 +43,29 @@ HANDLERS: dict[str, Handler] = {
 }
 
 
+_FAIL_SQL = """UPDATE outbox SET status = :st, last_error = :err, lease_owner = NULL, lease_until = NULL,
+                 updated_at = now(), processed_at = CASE WHEN :st = 'done' THEN now() ELSE processed_at END,
+                 available_at = now() + make_interval(secs => :backoff) WHERE id = :i"""
+
+
+def _record_failure(engine: Engine, tenant_id: str, msg: dict[str, Any], error: Exception) -> None:
+    """Back to pending with backoff, or dead after the last attempt. If the same work was queued
+    again while this message was being processed, that newer message will do it: this one is
+    closed as superseded instead of colliding with it (one pending message per dedup key)."""
+    err = f"{type(error).__name__}: {error}"[:450]
+    params = {"err": err, "backoff": min(2 ** msg["attempts"], 300), "i": msg["id"]}
+    if msg["attempts"] >= MAX_ATTEMPTS:
+        with tenant_conn(engine, tenant_id) as conn:
+            execute(conn, _FAIL_SQL, st="dead", **params)
+        return
+    try:
+        with tenant_conn(engine, tenant_id) as conn:
+            execute(conn, _FAIL_SQL, st="pending", **params)
+    except IntegrityError:
+        with tenant_conn(engine, tenant_id) as conn:
+            execute(conn, _FAIL_SQL, st="done", **{**params, "err": f"superseded by a newer queued message; {err}"[:500]})
+
+
 def run_once(engine: Engine, worker_id: str | None = None, limit: int = 20,
              handlers: dict[str, Handler] | None = None) -> int:
     """Claim and process up to ``limit`` messages. Returns the number processed successfully."""
@@ -63,13 +87,7 @@ def run_once(engine: Engine, worker_id: str | None = None, limit: int = 20,
             done += 1
         except Exception as e:  # noqa: BLE001 - failure is recorded and retried with backoff
             log.warning("outbox message %s failed (attempt %s): %s", msg["id"], msg["attempts"], type(e).__name__)
-            with tenant_conn(engine, tenant_id) as conn:
-                dead = msg["attempts"] >= MAX_ATTEMPTS
-                execute(conn, """UPDATE outbox SET status = :st, last_error = :err, lease_owner = NULL,
-                                   lease_until = NULL, updated_at = now(),
-                                   available_at = now() + make_interval(secs => :backoff) WHERE id = :i""",
-                        st="dead" if dead else "pending", err=f"{type(e).__name__}: {e}"[:500],
-                        backoff=min(2 ** msg["attempts"], 300), i=msg["id"])
+            _record_failure(engine, tenant_id, msg, e)
     return done
 
 

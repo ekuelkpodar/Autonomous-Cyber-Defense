@@ -25,8 +25,8 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **123 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **31 passed** (92 deselected) |
+| Python tests | `make test` | **152 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |
@@ -34,7 +34,10 @@ Chromium via Playwright.
 | Migrations from blank | inside the pytest session fixture | downgrade to base and upgrade to head succeed |
 | Demo seed / reset | `make seed-demo`, `make reset-demo` | succeeded; idempotent on re-run |
 | Export verification | `scripts/verify_export.py` on the e2e bundle | manifest hashes and signature verified |
-| Docker Compose demo | `make demo` | **passed**: image builds, migrations and seed run in the container, and the browser e2e passes against `http://127.0.0.1:8000`. Re-run on 2026-12-07 with the Neo4j service added to the stack, followed by `scripts/graph_rebuild.py` in the container. The build host sits behind a TLS-inspecting proxy, so the run used a Compose override that passes the proxy CA as a build secret (runbook) |
+| Docker Compose demo | `make demo-test` (`scripts/compose_e2e.sh`) | **passed** locally on 2026-12-07 in 57 s: the image builds, migrations and seed run in the container, the demo tenant answers on the published port, the graph is rebuilt in the container, and the full browser test passes against it. Also a CI job. The first run of this script found two concurrency bugs (two workers projecting one tenant; a retry colliding with a re-queued message), both fixed and covered by `test_concurrent_projection_and_requeue_during_failure`. Locally the build host sits behind a TLS-inspecting proxy, so a Compose override passes the proxy CA as a build secret (runbook) |
+| Licence gate | `make licenses` | **passed**: 162 packages, 158 permissive, 4 weak copyleft (psycopg and psycopg-binary LGPL-3.0, certifi and hypothesis MPL-2.0), none denied or undeclared. Based on declared metadata only |
+| SBOM | `make sbom` | CycloneDX 1.5, 162 components (45 shipped, 117 build-only), deterministic; the platform's own SBOM importer accepts all of it. Lockfile packages only |
+| Secret scan | CI job `supply-chain` (gitleaks 8.21.2) | runs in CI over the full history; **not run locally** |
 | Backup / restore drill | `scripts/restore_drill.py` | **passed** on the test database (in the test suite) and on the 191,000-row performance database |
 | Performance baseline | `scripts/perf_baseline.py` | measured once; see [docs/performance.md](docs/performance.md) |
 | Dependency audit | `pip-audit -r requirements.lock`, `npm audit` | no known vulnerabilities (after upgrading Vite 5 → 7 to clear two development-server advisories) |
@@ -118,8 +121,8 @@ Security
    not credential theft). Sensitive deployments need per-tenant databases or credentials.
 2. The audit hash chain does not stop the database owner from rewriting history; no external retention.
 3. Export signatures are HMAC with a shared key (integrity, not third-party-verifiable origin).
-4. No TLS, encryption at rest, secret manager, CSP header, egress restriction, SBOM, license or secret
-   scanning. Rate limiting is per process. (CI now audits runtime dependencies.)
+4. No TLS, encryption at rest, secret manager, CSP header or egress restriction. Rate limiting is per
+   process. (CI audits runtime dependencies, scans for secrets, gates licences and publishes an SBOM; see 13.)
 5. Redaction before model calls is pattern-based; it will miss names and free-text personal data.
 6. Evidence files are written to a local directory unencrypted.
 
@@ -174,7 +177,11 @@ Correctness and scale
 12. Emergency stop currently changes only the recorded denial reason, because no external action exists.
 
 Operations
-13. The Compose demo is verified by hand only; CI does not build the image.
+13. CI now builds the image and runs the browser test against the Compose stack, scans the full
+    history for secrets (gitleaks, pinned and checksum-verified), gates dependency licences and
+    publishes an SBOM. Limits: the SBOM lists lockfile packages only (no base image or operating-system
+    packages) and is unsigned; the licence gate trusts what each package declares; the image itself is
+    not vulnerability-scanned; the secret scanner was run in CI only, never locally.
 14. No OpenTelemetry, metrics endpoint, or retention/deletion job. Neo4j is a second service to operate;
     it is unmonitored beyond the readiness check, and PostgreSQL and Neo4j are only eventually consistent. The restore drill does not cover the
     artifacts directory or point-in-time recovery, and dumps are unencrypted.
@@ -185,7 +192,7 @@ Operations
 
 ## 6. Next prioritized backlog
 
-Done in Phase 2 so far: controls, obligations, evidence states, second-person review, compliance export (T15); controls scoped to assets, with reviewed status feeding the risk score; CycloneDX SBOM import; ATT&CK and D3FEND subsets with technique ↔ countermeasure edges; offline NVD file import and tenant product aliases; analyst dispositions as labelled data with a per-rule quality summary.
+Done in Phase 2 so far: controls, obligations, evidence states, second-person review, compliance export (T15); controls scoped to assets, with reviewed status feeding the risk score; CycloneDX SBOM import; ATT&CK and D3FEND subsets with technique ↔ countermeasure edges; offline NVD file import and tenant product aliases; analyst dispositions as labelled data with a per-rule quality summary; CI builds the image and runs the Compose demo, with secret scan, licence gate and SBOM.
 
 Done since the first pass: Compose demo run (T01), performance baseline with the two worst write paths
 fixed, NVD CPE applicability and EPSS, backup/restore drill (T18), dependency audit in CI, graph projection
@@ -199,7 +206,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 | 4 | OSV (package-URL keyed) vulnerability source so SBOM components match without a CPE; SBOM signature and hash verification | 066, 067 | SBOM import exists, but most packages cannot be matched yet |
 | 5 | Concurrent load test; make finding matching and risk recomputation proportional to the change | 097, 010 | The baseline is single-client only |
 | 6 | Collect real dispositions and act on them: a reviewed process for changing a threshold; replay stored events against a candidate rule version; evaluate the priority formula | 004 | The measurement exists but has no real data behind it |
-| 7 | CI: build the image and run the Compose demo; secret scan, SBOM, license check | — | Remaining release-gate tooling |
+| 7 | Scan the built image (base image and OS packages) and add them to the SBOM; sign the image and SBOM; pin base images by digest | 066, 067 | CI covers lockfile dependencies only |
 | 8 | OpenTelemetry traces and metrics (ingestion lag, backlog, projection delay, policy denials) | — | Observability gap |
 | 9 | Use Neo4j for what it is good at: variable-length path queries, blast-radius and dependency paths; decide on per-tenant graph databases | 010, 097 | The move only replaced the store so far |
 | 10 | OIDC sign-in, tenant administration, asymmetric export signing, encrypted backups, artifacts restore | — | Phase 3 entry criteria |

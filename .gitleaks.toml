@@ -1,0 +1,11 @@
+# Secret-scan configuration. The default rules apply. The only exceptions are the development
+# placeholder credentials, which are documented as such and which the API refuses outside
+# development and test (see apps/api/settings.py).
+title = "acip"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documented development placeholders; never valid outside local development"
+regexes = ['''acip_(owner|app|backup|neo4j)_dev''', '''dev-only-[a-z0-9-]+''']

@@ -292,3 +292,46 @@ def test_graph_store_outage_is_reported_not_shown_as_an_empty_graph(tenant_a, mo
     tenant_a.drain()
     assert tenant_a.get("/graph/reconcile", role="tenant_admin").json()["consistent"] is True
     assert tenant_a.client.get("/api/v1/health/ready").json()["checks"]["graph"] == "ok"
+
+
+def test_concurrent_projection_and_requeue_during_failure(tenant_a):
+    """Two workers on one tenant (as in the Compose demo: the API's inline worker and a seeding
+    process) must neither collide in Neo4j nor trip over the one-pending-message-per-key rule."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from packages.core.db import one
+    from packages.core.outbox import enqueue
+    from packages.graph.projection import clear_tenant, project_tenant, reconcile
+    from workers import outbox as worker
+    tenant_a.seed()
+    clear_tenant(tenant_a.id)
+
+    def project(_):
+        with tenant_a.conn() as c:
+            return project_tenant(c, tenant_a.id)
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        stats = list(pool.map(project, range(6)))       # any exception here fails the test
+    assert all(s["nodes"] == stats[0]["nodes"] > 0 for s in stats)
+    assert sum(1 for s in stats if s["nodes_written"]) == 1                      # serialised: only the first one writes
+    with tenant_a.conn() as c:
+        assert reconcile(c, tenant_a.id)["consistent"]
+        # A message fails while the same work has been queued again.
+        first = enqueue(c, tenant_a.id, "graph.project", dedup_key="graph.project")
+
+    def fail_after_requeue(conn, tenant_id, payload):
+        with tenant_a.conn() as other:           # another request queues the same work meanwhile
+            enqueue(other, tenant_id, "graph.project", dedup_key="graph.project")
+        raise RuntimeError("graph store unavailable")
+
+    assert worker.run_once(tenant_a.app, handlers={**worker.HANDLERS, "graph.project": fail_after_requeue}) == 0
+    with tenant_a.conn() as c:
+        states = rows(c, "SELECT id, status, last_error FROM outbox WHERE dedup_key = 'graph.project' AND status <> 'done' "
+                         "OR last_error LIKE 'superseded%' ORDER BY created_at")
+        superseded = [s for s in states if s["status"] == "done"]
+        pending = [s for s in states if s["status"] == "pending"]
+        assert len(superseded) == 1 and "RuntimeError: graph store unavailable" in superseded[0]["last_error"]
+        assert len(pending) == 1 and (first is None or str(pending[0]["id"]) != str(first))
+    assert tenant_a.drain() >= 1                                                  # the newer message does the work
+    with tenant_a.conn() as c:
+        assert one(c, "SELECT count(*) AS n FROM outbox WHERE status = 'pending'")["n"] == 0

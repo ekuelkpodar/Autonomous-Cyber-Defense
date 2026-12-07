@@ -10,7 +10,7 @@ from typing import Any
 
 from sqlalchemy import Connection
 
-from packages.core.db import jdump, plain, rows
+from packages.core.db import execute, jdump, plain, rows
 from packages.core.hashing import sha256_json
 from packages.detection.attack import RULE_TECHNIQUES
 from packages.graph.store import (
@@ -222,6 +222,9 @@ def project_tenant(conn: Connection, tenant_id: str, store: GraphStore | None = 
     crash on either side (Neo4j write, or the PostgreSQL commit that acknowledges the outbox
     message) is repaired by replaying it."""
     store = store or get_store()
+    # One projection per tenant at a time: two workers computing a difference against the same graph
+    # at once would each write what the other already wrote. Held until this transaction ends.
+    execute(conn, "SELECT pg_advisory_xact_lock(hashtextextended('graph.project:' || :t, 0))", t=tenant_id)
     desired_nodes, desired_edges = _desired(conn)
     nodes, edges = _node_rows(desired_nodes), _edge_rows(desired_edges)
     have_nodes, have_edges = _projected(store, tenant_id)
