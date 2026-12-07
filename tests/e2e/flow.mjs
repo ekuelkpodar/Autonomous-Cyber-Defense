@@ -209,6 +209,7 @@ try {
 
   step("capability registry lists all 100 areas");
   await nav("Capability registry");
+  await page.locator("tbody tr").nth(99).waitFor();     // the table loads asynchronously
   assert.equal(await page.locator("tbody tr").count(), 100);
   await shot("09-capabilities");
 
