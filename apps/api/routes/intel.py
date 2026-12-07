@@ -215,6 +215,34 @@ def graph_neighborhood(node_key: str = Query(max_length=200), ctx: Ctx = Depends
     return result
 
 
+@router.get("/graph/impact")
+def graph_impact(node_key: str = Query(max_length=200), ctx: Ctx = Depends(get_ctx),
+                 hops: int = Query(default=gq.DEFAULT_PATH_HOPS, ge=1, le=gq.MAX_PATH_HOPS),
+                 limit: int = Query(default=gq.DEFAULT_LIMIT, ge=1, le=gq.MAX_LIMIT)):
+    """Which business services declare a dependency, direct or indirect, on this asset or service."""
+    ctx.require("tenant.read")
+    if gq.node_label(node_key) not in gq.PATH_ROOT_LABELS:
+        raise ApiError(422, "unsupported_node", "Impact starts from an Asset or a BusinessService node.")
+    result = _graph(lambda: gq.impact(ctx.tenant_id, node_key, hops, limit, get_store(ctx.settings)))
+    if result is None:
+        raise ApiError(404, "not_found", "Graph node not found.")
+    return result
+
+
+@router.get("/graph/paths")
+def graph_paths(src: str = Query(alias="from", max_length=200), dst: str = Query(alias="to", max_length=200),
+                ctx: Ctx = Depends(get_ctx),
+                hops: int = Query(default=gq.DEFAULT_PATH_HOPS, ge=1, le=gq.MAX_PATH_HOPS)):
+    """Shortest declared dependency paths between two asset or service nodes."""
+    ctx.require("tenant.read")
+    if any(gq.node_label(k) not in gq.PATH_ROOT_LABELS for k in (src, dst)):
+        raise ApiError(422, "unsupported_node", "Paths run between Asset and BusinessService nodes.")
+    result = _graph(lambda: gq.dependency_paths(ctx.tenant_id, src, dst, hops, get_store(ctx.settings)))
+    if result is None:
+        raise ApiError(404, "not_found", "Graph node not found.")
+    return result
+
+
 @router.get("/graph/reconcile")
 def graph_reconcile(ctx: Ctx = Depends(get_ctx)):
     ctx.require("tenant.read")

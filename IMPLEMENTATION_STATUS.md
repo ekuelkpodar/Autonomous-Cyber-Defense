@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **155 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **156 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -88,7 +88,7 @@ on pushes to `claude/**` branches; its result for this commit is reported in the
 | Control catalogs | NIST CSF 2.0, SP 800-53, CIS, ISO 27001 as optional references | None bundled. The only catalog in the repository is synthetic; real catalogs are imported by the tenant | — |
 | Remote push | "do not push remotely without authorization" | Work was committed and pushed to the session's designated branch `claude/nice-euler-o09tq9` only, because the build container is ephemeral. No PR, no other branch | — |
 | CI triggers | not specified | Also runs on pushes to `claude/**` and on manual dispatch, so the workflow can be exercised without a pull request | — |
-| Extra routes | — | `/overview`, `/services`, `/quarantine`, `/imports`, `/action-types`, `/detection-rules`, `/tools`, `/graph/nodes`, `/graph/reconcile`, `/audit/verify`, `/admin/*`, `PATCH /incidents/{id}`, `/exports/{id}/download`, `/imports/compliance`, `/compliance/summary`, `/controls/{id}/evidence`, `/controls/{id}/exceptions`, `/control-evidence/{id}/review`, `/control-exceptions/{id}/review`, `/obligations/{id}/review`, `/exports/compliance`, `/controls/{id}/assets`, `/imports/sbom` | — |
+| Extra routes | — | `/overview`, `/services`, `/quarantine`, `/imports`, `/action-types`, `/detection-rules`, `/tools`, `/graph/nodes`, `/graph/reconcile`, `/graph/impact`, `/graph/paths`, `/audit/verify`, `/admin/*`, `PATCH /incidents/{id}`, `/exports/{id}/download`, `/imports/compliance`, `/compliance/summary`, `/controls/{id}/evidence`, `/controls/{id}/exceptions`, `/control-evidence/{id}/review`, `/control-exceptions/{id}/review`, `/obligations/{id}/review`, `/exports/compliance`, `/controls/{id}/assets`, `/imports/sbom` | — |
 
 ## 4. Data sources and connectors
 
@@ -117,7 +117,9 @@ Security
 0. **The graph projection is not protected by row-level security.** In Neo4j, tenant isolation depends on
    `packages/graph/store.py` binding the tenant in every query (tested) and on the Neo4j credential staying
    secret. A defect there or a stolen credential exposes every tenant's graph. Per-tenant Neo4j databases
-   need Enterprise or separate instances.
+   need Enterprise or separate instances. The two path queries (`/graph/impact`, `/graph/paths`) cannot
+   bind the tenant inside a shortest-path pattern, so they check it on every node and relationship of
+   the path in a WHERE clause; a test asserts that guard is present and that another tenant gets nothing.
 1. A stolen application database credential can read every tenant (RLS guards against application bugs,
    not credential theft). Sensitive deployments need per-tenant databases or credentials.
 2. The audit hash chain does not stop the database owner from rewriting history; no external retention.
@@ -198,7 +200,7 @@ Operations
 
 ## 6. Next prioritized backlog
 
-Done in Phase 2 so far: controls, obligations, evidence states, second-person review, compliance export (T15); controls scoped to assets, with reviewed status feeding the risk score; CycloneDX SBOM import; ATT&CK and D3FEND subsets with technique ↔ countermeasure edges; offline NVD file import and tenant product aliases; analyst dispositions as labelled data with a per-rule quality summary; CI builds the image and runs the Compose demo, with secret scan, licence gate and SBOM.
+Done in Phase 2 so far: controls, obligations, evidence states, second-person review, compliance export (T15); controls scoped to assets, with reviewed status feeding the risk score; CycloneDX SBOM import; ATT&CK and D3FEND subsets with technique ↔ countermeasure edges; offline NVD file import and tenant product aliases; analyst dispositions as labelled data with a per-rule quality summary; CI builds the image and runs the Compose demo, with secret scan, licence gate and SBOM; scoped matching and risk recomputation with a concurrent load test; declared-dependent (blast radius) and shortest dependency-path queries in Neo4j, shown in the graph explorer.
 
 Done since the first pass: Compose demo run (T01), performance baseline with the two worst write paths
 fixed, NVD CPE applicability and EPSS, backup/restore drill (T18), dependency audit in CI, graph projection
@@ -214,7 +216,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 | 6 | Collect real dispositions and act on them: a reviewed process for changing a threshold; replay stored events against a candidate rule version; evaluate the priority formula | 004 | The measurement exists but has no real data behind it |
 | 7 | Scan the built image (base image and OS packages) and add them to the SBOM; sign the image and SBOM; pin base images by digest | 066, 067 | CI covers lockfile dependencies only |
 | 8 | OpenTelemetry traces and metrics (ingestion lag, backlog, projection delay, policy denials) | — | Observability gap |
-| 9 | Use Neo4j for what it is good at: variable-length path queries, blast-radius and dependency paths; decide on per-tenant graph databases | 010, 097 | The move only replaced the store so far |
+| 9 | Extend the path queries beyond services: identities that can reach an asset, findings on anything a service relies on; carry redundancy on the dependency edge so impact can use it; decide on per-tenant graph databases | 010, 097 | Impact and dependency paths exist for assets and services only, as plain reachability |
 | 10 | OIDC sign-in, tenant administration, asymmetric export signing, encrypted backups, artifacts restore | — | Phase 3 entry criteria |
 
 Items that need a person rather than more code: a security review of the isolation and approval paths,

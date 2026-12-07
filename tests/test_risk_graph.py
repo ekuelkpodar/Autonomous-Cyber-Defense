@@ -335,3 +335,83 @@ def test_concurrent_projection_and_requeue_during_failure(tenant_a):
     assert tenant_a.drain() >= 1                                                  # the newer message does the work
     with tenant_a.conn() as c:
         assert one(c, "SELECT count(*) AS n FROM outbox WHERE status = 'pending'")["n"] == 0
+
+
+def test_impact_and_dependency_paths_follow_declared_edges_only(tenant_a, tenant_b):
+    from packages.graph import query as gq
+    from packages.graph import store as gs
+    tenant_a.seed(events=False)
+    tenant_b.seed(events=False)
+    # A chain with a cycle and two equally short routes: t1 -> t2 -> t3 -> t1, t4 -> t2, t4 -> t5 -> t3.
+    names = [f"svc-path-{i}" for i in range(1, 6)]
+    deps = [(1, 2), (2, 3), (3, 1), (4, 2), (4, 5), (5, 3)]
+    r = tenant_a.post("/imports/assets", {
+        "data_label": "synthetic", "source": "synthetic-fixture:path-test",
+        "services": [{"external_id": n, "name": n, "owner": "test", "criticality": 3} for n in names],
+        "dependencies": [{"service": names[a - 1], "depends_on": names[b - 1], "dependency_type": "runtime",
+                          "redundant": False, "confidence": 0.5 + a / 10} for a, b in deps],
+        "assets": [{"external_id": "path-host-01", "name": "path host", "asset_type": "server", "environment": "test",
+                    "owner": "test", "criticality": 2, "internet_exposed": False, "tags": ["synthetic"],
+                    "services": [names[2]]}]})
+    assert r.status_code == 201, r.text
+    tenant_a.drain()
+    svc = {s["external_id"]: f"BusinessService:{s['id']}" for s in tenant_a.get("/services").json()["items"]}
+    idp, web, ws = (f"Asset:{tenant_a.asset_id(x)}" for x in ("demo-idp-01", "demo-web-01", "demo-workstation-01"))
+
+    # The identity host supports the identity service; the portal declares a dependency on that service.
+    imp = tenant_a.get("/graph/impact", params={"node_key": idp}).json()
+    assert [(s["node_key"], s["distance"]) for s in imp["services"]] == [(svc["svc-identity"], 1), (svc["svc-customer-portal"], 2)]
+    portal = imp["services"][1]
+    assert portal["path"] == [idp, svc["svc-identity"], svc["svc-customer-portal"]]
+    assert [s["rel"] for s in portal["steps"]] == ["SUPPORTS", "DEPENDS_ON"] and portal["weakest_confidence"] == 0.9
+    assert portal["name"] == "Customer Portal (synthetic)" and "not a prediction" in imp["basis"] and imp["truncated"] is False
+    assert {n["node_key"] for n in imp["nodes"]} == {idp, svc["svc-identity"], svc["svc-customer-portal"]}
+    # The hop limit counts the SUPPORTS step.
+    assert [s["node_key"] for s in tenant_a.get("/graph/impact", params={"node_key": idp, "hops": 1}).json()["services"]] == [svc["svc-identity"]]
+    # Nothing declares a dependency on the portal, and the workstation supports no service: an empty
+    # answer, stated with its basis, not an error.
+    assert [s["node_key"] for s in tenant_a.get("/graph/impact", params={"node_key": web}).json()["services"]] == [svc["svc-customer-portal"]]
+    assert tenant_a.get("/graph/impact", params={"node_key": ws}).json()["services"] == []
+
+    # A cycle terminates, the start service is not its own dependent, and distances are shortest.
+    cyc = tenant_a.get("/graph/impact", params={"node_key": svc["svc-path-3"]}).json()
+    assert {s["node_key"]: s["distance"] for s in cyc["services"]} == {
+        svc["svc-path-2"]: 1, svc["svc-path-5"]: 1, svc["svc-path-1"]: 2, svc["svc-path-4"]: 2}
+    host = tenant_a.get("/graph/impact", params={"node_key": f"Asset:{tenant_a.asset_id('path-host-01')}", "limit": 2}).json()
+    assert len(host["services"]) == 2 and host["truncated"] is True and host["services"][0]["distance"] == 1
+
+    # Both shortest routes from 4 to 3 are returned, in the direction of the declared edges.
+    p = tenant_a.get("/graph/paths", params={"from": svc["svc-path-4"], "to": svc["svc-path-3"]}).json()
+    assert sorted(x["path"][1] for x in p["paths"]) == sorted([svc["svc-path-2"], svc["svc-path-5"]])
+    assert all(x["length"] == 2 for x in p["paths"]) and sorted(x["weakest_confidence"] for x in p["paths"]) == [0.7, 0.9]
+    assert all(s["src_key"] == a and s["dst_key"] == b for x in p["paths"]
+               for s, a, b in zip(x["steps"], x["path"][:-1], x["path"][1:], strict=True))
+    across = tenant_a.get("/graph/paths", params={"from": web, "to": svc["svc-identity"]}).json()
+    assert [x["path"] for x in across["paths"]] == [[web, svc["svc-customer-portal"], svc["svc-identity"]]]
+    # No declared path in that direction, or none within the limit: an empty list with the basis.
+    none = tenant_a.get("/graph/paths", params={"from": svc["svc-identity"], "to": svc["svc-customer-portal"]}).json()
+    assert none["paths"] == [] and "Declared" in none["basis"]
+    assert tenant_a.get("/graph/paths", params={"from": svc["svc-path-4"], "to": svc["svc-path-3"], "hops": 1}).json()["paths"] == []
+
+    # Bounds and input rules.
+    assert tenant_a.get("/graph/impact", params={"node_key": idp, "hops": gs.MAX_PATH_HOPS + 1}).status_code == 422
+    alert_like = f"Alert:{tenant_a.asset_id('demo-idp-01')}"
+    assert tenant_a.get("/graph/impact", params={"node_key": alert_like}).status_code == 422
+    assert tenant_a.get("/graph/paths", params={"from": alert_like, "to": idp}).status_code == 422
+    assert tenant_a.get("/graph/impact", params={"node_key": "Asset:00000000-0000-0000-0000-000000000000"}).status_code == 404
+
+    # Another tenant cannot start from, end at, or pass through this tenant's nodes.
+    assert tenant_b.get("/graph/impact", params={"node_key": idp}).status_code == 404
+    b_svc = {s["external_id"]: f"BusinessService:{s['id']}" for s in tenant_b.get("/services").json()["items"]}
+    assert tenant_b.get("/graph/paths", params={"from": b_svc["svc-customer-portal"], "to": svc["svc-identity"]}).status_code == 404
+    store = gs.get_store()
+    assert store.read(tenant_b.id, gs.Q_DEPENDENTS, roots=[svc["svc-identity"]], h=5, lim=10) == []
+    assert store.read(tenant_b.id, gs.Q_PATHS, src=svc["svc-path-4"], dst=svc["svc-path-3"], h=5, lim=10) == []
+    b_imp = tenant_b.get("/graph/impact", params={"node_key": f"Asset:{tenant_b.asset_id('demo-idp-01')}"}).json()
+    assert {s["node_key"] for s in b_imp["services"]} == {b_svc["svc-identity"], b_svc["svc-customer-portal"]}
+    # Every path template checks the tenant on every node and relationship of the path, and carries a
+    # literal upper bound.
+    for q in gs.PATH_QUERIES:
+        assert gs.PATH_GUARD in q and f"*..{gs.MAX_PATH_HOPS}]" in q
+    with pytest.raises(ValueError):
+        gq.impact(tenant_a.id, alert_like)

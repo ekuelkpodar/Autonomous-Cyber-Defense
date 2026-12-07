@@ -66,7 +66,29 @@ RETURN n.node_key AS node_key, n.label AS label, n.namespace AS namespace, n.dat
 Q_COUNTS = ("MATCH (n:Entity {tenant_id: $t}) WITH count(n) AS nodes "
             "OPTIONAL MATCH (:Entity {tenant_id: $t})-[r {tenant_id: $t}]->(:Entity {tenant_id: $t}) "
             "RETURN nodes, count(r) AS edges")
-TENANT_QUERIES = (Q_NODE_STATE, Q_EDGE_STATE, Q_UPSERT_NODES, Q_SET_LABEL, Q_UPSERT_EDGES, Q_DELETE_EDGES,
+# Path queries. shortestPath() does not accept a property map on its relationship pattern, so the
+# tenant is checked on every node and every relationship of the path in WHERE instead (PATH_GUARD).
+# The upper bound of a variable-length pattern cannot be a parameter: it is the literal MAX_PATH_HOPS,
+# and the caller's smaller bound is the parameter $h.
+MAX_PATH_HOPS = 8
+PATH_GUARD = "all(n IN nodes(p) WHERE n.tenant_id = $t) AND all(e IN relationships(p) WHERE e.tenant_id = $t)"
+_STEPS = ("[e IN relationships(p) | {rel: type(e), confidence: e.confidence, asserted: e.asserted, "
+          "src_key: startNode(e).node_key, dst_key: endNode(e).node_key}] AS steps")
+Q_SUPPORTED = """MATCH (a:Entity {tenant_id: $t, node_key: $k})-[r:SUPPORTS {tenant_id: $t}]->(s:Entity {tenant_id: $t})
+RETURN s.node_key AS node_key, r.confidence AS confidence, r.asserted AS asserted ORDER BY node_key LIMIT $lim"""
+Q_DEPENDENTS = f"""MATCH (x:Entity {{tenant_id: $t}}) WHERE x.node_key IN $roots
+MATCH (d:Entity {{tenant_id: $t, label: 'BusinessService'}}) WHERE NOT d.node_key IN $roots
+MATCH p = shortestPath((d)-[:DEPENDS_ON*..{MAX_PATH_HOPS}]->(x))
+WHERE length(p) <= $h AND {PATH_GUARD}
+RETURN d.node_key AS node_key, length(p) AS distance, [n IN nodes(p) | n.node_key] AS path, {_STEPS}
+ORDER BY distance, node_key, path LIMIT $lim"""
+Q_PATHS = f"""MATCH (a:Entity {{tenant_id: $t, node_key: $src}}), (b:Entity {{tenant_id: $t, node_key: $dst}})
+MATCH p = allShortestPaths((a)-[:SUPPORTS|DEPENDS_ON*..{MAX_PATH_HOPS}]->(b))
+WHERE length(p) <= $h AND {PATH_GUARD}
+RETURN [n IN nodes(p) | n.node_key] AS path, {_STEPS}
+ORDER BY path LIMIT $lim"""
+PATH_QUERIES = (Q_DEPENDENTS, Q_PATHS)
+TENANT_QUERIES = (Q_SUPPORTED, Q_DEPENDENTS, Q_PATHS, Q_NODE_STATE, Q_EDGE_STATE, Q_UPSERT_NODES, Q_SET_LABEL, Q_UPSERT_EDGES, Q_DELETE_EDGES,
                   Q_DELETE_NODES, Q_DELETE_TENANT, Q_NODE_EXISTS, Q_FRONTIER, Q_NODES, Q_SEARCH, Q_COUNTS)
 
 

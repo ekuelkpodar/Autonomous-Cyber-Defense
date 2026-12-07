@@ -84,7 +84,47 @@ export function Graph({ arg }: P) {
           </>
         )}</Async>
       )}
+      {/^(Asset|BusinessService):/.test(root) && <Impact root={root} />}
     </Page>
+  );
+}
+
+function PathText({ item, nodes }: { item: any; nodes: any[] }) {
+  const name = (k: string) => nodes.find((n: any) => n.node_key === k)?.props.name ?? k;
+  return <>{item.path.map((k: string, i: number) => <span key={k}>{i > 0 && <span className="muted"> —{item.steps[i - 1].rel}→ </span>}{name(k)}</span>)}</>;
+}
+
+function Impact({ root }: { root: string }) {
+  const imp = useFetch(`/graph/impact${qs({ node_key: root })}`);
+  const services = useFetch(`/graph/nodes${qs({ label: "BusinessService", limit: 200 })}`);
+  const [to, setTo] = useState("");
+  useEffect(() => setTo(""), [root]);
+  const paths = useFetch(to ? `/graph/paths${qs({ from: root, to })}` : null);
+  return (
+    <section aria-labelledby="impact-h">
+      <h2 id="impact-h">Declared dependents</h2>
+      <Async q={imp}>{(d) => (
+        <>
+          <p className="muted">Business services that declare a dependency on this node, directly or through other services (up to {d.hops} steps). {d.basis}</p>
+          {d.truncated && <div className="banner warn">More than {d.limit} services; the list is cut off.</div>}
+          {d.services.length === 0 ? <p className="state">No service declares a dependency on this node. That is what the imported inventory says, not proof that nothing depends on it.</p> : (
+            <Table caption="Services that depend on this node" rows={d.services} cols={[
+              { h: "Service", r: (s: any) => <a href={`#/graph/${encodeURIComponent(s.node_key)}`}>{s.name ?? s.node_key}</a> },
+              { h: "Steps away", r: (s: any) => s.distance },
+              { h: "Shortest declared path", r: (s: any) => <PathText item={s} nodes={d.nodes} /> },
+              { h: "Weakest link confidence", r: (s: any) => num(s.weakest_confidence, 2) }]} />
+          )}
+        </>
+      )}</Async>
+      <div className="filters">
+        <label>Declared path from this node to<select value={to} onChange={(e) => setTo(e.target.value)}>
+          <option value="">Choose a service…</option>
+          {services.data?.items.filter((n: any) => n.node_key !== root).map((n: any) => <option key={n.node_key} value={n.node_key}>{n.props.name}</option>)}</select></label>
+      </div>
+      {to && <Async q={paths}>{(d) => d.paths.length === 0
+        ? <p className="state" role="status">No declared path within {d.hops} steps in this direction. Dependencies nobody declared are not in the graph.</p>
+        : <ol aria-label="Declared dependency paths">{d.paths.map((p: any, i: number) => <li key={i}><PathText item={p} nodes={d.nodes} /> <span className="muted">(weakest link confidence {num(p.weakest_confidence, 2)})</span></li>)}</ol>}</Async>}
+    </section>
   );
 }
 

@@ -32,6 +32,10 @@ one run on one small machine, not guarantees. The single-client baseline comes f
 | `GET /graph/neighborhood` asset with finding, 3 hops (Neo4j) | 30 | 42 | 50 |
 | `GET /graph/neighborhood` service, 5 hops, limit 500 (Neo4j) | 81 | 102 | 280 |
 
+The two path queries added later (`/graph/impact`, `/graph/paths`) measured p95 9 ms and 6 ms on this
+tenant, called directly without the HTTP layer, one client. The tenant has only 100 services, so this
+says little about a large service graph.
+
 Graph queries are about 40% slower than they were on PostgreSQL tables (p95 27 / 27 / 70 ms the day
 before): each hop is a separate Bolt round trip to another process. The first Neo4j version of the hop
 query scanned every relationship of the tenant and measured p95 258 / 255 / 331 ms; anchoring it on the

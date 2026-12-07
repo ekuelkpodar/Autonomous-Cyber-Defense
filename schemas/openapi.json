@@ -118,6 +118,206 @@
     "title": "AlertPatch",
     "type": "object"
    },
+   "ComplianceImport": {
+    "additionalProperties": false,
+    "description": "One control catalog (a framework at one version) and the obligations that point at it.",
+    "properties": {
+     "controls": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/ControlIn"
+      },
+      "maxItems": 2000,
+      "title": "Controls",
+      "type": "array"
+     },
+     "data_label": {
+      "default": "imported",
+      "enum": [
+       "synthetic",
+       "imported"
+      ],
+      "title": "Data Label",
+      "type": "string"
+     },
+     "framework": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Framework",
+      "type": "string"
+     },
+     "framework_version": {
+      "maxLength": 50,
+      "minLength": 1,
+      "title": "Framework Version",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 2000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "obligations": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/ObligationIn"
+      },
+      "maxItems": 500,
+      "title": "Obligations",
+      "type": "array"
+     }
+    },
+    "required": [
+     "framework",
+     "framework_version"
+    ],
+    "title": "ComplianceImport",
+    "type": "object"
+   },
+   "ControlAssets": {
+    "additionalProperties": false,
+    "properties": {
+     "asset_ids": {
+      "items": {
+       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+       "type": "string"
+      },
+      "maxItems": 5000,
+      "title": "Asset Ids",
+      "type": "array"
+     }
+    },
+    "required": [
+     "asset_ids"
+    ],
+    "title": "ControlAssets",
+    "type": "object"
+   },
+   "ControlEvidenceLink": {
+    "additionalProperties": false,
+    "properties": {
+     "evidence_id": {
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "title": "Evidence Id",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 2000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "result": {
+      "enum": [
+       "pass",
+       "fail"
+      ],
+      "title": "Result",
+      "type": "string"
+     }
+    },
+    "required": [
+     "evidence_id",
+     "result"
+    ],
+    "title": "ControlEvidenceLink",
+    "type": "object"
+   },
+   "ControlExceptionCreate": {
+    "additionalProperties": false,
+    "properties": {
+     "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+     },
+     "reason": {
+      "maxLength": 2000,
+      "minLength": 10,
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "reason",
+     "expires_at"
+    ],
+    "title": "ControlExceptionCreate",
+    "type": "object"
+   },
+   "ControlIn": {
+    "additionalProperties": false,
+    "properties": {
+     "control_ref": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Control Ref",
+      "type": "string"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "maxLength": 5000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "owner": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Owner"
+     },
+     "source_url": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "pattern": "^https?://[^\\s]+$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Url"
+     },
+     "title": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "control_ref",
+     "title"
+    ],
+    "title": "ControlIn",
+    "type": "object"
+   },
    "DevLogin": {
     "additionalProperties": false,
     "properties": {
@@ -367,6 +567,164 @@
     "title": "IncidentPatch",
     "type": "object"
    },
+   "ObligationIn": {
+    "additionalProperties": false,
+    "properties": {
+     "citation": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Citation"
+     },
+     "effective_date": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Effective Date"
+     },
+     "jurisdiction": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Jurisdiction"
+     },
+     "kind": {
+      "enum": [
+       "binding_law",
+       "contract",
+       "voluntary_framework",
+       "internal_policy"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "obligation_ref": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Obligation Ref",
+      "type": "string"
+     },
+     "obligation_version": {
+      "maxLength": 50,
+      "minLength": 1,
+      "title": "Obligation Version",
+      "type": "string"
+     },
+     "owner": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Owner"
+     },
+     "requires": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 500,
+      "title": "Requires",
+      "type": "array"
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "maxLength": 2000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scope"
+     },
+     "source_url": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "pattern": "^https?://[^\\s]+$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Url"
+     },
+     "title": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "obligation_ref",
+     "obligation_version",
+     "title",
+     "kind"
+    ],
+    "title": "ObligationIn",
+    "type": "object"
+   },
+   "ObligationReview": {
+    "additionalProperties": false,
+    "properties": {
+     "applicability": {
+      "enum": [
+       "applicable",
+       "not_applicable"
+      ],
+      "title": "Applicability",
+      "type": "string"
+     },
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 10,
+      "title": "Rationale",
+      "type": "string"
+     },
+     "reviewed_control_ids": {
+      "default": [],
+      "items": {
+       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+       "type": "string"
+      },
+      "maxItems": 500,
+      "title": "Reviewed Control Ids",
+      "type": "array"
+     }
+    },
+    "required": [
+     "applicability",
+     "rationale"
+    ],
+    "title": "ObligationReview",
+    "type": "object"
+   },
    "PlanCreate": {
     "additionalProperties": false,
     "properties": {
@@ -483,6 +841,91 @@
      "digest"
     ],
     "title": "PlanReview",
+    "type": "object"
+   },
+   "ProductAliasIn": {
+    "additionalProperties": false,
+    "description": "Maps how the tenant's inventory names a product onto the CPE vendor and product used by\nvulnerability data. ``match_vendor`` is optional: without it the alias applies to any vendor.",
+    "properties": {
+     "cpe_product": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Cpe Product",
+      "type": "string"
+     },
+     "cpe_vendor": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Cpe Vendor",
+      "type": "string"
+     },
+     "match_product": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Match Product",
+      "type": "string"
+     },
+     "match_vendor": {
+      "anyOf": [
+       {
+        "maxLength": 100,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Match Vendor"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "required": [
+     "match_product",
+     "cpe_vendor",
+     "cpe_product"
+    ],
+    "title": "ProductAliasIn",
+    "type": "object"
+   },
+   "ReviewDecision": {
+    "additionalProperties": false,
+    "properties": {
+     "comment": {
+      "anyOf": [
+       {
+        "maxLength": 2000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Comment"
+     },
+     "decision": {
+      "enum": [
+       "accept",
+       "reject"
+      ],
+      "title": "Decision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "decision"
+    ],
+    "title": "ReviewDecision",
     "type": "object"
    },
    "ScenarioCreate": {
@@ -1348,6 +1791,25 @@
     ]
    }
   },
+  "/api/v1/compliance/summary": {
+   "get": {
+    "operationId": "compliance_summary_api_v1_compliance_summary_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Compliance Summary",
+    "tags": [
+     "compliance"
+    ]
+   }
+  },
   "/api/v1/connectors": {
    "get": {
     "operationId": "connectors_api_v1_connectors_get",
@@ -1408,6 +1870,360 @@
     ]
    }
   },
+  "/api/v1/control-evidence/{link_id}/review": {
+   "post": {
+    "operationId": "review_link_api_v1_control_evidence__link_id__review_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "link_id",
+      "required": true,
+      "schema": {
+       "title": "Link Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReviewDecision"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Review Link",
+    "tags": [
+     "compliance"
+    ]
+   }
+  },
+  "/api/v1/control-exceptions/{exception_id}/review": {
+   "post": {
+    "operationId": "review_exception_api_v1_control_exceptions__exception_id__review_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "exception_id",
+      "required": true,
+      "schema": {
+       "title": "Exception Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReviewDecision"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Review Exception",
+    "tags": [
+     "compliance"
+    ]
+   }
+  },
+  "/api/v1/controls": {
+   "get": {
+    "operationId": "list_controls_api_v1_controls_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     },
+     {
+      "in": "query",
+      "name": "framework",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Framework"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Controls",
+    "tags": [
+     "compliance"
+    ]
+   }
+  },
+  "/api/v1/controls/{control_id}": {
+   "get": {
+    "operationId": "get_control_api_v1_controls__control_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "control_id",
+      "required": true,
+      "schema": {
+       "title": "Control Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Control",
+    "tags": [
+     "compliance"
+    ]
+   }
+  },
+  "/api/v1/controls/{control_id}/assets": {
+   "post": {
+    "description": "Replace the set of assets this control applies to. Feeds the risk score's control gap.",
+    "operationId": "set_control_assets_api_v1_controls__control_id__assets_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "control_id",
+      "required": true,
+      "schema": {
+       "title": "Control Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ControlAssets"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Set Control Assets",
+    "tags": [
+     "compliance"
+    ]
+   }
+  },
+  "/api/v1/controls/{control_id}/evidence": {
+   "post": {
+    "operationId": "link_evidence_api_v1_controls__control_id__evidence_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "control_id",
+      "required": true,
+      "schema": {
+       "title": "Control Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ControlEvidenceLink"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Link Evidence",
+    "tags": [
+     "compliance"
+    ]
+   }
+  },
+  "/api/v1/controls/{control_id}/exceptions": {
+   "post": {
+    "operationId": "request_exception_api_v1_controls__control_id__exceptions_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "control_id",
+      "required": true,
+      "schema": {
+       "title": "Control Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ControlExceptionCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Request Exception",
+    "tags": [
+     "compliance"
+    ]
+   }
+  },
   "/api/v1/detection-rules": {
    "get": {
     "operationId": "detection_rules_api_v1_detection_rules_get",
@@ -1422,6 +2238,26 @@
      }
     },
     "summary": "Detection Rules",
+    "tags": [
+     "intelligence"
+    ]
+   }
+  },
+  "/api/v1/detection-rules/evaluation": {
+   "get": {
+    "description": "Rule quality estimated from this tenant's analyst dispositions; see the caveats in the response.",
+    "operationId": "detection_rule_evaluation_api_v1_detection_rules_evaluation_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Detection Rule Evaluation",
     "tags": [
      "intelligence"
     ]
@@ -1722,6 +2558,25 @@
     ]
    }
   },
+  "/api/v1/exports/compliance": {
+   "post": {
+    "operationId": "export_compliance_api_v1_exports_compliance_post",
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Export Compliance",
+    "tags": [
+     "compliance"
+    ]
+   }
+  },
   "/api/v1/exports/{export_id}/download": {
    "get": {
     "operationId": "download_export_api_v1_exports__export_id__download_get",
@@ -1848,6 +2703,72 @@
     "summary": "List Findings",
     "tags": [
      "inventory and telemetry"
+    ]
+   }
+  },
+  "/api/v1/graph/impact": {
+   "get": {
+    "description": "Which business services declare a dependency, direct or indirect, on this asset or service.",
+    "operationId": "graph_impact_api_v1_graph_impact_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "node_key",
+      "required": true,
+      "schema": {
+       "maxLength": 200,
+       "title": "Node Key",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "hops",
+      "required": false,
+      "schema": {
+       "default": 5,
+       "maximum": 8,
+       "minimum": 1,
+       "title": "Hops",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Graph Impact",
+    "tags": [
+     "intelligence"
     ]
    }
   },
@@ -2009,6 +2930,70 @@
     ]
    }
   },
+  "/api/v1/graph/paths": {
+   "get": {
+    "description": "Shortest declared dependency paths between two asset or service nodes.",
+    "operationId": "graph_paths_api_v1_graph_paths_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "from",
+      "required": true,
+      "schema": {
+       "maxLength": 200,
+       "title": "From",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "to",
+      "required": true,
+      "schema": {
+       "maxLength": 200,
+       "title": "To",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "hops",
+      "required": false,
+      "schema": {
+       "default": 5,
+       "maximum": 8,
+       "minimum": 1,
+       "title": "Hops",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Graph Paths",
+    "tags": [
+     "intelligence"
+    ]
+   }
+  },
   "/api/v1/graph/reconcile": {
    "get": {
     "operationId": "graph_reconcile_api_v1_graph_reconcile_get",
@@ -2143,6 +3128,45 @@
     ]
    }
   },
+  "/api/v1/imports/compliance": {
+   "post": {
+    "operationId": "import_compliance_api_v1_imports_compliance_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ComplianceImport"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Import Compliance",
+    "tags": [
+     "compliance"
+    ]
+   }
+  },
   "/api/v1/imports/events": {
    "post": {
     "operationId": "post_events_api_v1_imports_events_post",
@@ -2177,6 +3201,49 @@
      }
     },
     "summary": "Post Events",
+    "tags": [
+     "inventory and telemetry"
+    ]
+   }
+  },
+  "/api/v1/imports/sbom": {
+   "post": {
+    "description": "CycloneDX JSON (1.4-1.6) as the component list of one asset, named by its external id.",
+    "operationId": "post_sbom_api_v1_imports_sbom_post",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "asset",
+      "required": true,
+      "schema": {
+       "maxLength": 200,
+       "minLength": 1,
+       "title": "Asset",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Sbom",
     "tags": [
      "inventory and telemetry"
     ]
@@ -2361,6 +3428,115 @@
     "summary": "Patch Incident",
     "tags": [
      "operations"
+    ]
+   }
+  },
+  "/api/v1/obligations": {
+   "get": {
+    "operationId": "list_obligations_api_v1_obligations_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Obligations",
+    "tags": [
+     "compliance"
+    ]
+   }
+  },
+  "/api/v1/obligations/{obligation_id}": {
+   "get": {
+    "operationId": "get_obligation_api_v1_obligations__obligation_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "obligation_id",
+      "required": true,
+      "schema": {
+       "title": "Obligation Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Obligation",
+    "tags": [
+     "compliance"
+    ]
+   }
+  },
+  "/api/v1/obligations/{obligation_id}/review": {
+   "post": {
+    "operationId": "review_obligation_api_v1_obligations__obligation_id__review_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "obligation_id",
+      "required": true,
+      "schema": {
+       "title": "Obligation Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ObligationReview"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Review Obligation",
+    "tags": [
+     "compliance"
     ]
    }
   },
@@ -2609,6 +3785,102 @@
     ]
    }
   },
+  "/api/v1/product-aliases": {
+   "get": {
+    "operationId": "list_aliases_api_v1_product_aliases_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Aliases",
+    "tags": [
+     "inventory and telemetry"
+    ]
+   },
+   "post": {
+    "operationId": "create_alias_api_v1_product_aliases_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProductAliasIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Alias",
+    "tags": [
+     "inventory and telemetry"
+    ]
+   }
+  },
+  "/api/v1/product-aliases/{alias_id}": {
+   "delete": {
+    "operationId": "delete_alias_api_v1_product_aliases__alias_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "alias_id",
+      "required": true,
+      "schema": {
+       "title": "Alias Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Alias",
+    "tags": [
+     "inventory and telemetry"
+    ]
+   }
+  },
   "/api/v1/quarantine": {
    "get": {
     "operationId": "list_quarantine_api_v1_quarantine_get",
@@ -2778,6 +4050,66 @@
     "summary": "List Services",
     "tags": [
      "inventory and telemetry"
+    ]
+   }
+  },
+  "/api/v1/techniques": {
+   "get": {
+    "description": "ATT&CK techniques in the loaded reference subset, with the rules mapped to each.",
+    "operationId": "techniques_api_v1_techniques_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Techniques",
+    "tags": [
+     "intelligence"
+    ]
+   }
+  },
+  "/api/v1/techniques/{attack_id}": {
+   "get": {
+    "operationId": "technique_api_v1_techniques__attack_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "attack_id",
+      "required": true,
+      "schema": {
+       "title": "Attack Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Technique",
+    "tags": [
+     "intelligence"
     ]
    }
   },

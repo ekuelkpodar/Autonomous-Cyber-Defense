@@ -40,3 +40,12 @@ fails, and projection jobs retry with backoff; all other data keeps working.
 **Consequences.** One more service to run, secure and monitor. Neo4j is not backed up: it is rebuilt
 with `make graph-rebuild`. Bounded neighbourhood queries still issue one statement per hop; native
 variable-length path queries and graph algorithms are now possible but not yet used.
+
+**Addendum, 2026-12-07: path queries.** `/graph/impact` (business services that declare a direct or
+indirect dependency on an asset or service) and `/graph/paths` (shortest declared dependency paths
+between two such nodes) run as `shortestPath` / `allShortestPaths` in Neo4j. Two consequences for the
+rules above: a shortest-path pattern does not accept a property map, so these templates check the tenant
+on every node and relationship of the path in `WHERE` (`PATH_GUARD`) instead of in the pattern; and the
+upper bound of a variable-length pattern cannot be a parameter, so it is the literal `MAX_PATH_HOPS` (8)
+with the caller's smaller bound as a parameter. Measured once on the 10,000-asset tenant (100 services):
+p95 9 ms for impact and 6 ms for paths, single client.

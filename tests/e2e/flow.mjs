@@ -81,6 +81,10 @@ try {
   await page.getByLabel("Start node").selectOption({ label: "Demo web server 01" });
   await page.getByText(/Relationships as a table/).click();
   for (const rel of ["HAS_FINDING", "REFERENCES", "SUPPORTS", "DEPENDS_ON"]) await page.getByRole("cell", { name: rel, exact: true }).first().waitFor();
+  const dependents = page.getByRole("table", { name: "Services that depend on this node" });
+  await dependents.getByRole("link", { name: "Customer Portal (synthetic)" }).waitFor();
+  await page.getByLabel("Declared path from this node to").selectOption({ label: "Identity Service (synthetic)" });
+  await page.getByRole("list", { name: "Declared dependency paths" }).getByText(/Demo web server 01.*SUPPORTS.*Customer Portal.*DEPENDS_ON.*Identity Service/).waitFor();
   await page.waitForTimeout(400);
   await shot("04-graph");
 
