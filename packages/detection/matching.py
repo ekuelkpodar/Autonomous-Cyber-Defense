@@ -10,13 +10,19 @@ decidably outside every declared range produces nothing.
 Affected-entry keys: vendor, product, version_start_including, version_start_excluding,
 version_end_excluding, version_end_including, version_exact, update, all_versions,
 platform_condition, qualifier. See packages/connectors/cpe.py for how NVD data maps onto them.
+
+An entry that carries ``purl`` (see packages/connectors/osv.py) is matched on the package URL
+instead: the component's own package URL, without its version, must equal it. That identity is as
+strong as vendor+product, so the same rule applies: a listed version or a decidable range confirms,
+anything undecidable is a candidate. Such an entry may also carry ``versions`` (exact strings).
 """
 import re
 from typing import Any
 
 from packages.connectors.cpe import parse_cpe23
+from packages.connectors.sbom import purl_base
 
-MATCHER_VERSION = "matcher-1.2"
+MATCHER_VERSION = "matcher-1.3"
 ALIAS_CONFIDENCE_CAP = 0.85
 ALIAS_TOKEN = re.compile(r"[a-z0-9][a-z0-9._+\-]{0,99}")
 _VER = re.compile(r"(\d+(?:\.\d+){0,5})([a-z])?")
@@ -89,13 +95,39 @@ def component_identity(component: dict[str, Any]) -> tuple[str | None, str | Non
     return vendor, product, version
 
 
+def _purl_key(component: dict[str, Any]) -> str | None:
+    return _norm(purl_base(component.get("purl")))
+
+
+def _match_purl(c_version: str | None, ver: tuple[int, ...] | None, rng: dict[str, Any]) -> dict[str, Any] | None:
+    """Judge one package-URL entry whose identity already matched."""
+    if c_version and c_version.strip() in (rng.get("versions") or ()):
+        return {"status": "open", "match_basis": "purl+listed_version", "confidence": 0.9}
+    if not rng.get("all_versions") and not any(rng.get(k) is not None for k in (*_BOUNDS, "version_exact")):
+        return None  # a list of versions only, and this one is not on it
+    covered, basis = _covers(ver, rng) if ver is not None else (None, "version_unparseable")
+    if covered is False:
+        return None
+    if covered is None:
+        return {"status": "candidate", "match_basis": f"purl, {basis}", "confidence": 0.4}
+    return {"status": "open", "match_basis": f"purl+{basis}", "confidence": 0.8 if basis == "all_versions" else 0.9}
+
+
 def match_component(component: dict[str, Any], advisory: dict[str, Any]) -> dict[str, Any] | None:
     """Return {status, match_basis, confidence} or None when there is no supportable match."""
     c_vendor, c_product, c_version = component_identity(component)
     c_name = _norm(component.get("name"))
     ver = parse_version(c_version)
+    c_purl = _purl_key(component)
     best: dict[str, Any] | None = None
     for rng in advisory.get("affected") or []:
+        if rng.get("purl"):
+            cand = _match_purl(c_version, ver, rng) if c_purl and _norm(rng["purl"]) == c_purl else None
+            if cand and cand["status"] == "open":
+                return cand
+            if cand and (best is None or cand["confidence"] > best["confidence"]):
+                best = cand
+            continue
         a_vendor, a_product = _norm(rng.get("vendor")), _norm(rng.get("product"))
         if not a_product:
             continue
@@ -131,7 +163,7 @@ def advisory_products(advisory: dict[str, Any]) -> set[str]:
 
 def component_keys(component: dict[str, Any]) -> set[str]:
     _, product, _ = component_identity(component)
-    return {k for k in (product, _norm(component.get("name"))) if k}
+    return {k for k in (product, _norm(component.get("name")), _purl_key(component)) if k}
 
 
 def normalize_alias_token(value: str | None) -> str | None:

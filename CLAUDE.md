@@ -23,6 +23,9 @@
   standards; the bundled catalog is synthetic and must stay labelled so.
 - Reference feeds: each source owns its own columns of `vulnerabilities` (see `upsert_sql` in
   `packages/connectors/feeds.py`). Bundled NVD and EPSS data are subsets; never describe them as complete.
+- OSV: the bundled fixture is synthetic (`FIXTURE-OSV-` ids, fictional packages) and must stay labelled so;
+  real OSV data only enters through `import_path` from operator-supplied files, never a fetch. An affected
+  entry with `purl` is matched on the package URL alone; keep undecidable versions as candidates.
 - `alert_labels` is append-only (SELECT and INSERT grants only). Rule evaluation must always report
   sample size and interval, and must never change a rule or threshold by itself.
 - Matching reads advisories through `vulnerability_products`, which a trigger derives from

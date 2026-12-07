@@ -673,14 +673,16 @@
    "acceptance_tests": [
     "T06",
     "tests/test_nvd.py",
-    "tests/test_nvd_bulk.py"
+    "tests/test_nvd_bulk.py",
+    "tests/test_osv.py"
    ],
    "implementation": [
     "packages/detection/matching.py",
     "packages/connectors/cpe.py",
+    "packages/connectors/osv.py",
     "packages/connectors/ingest.py"
    ],
-   "limitations": "Matches NVD CPE applicability (ranges, exact versions, all-versions) and synthetic advisories. Only the 14 bundled NVD records are loaded by default. A tenant can map its inventory names onto CPE vendor and product with aliases; matches that rely on one are marked and capped at 0.85 confidence, and a wrong alias gives wrong findings. Versions that are not dotted numbers (optionally one trailing letter), platform combinations, editions and update levels are never auto-confirmed; they stay candidates. Not evaluated against a real inventory, so false-positive and false-negative rates are unknown."
+   "limitations": "Matches NVD CPE applicability (ranges, exact versions, all-versions), synthetic advisories, and OSV-schema advisories by package URL (bundled OSV data is a synthetic fixture; no real OSV record has been loaded). Only the 14 bundled NVD records are loaded by default. A tenant can map its inventory names onto CPE vendor and product with aliases; matches that rely on one are marked and capped at 0.85 confidence, and a wrong alias gives wrong findings. Versions that are not dotted numbers (optionally one trailing letter), platform combinations, editions and update levels are never auto-confirmed; they stay candidates. Not evaluated against a real inventory, so false-positive and false-negative rates are unknown."
   },
   {
    "id": "037",
@@ -1204,13 +1206,15 @@
    "acceptance_criterion": "Parse SBOM, validate purl and correlate CVE candidates",
    "acceptance_tests": [
     "tests/test_sbom.py",
+    "tests/test_osv.py",
     "T17"
    ],
    "implementation": [
     "packages/connectors/sbom.py",
+    "packages/connectors/osv.py",
     "packages/connectors/ingest.py"
    ],
-   "limitations": "CycloneDX JSON only (no XML, no SPDX). A component is confirmed against a CVE only when the SBOM gives a CPE; otherwise it can match by product name as a low-confidence candidate, and packages whose name differs from the CPE product (most ecosystem packages) are not matched at all: there is no purl-to-CPE mapping and no OSV source. Signatures, hashes and dependency relationships in the SBOM are not checked or stored. Tested on one synthetic SBOM."
+   "limitations": "CycloneDX JSON only (no XML, no SPDX). A component is confirmed against a CVE only when the SBOM gives a CPE; otherwise it can match by product name as a low-confidence candidate. A component with a package URL is matched against OSV-schema advisories, but only a synthetic fixture is bundled, so real ecosystem packages match nothing until an operator loads OSV files from disk; versions that are not dotted numbers stay candidates. There is no purl-to-CPE mapping. Signatures, hashes and dependency relationships in the SBOM are not checked or stored. Tested on one synthetic SBOM."
   },
   {
    "id": "068",

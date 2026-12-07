@@ -121,6 +121,7 @@ Without a proxy nothing changes: the secret is optional and `make demo` works as
 | `nvd-cve` | Subset: 14 CVE records | CVEs modified in the last 7 days from `services.nvd.nist.gov`, paged with a 6.5 s pause (no API key). A window that does not fit in 20 pages fails instead of loading partially. **Not exercised against the live API by any automated test** |
 | `first-epss` | Subset: scores for the same 14 CVEs | None. Scores are as old as the snapshot |
 | `synthetic-advisories` | Project fixture | None |
+| `osv` | **Synthetic** fixture: 3 OSV-schema records about packages that do not exist | None. Real OSV files are loaded from disk (below) |
 | `mitre-attack` | Subset: 11 techniques (v20.1) | None |
 | `mitre-d3fend` | Derived subset: mappings for those 11 techniques (1.6.0) | None |
 
@@ -145,6 +146,28 @@ file that is truncated or not NVD CVE 2.x loads nothing and the command exits no
 queues finding re-matching for every tenant; the worker must be running for it to happen. One real year
 (2021: 22,620 records) took 8 s and 93 MB; the full history has not been loaded, so expect to size the
 database for it. Bundled EPSS scores cover only the 14 bundled CVEs.
+
+### Loading OSV files from disk
+
+OSV-schema advisories name packages by ecosystem and package URL, which is what an SBOM component
+usually has instead of a CPE. Only a synthetic fixture is bundled. To match real packages, download the
+files yourself (OSV publishes one `all.zip` per ecosystem) and load them:
+
+```
+make osv-import FILES="/data/osv/PyPI-all.zip /data/osv/npm-all.zip" ARGS=--rematch
+```
+
+Nothing is downloaded by the tool and an archive is read in place, never extracted. A path can be a
+record, a list of records, a `.zip` or a directory; each path is one transaction, recorded with its
+SHA-256, and skipped when already loaded (`--force` re-applies it). A path with any unreadable part
+loads nothing and the command exits non-zero; malformed records are counted in the report and left out.
+A withdrawn record is kept with no affected packages, so findings that rested on it close. A record
+whose id another source already holds (an OSV record published under a CVE id that NVD loaded) is left
+to that source. A component is confirmed only when its package URL (without version) equals the
+advisory's and its version is on the advisory's list or decidably inside a range; versions that are not
+dotted numbers (pre-releases, Debian or RPM revisions) give a candidate for a person to check. The same
+vulnerability can show up under both its CVE id and its OSV id. No real ecosystem archive has been
+loaded yet, so load time and database size are unmeasured.
 
 ### Product aliases
 

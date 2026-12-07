@@ -384,6 +384,9 @@ def get_connector(connector_id: str, live: bool = False) -> Any:
         return NvdConnector(live=live)
     if connector_id == "first-epss":
         return EpssConnector()
+    if connector_id == "osv":
+        from packages.connectors.osv import OsvConnector
+        return OsvConnector()
     if connector_id in ("mitre-attack", "mitre-d3fend"):
         from packages.connectors.mitre import AttackConnector, D3fendConnector
         return AttackConnector() if connector_id == "mitre-attack" else D3fendConnector()
@@ -391,7 +394,7 @@ def get_connector(connector_id: str, live: bool = False) -> Any:
 
 
 # Order matters for a first load: EPSS only annotates vulnerabilities that already exist.
-FEED_IDS = ("cisa-kev", "synthetic-advisories", "nvd-cve", "first-epss", "mitre-attack", "mitre-d3fend")
+FEED_IDS = ("cisa-kev", "synthetic-advisories", "nvd-cve", "first-epss", "osv", "mitre-attack", "mitre-d3fend")
 
 _UPSERT = """
 INSERT INTO vulnerabilities (external_id, namespace, title, description, vendor, product, cvss_score,

@@ -1,0 +1,45 @@
+{
+  "source_id": "osv",
+  "dataset_version": "fixture-1",
+  "classification": "synthetic",
+  "license": "Project fixture, not real vulnerability data",
+  "note": "SYNTHETIC. Written for this repository in the OSV schema so that matching by package URL can be shown and tested offline. The packages (@acip-fixture/demo-parser, acip-fixture-demo-client, org.acip.fixture:demo-codec) and the FIXTURE-OSV identifiers do not exist. This is NOT data from osv.dev.",
+  "vulns": [
+    {
+      "schema_version": "1.6.0",
+      "id": "FIXTURE-OSV-0001",
+      "modified": "2026-12-01T00:00:00Z",
+      "summary": "SYNTHETIC: crafted input makes the fictional demo-parser read out of bounds",
+      "details": "Synthetic fixture advisory for demonstration and tests. Not a real vulnerability.",
+      "severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"}],
+      "affected": [{
+        "package": {"ecosystem": "npm", "name": "@acip-fixture/demo-parser", "purl": "pkg:npm/%40acip-fixture/demo-parser"},
+        "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "2.4.1"}]}]
+      }]
+    },
+    {
+      "schema_version": "1.6.0",
+      "id": "FIXTURE-OSV-0002",
+      "modified": "2026-12-01T00:00:00Z",
+      "summary": "SYNTHETIC: the fictional demo client accepts an expired session token",
+      "details": "Synthetic fixture advisory for demonstration and tests. Not a real vulnerability.",
+      "affected": [{
+        "package": {"ecosystem": "PyPI", "name": "acip-fixture-demo-client"},
+        "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "1.0.0"}, {"last_affected": "1.4.2"}, {"introduced": "2.0.0"}, {"fixed": "2.0.3"}]}],
+        "versions": ["1.0.0", "1.4.2", "2.0.0", "2.0.0rc1"]
+      }]
+    },
+    {
+      "schema_version": "1.6.0",
+      "id": "FIXTURE-OSV-0003",
+      "modified": "2026-12-01T00:00:00Z",
+      "summary": "SYNTHETIC: every release of the fictional demo-codec mishandles a length field",
+      "details": "Synthetic fixture advisory for demonstration and tests. Not a real vulnerability. No fixed version is declared.",
+      "affected": [{
+        "package": {"ecosystem": "Maven", "name": "org.acip.fixture:demo-codec"},
+        "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}]},
+                   {"type": "GIT", "repo": "https://example.invalid/acip-fixture/demo-codec", "events": [{"introduced": "0"}]}]
+      }]
+    }
+  ]
+}

@@ -184,7 +184,7 @@ try {
   await nav("Imports");
   await page.getByLabel("SBOM for asset").selectOption({ label: "Demo web server 01 (demo-web-01)" });
   await page.getByLabel(/CycloneDX file/).setInputFiles(cfg.sbom);
-  await page.getByText("SBOM import finished: 5 new or changed, 0 unchanged, 1 quarantined, 0 no longer listed.").waitFor();
+  await page.getByText("SBOM import finished: 6 new or changed, 0 unchanged, 1 quarantined, 0 no longer listed.").waitFor();
   await page.getByRole("cell", { name: "sbom:component" }).waitFor();
   await shot("08c-sbom");
 

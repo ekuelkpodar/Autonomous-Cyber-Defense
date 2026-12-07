@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **169 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **185 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -105,7 +105,8 @@ on pushes to `claude/**` branches; its result for this commit is reported in the
 | Control catalog (JSON import) | `fixture-only`: one **synthetic** catalog (`fixtures/synthetic/demo_compliance.json`, 6 controls, 3 obligations) written for this repository. It is not a published standard and reproduces none | Tests and e2e. No real framework, law or contract has been imported |
 | MITRE ATT&CK (Enterprise) | `fixture-only`: bundled **subset of 11 techniques** from ATT&CK v20.1 (T1078, T1110 and their sub-techniques, T1190), retrieved 2026-12-07 from the official TAXII server, sha256 in `fixtures/public/attack/SNAPSHOT.json` | Contract, idempotent-load, API, alert-context and graph tests (`tests/test_attack.py`); e2e. No live mode. Only one rule (`auth-failure-burst` → T1110) is mapped |
 | MITRE D3FEND | `fixture-only`: **derived subset** of D3FEND 1.6.0, 206 technique-to-countermeasure mappings (40 countermeasures) for those 11 techniques, reduced from the public API responses, sha256 in `fixtures/public/d3fend/SNAPSHOT.json` | Same tests. No live mode. Licence terms recorded as published, not independently verified |
-| ATLAS, OSV, Wazuh/Zeek/Suricata, cloud, identity providers, ticketing | `planned` | Nothing implemented |
+| OSV-schema advisories (matched by package URL) | `fixture-only`: bundled data is a **synthetic** fixture of 3 records (`fixtures/synthetic/osv_advisories.json`) about packages that do not exist; it is not data from osv.dev. `make osv-import` loads OSV files an operator downloaded (record, list, `.zip`, directory) | Parser, interval, matching, ownership, correction and CLI tests (`tests/test_osv.py`); demo SBOM has one fictional package that matches. **No real OSV record has been loaded** and nothing is fetched |
+| ATLAS, Wazuh/Zeek/Suricata, cloud, identity providers, ticketing | `planned` | Nothing implemented |
 
 All 100 tools in the research catalog are in `catalog/tools.json`; 97 are `planned` (KEV, NVD and Neo4j are `fixture-tested`). Evidence classes
 (A/G/I) are copied from the brief as **provisional** and were not re-audited; `source_url`, `license` and
@@ -141,9 +142,14 @@ Correctness and scale
    becomes one ever-growing alert rather than repeated ones. Alerts raised by rule version 1 (fixed
    windows) are left as they are and are not merged into version 2 episodes.
 8a. SBOM components rarely carry a CPE, and without one a CVE match is at best a name-only candidate.
-    Most ecosystem packages (Maven, npm, PyPI) will therefore produce **no finding** even when vulnerable,
-    until a package-URL-based source such as OSV is added. An SBOM import with no findings is not a
-    clean bill of health. SBOM signatures and hashes are not verified, so capability 066 (provenance
+    A component with a package URL can now be matched against OSV-schema advisories, but only the
+    synthetic fixture is bundled: until an operator loads real OSV files (`make osv-import`), ecosystem
+    packages (Maven, npm, PyPI) still produce **no finding** even when vulnerable. An SBOM import with
+    no findings is not a clean bill of health. Package-URL matching compares versions as dotted numbers
+    only, so pre-releases, epochs and distribution revisions (Debian, RPM, Alpine) end as candidates;
+    ecosystems without an unambiguous package URL type are skipped unless the record carries a package
+    URL; `ecosystem_specific` conditions are ignored; and the same vulnerability can appear twice, once
+    under its CVE id (NVD) and once under its OSV id, because aliases are not merged. SBOM signatures and hashes are not verified, so capability 066 (provenance
     checks) remains planned.
 8c. Product aliases are tenant statements, not verified facts: a wrong alias produces wrong findings
     (marked `alias`, confidence capped at 0.85) until it is removed. No alias list is bundled, and
@@ -215,7 +221,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 | 1 | Import a real public-domain catalog (NIST CSF 2.0) from its official machine-readable source with provenance | 081, 082 | Compliance is tested on a synthetic catalog only |
 | 2 | Run the live NVD window once with live feeds enabled; load every NVD year with the offline importer and schedule it; suggest aliases from the reference data; live EPSS | 006, 036, 040 | The importer exists and ran on one real year; coverage is still what an operator loads |
 | 3 | Full ATT&CK and D3FEND offline import; map more rules to techniques; link countermeasures to tenant controls | 006, 010, 096 | Subsets with one mapped rule exist; coverage is the gap |
-| 4 | OSV (package-URL keyed) vulnerability source so SBOM components match without a CPE; SBOM signature and hash verification | 066, 067 | SBOM import exists, but most packages cannot be matched yet |
+| 4 | Load real OSV data (operator download or an approved fetch) and schedule it; merge OSV aliases with CVE records; ecosystem version ordering (pre-releases, Debian/RPM); SBOM signature and hash verification | 066, 067 | Package-URL matching exists and is tested on synthetic records only |
 | 5 | Scope the projection for the remaining change types (incidents, plans, controls); load test from separate machines and for longer | 097, 010 | Whole-tenant projections remain for those changes; all load figures come from one shared machine |
 | 6 | Collect real dispositions and act on them: a reviewed process for changing a threshold; replay stored events against a candidate rule version; evaluate the priority formula | 004 | The measurement exists but has no real data behind it |
 | 7 | Scan the built image (base image and OS packages) and add them to the SBOM; sign the image and SBOM; pin base images by digest | 066, 067 | CI covers lockfile dependencies only |

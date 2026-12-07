@@ -27,7 +27,8 @@ def test_cyclonedx_parsing_keeps_good_components_and_reports_bad_ones():
     out = parse_cyclonedx(SBOM)
     assert out["meta"]["spec_version"] == "1.5" and out["meta"]["serial_number"].startswith("urn:uuid:")
     names = [c["display_name"] for c in out["components"]]
-    assert names == ["http_server", "openssl", "org.apache.struts/struts2-core", "ognl/ognl", "left-pad"]   # nested one included
+    assert names == ["http_server", "openssl", "org.apache.struts/struts2-core", "ognl/ognl", "left-pad",
+                     "@acip-fixture/demo-parser"]   # nested one included
     httpd = out["components"][0]
     assert (httpd["vendor"], httpd["product"]) == ("apache", "http_server")
     assert out["components"][1]["vendor"] is None            # no CPE: vendor is not guessed from the package URL
@@ -60,7 +61,7 @@ def test_sbom_import_correlates_findings_and_replaces_previous_sbom(tenant_a, te
     r = post(tenant_a, SBOM)
     assert r.status_code == 201, r.text
     job = r.json()
-    assert (job["kind"], job["accepted"], job["duplicates"], job["quarantined"]) == ("sbom", 5, 0, 1)
+    assert (job["kind"], job["accepted"], job["duplicates"], job["quarantined"]) == ("sbom", 6, 0, 1)
     assert job["detail"]["sbom"]["serial_number"] == SBOM["serialNumber"] and job["detail"]["components_removed"] == 0
     tenant_a.drain()
     web = tenant_a.asset_id("demo-web-01")
@@ -75,12 +76,12 @@ def test_sbom_import_correlates_findings_and_replaces_previous_sbom(tenant_a, te
     assert tenant_a.get("/quarantine").json()["items"][0]["kind"] == "sbom:component"
     # Same document again: nothing new.
     again = post(tenant_a, SBOM).json()
-    assert (again["accepted"], again["duplicates"], again["quarantined"]) == (0, 5, 1)
+    assert (again["accepted"], again["duplicates"], again["quarantined"]) == (0, 6, 1)
     assert len(tenant_a.get("/quarantine").json()["items"]) == 1          # the bad entry is not stored twice
     # A newer SBOM without the web server: its component is marked removed and its findings resolve.
     newer = {**SBOM, "version": 2, "components": [c for c in SBOM["components"] if c["name"] in ("openssl", "left-pad")]}
     r = post(tenant_a, newer).json()
-    assert (r["accepted"], r["duplicates"], r["detail"]["components_removed"]) == (0, 2, 3)
+    assert (r["accepted"], r["duplicates"], r["detail"]["components_removed"]) == (0, 2, 4)
     tenant_a.drain()
     names = {c["name"] for c in tenant_a.get(f"/assets/{web}").json()["components"]}
     assert "http_server" not in names and "Demo Web Server" in names        # the manually imported one is untouched
@@ -89,7 +90,7 @@ def test_sbom_import_correlates_findings_and_replaces_previous_sbom(tenant_a, te
     assert not any("http_server" in n["props"]["name"] for n in
                    tenant_a.get("/graph/nodes", params={"label": "SoftwareComponent"}).json()["items"])
     # It comes back if a later SBOM lists it again.
-    assert post(tenant_a, SBOM).json()["accepted"] == 3
+    assert post(tenant_a, SBOM).json()["accepted"] == 4
     # Refusals: unknown asset, another tenant's asset id space, wrong role, bad documents.
     assert post(tenant_a, SBOM, asset="no-such-asset").status_code == 404
     assert post(tenant_a, SBOM, role="viewer").status_code == 403

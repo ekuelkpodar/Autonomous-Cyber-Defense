@@ -48,6 +48,24 @@ def parse_purl(purl: str) -> dict[str, Any]:
             "version": unquote(version) or None, "qualifiers": qualifiers, "subpath": unquote(subpath) or None}
 
 
+def purl_base(purl: str | None) -> str | None:
+    """``pkg:type/namespace/name`` without version, qualifiers or subpath, as the matcher compares
+    it; None when there is no usable package URL. Everything is lower-cased (and PyPI names get
+    ``_`` and ``.`` folded to ``-``, as that index does). Lower-casing is exact for npm, PyPI,
+    NuGet and most others; for the few case-sensitive types it can equate two names that differ
+    only in case, which is why this is a comparison key and never shown as the package's name."""
+    if not purl:
+        return None
+    try:
+        p = parse_purl(purl)
+    except ValueError:
+        return None
+    name = p["name"].lower()
+    if p["type"] == "pypi":
+        name = re.sub(r"[-_.]+", "-", name)
+    return "pkg:" + "/".join(x for x in (p["type"], (p["namespace"] or "").lower(), name) if x)
+
+
 def _flatten(components: Any, depth: int = 0) -> list[Any]:
     if not isinstance(components, list):
         raise SbomError("'components' must be a list")
