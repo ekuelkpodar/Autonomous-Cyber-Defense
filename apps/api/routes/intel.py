@@ -110,7 +110,8 @@ def overview(ctx: Ctx = Depends(get_ctx, scope="function")):
         "assets": scalar(c, "SELECT count(*) FROM assets"),
         "assets_with_owner_and_criticality": scalar(c, "SELECT count(*) FROM assets WHERE owner IS NOT NULL AND criticality IS NOT NULL"),
         "services": scalar(c, "SELECT count(*) FROM business_services"),
-        "events": scalar(c, "SELECT count(*) FROM events"),
+        # Kept by triggers on events (migration 0011): counting the table on every request did not scale.
+        "events": scalar(c, "SELECT events FROM tenant_counters") or 0,
         "latest_event_observed_at": scalar(c, "SELECT max(observed_at) FROM events"),
         "latest_event_ingested_at": scalar(c, "SELECT max(ingested_at) FROM events"),
         "findings_by_status": grouped("SELECT status AS k, count(*) AS n FROM vulnerability_findings GROUP BY 1"),

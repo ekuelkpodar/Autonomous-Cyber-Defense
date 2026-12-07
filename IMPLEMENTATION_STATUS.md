@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **165 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **166 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -161,9 +161,9 @@ Correctness and scale
    (no recall), cannot evaluate a lower threshold, does not change any rule, and does not cover the
    priority formula.
 10. Performance was measured once with a single client (docs/performance.md): reads are inside the
-    targets at 10,000 assets / 100,000 events. Two concurrent runs on one machine (clients competing with
-    the server for 4 vCPUs): one API process saturates near 85 requests/s; four hold the 500 ms read
-    target at 32 clients except for `GET /overview` (about 900 ms). Finding matching, risk recomputation
+    targets at 10,000 assets / 100,000 events. Three concurrent runs on one machine (clients competing with
+    the server for 4 vCPUs): one API process saturates near 75 requests/s and misses the 500 ms read
+    target at 32 clients; four reach about 210 requests/s with every request type inside its target. Finding matching, risk recomputation
     and the graph projection follow the changed assets after inventory, SBOM, detection and alert
     changes (one asset: about 0.1 s instead of 2 s at 10,000 assets), and the worker nearly keeps up
     with sustained event imports. Changes to services, identities, incidents, plans, controls and
@@ -217,7 +217,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 | 2 | Run the live NVD window once with live feeds enabled; load every NVD year with the offline importer and schedule it; suggest aliases from the reference data; live EPSS | 006, 036, 040 | The importer exists and ran on one real year; coverage is still what an operator loads |
 | 3 | Full ATT&CK and D3FEND offline import; map more rules to techniques; link countermeasures to tenant controls | 006, 010, 096 | Subsets with one mapped rule exist; coverage is the gap |
 | 4 | OSV (package-URL keyed) vulnerability source so SBOM components match without a CPE; SBOM signature and hash verification | 066, 067 | SBOM import exists, but most packages cannot be matched yet |
-| 5 | Make `GET /overview` cheaper; scope the projection for the remaining change types (incidents, plans, controls); load test from separate machines | 097, 010 | The overview read misses its target under load |
+| 5 | Scope the projection for the remaining change types (incidents, plans, controls); load test from separate machines and for longer | 097, 010 | Whole-tenant projections remain for those changes; all load figures come from one shared machine |
 | 6 | Collect real dispositions and act on them: a reviewed process for changing a threshold; replay stored events against a candidate rule version; evaluate the priority formula | 004 | The measurement exists but has no real data behind it |
 | 7 | Scan the built image (base image and OS packages) and add them to the SBOM; sign the image and SBOM; pin base images by digest | 066, 067 | CI covers lockfile dependencies only |
 | 8 | Carry trace context through the outbox; add the missing measures (source freshness, plan states, agent tokens, export failures); dashboards and alert rules on a real backend | — | Telemetry is emitted but nothing consumes it yet |

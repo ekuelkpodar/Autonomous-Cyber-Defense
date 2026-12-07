@@ -109,33 +109,39 @@ from the server.
 
 | API processes | Clients | Requests/s | p50 (ms) | p95 (ms) | p99 (ms) | Errors |
 |---|---|---|---|---|---|---|
-| 1 | 1 | 28 | 18 | 139 | 214 | 0 |
-| 1 | 8 | 86 | 66 | 295 | 361 | 0 |
-| 1 | 32 | 87 | 303 | 835 | 1100 | 0 |
-| 4 | 1 | 45 | 13 | 113 | 160 | 0 |
-| 4 | 8 | 140 | 34 | 240 | 325 | 0 |
-| 4 | 32 | 157 | 152 | 583 | 831 | 0 |
+| 1 | 1 | 68 | 13 | 28 | 38 | 0 |
+| 1 | 8 | 75 | 70 | 362 | 448 | 0 |
+| 1 | 32 | 76 | 332 | 1102 | 1329 | 0 |
+| 4 | 1 | 69 | 14 | 26 | 33 | 0 |
+| 4 | 8 | 216 | 31 | 84 | 114 | 0 |
+| 4 | 32 | 206 | 140 | 321 | 451 | 0 |
 
-This is the run after the projection was scoped. The run before it, same script and machine, gave
-23 / 59 / 68 requests/s with one process and 40 / 127 / 153 with four, and p95 of 1131 ms (one process)
-and 460 ms (four) at 32 clients. Two runs are not enough to separate the change from run-to-run
-variation, least of all for the four-process p95, which was better before.
+This is the third run, after two changes that came out of the first two: the graph projection follows
+the changed assets, and `GET /overview` no longer counts the events table (below). Earlier runs, same
+script and machine, for comparison at 32 clients: 68 and 87 requests/s with one process (p95 1131 and
+835 ms), 153 and 157 with four (p95 460 and 583 ms). Three runs show the direction, not a precise gain.
 
-Per request at 32 clients, p95: with one process ordinary reads are between 410 and 470 ms,
-`GET /overview` 871 ms and the 2-hop graph query 1182 ms. With four processes ordinary reads are between
-270 and 385 ms, `GET /overview` 949 ms and the graph query 527 ms.
+Per request at 32 clients, p95: with one process ordinary reads are between 450 and 530 ms,
+`GET /overview` 823 ms and the 2-hop graph query 1438 ms. With four processes ordinary reads are between
+230 and 280 ms, `GET /overview` 458 ms and the graph query 435 ms.
+
+`GET /overview` used to count every event of the tenant and scan for the latest ingestion time on each
+request: about 55 ms each at 108,000 events, growing with the table, out of about 130 ms in the
+database. The count now comes from a per-tenant counter kept by triggers on the events table, and the
+latest ingestion time from an index (migration 0011); both take under 1 ms. With one client the
+overview went from p50 129 ms to 25 ms. The price is one counter row per tenant that every event
+import updates, so two imports for the same tenant wait for each other at that point.
 
 What this says:
 
 - No request failed at any level.
-- One API process saturates at about 85 requests/s; beyond 8 clients more load only adds latency.
-  Ordinary reads stay just under the 500 ms p95 target at 32 clients; the mix as a whole does not.
-- Four processes nearly double throughput and hold the target for ordinary reads at 32 clients.
-  `GET /overview` misses it in both setups: it is the most expensive read and the next candidate.
-- The worker now nearly keeps up with the writes. When the one-process run ended, 38 of 455 outbox
-  messages were waiting or in progress; after the four-process run, 44 of 724. Before the projection
-  was scoped it was 52 of 94 and 102 of 242, because every event import triggered a projection of
-  the whole 24,000-node tenant.
+- One API process saturates at about 75 requests/s; beyond 8 clients more load only adds latency, and
+  the 500 ms p95 target is missed at 32 clients. One Python process is the limit here, not the database.
+- Four processes reach about 210 requests/s, and every request type is inside its target at 32 clients,
+  `GET /overview` (458 ms) only just.
+- The worker nearly keeps up with the writes. When the runs ended, 32 of 898 outbox messages (one
+  process) and 60 of 1,312 (four) were waiting or in progress. Before the projection was scoped it was
+  52 of 94 and 102 of 242, because every event import triggered a projection of the whole tenant.
 
 ## What this does not show
 

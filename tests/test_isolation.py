@@ -105,7 +105,7 @@ def test_t04_database_rls_fails_closed(tenant_a, tenant_b, engines):
     with app.begin() as conn:  # no tenant context set at all
         for table in ("assets", "events", "alerts", "audit_log", "evidence", "users", "tenants", "outbox",
                       "controls", "obligations", "obligation_controls", "control_evidence", "control_exceptions", "control_assets",
-                      "product_aliases", "alert_labels"):
+                      "product_aliases", "alert_labels", "tenant_counters"):
             assert rows(conn, f"SELECT 1 FROM {table}") == [], table
     with tenant_b.conn() as conn:
         assert all(str(r["tenant_id"]) == tenant_b.id for r in rows(conn, "SELECT tenant_id FROM assets"))
@@ -220,3 +220,38 @@ def test_every_route_commits_before_responding():
             for m in re.finditer(r"Depends\(get_ctx[^)]*\)", f.read_text())]
     assert len(uses) >= 60
     assert [u for u in uses if u[1] != 'Depends(get_ctx, scope="function")'] == []
+
+
+def test_event_counter_is_exact_and_per_tenant(tenant_a, tenant_b):
+    """The overview reads the number of events from a counter kept by triggers. It must equal the
+    real count after imports, duplicates, deletes and a rolled-back import, for each tenant alone."""
+    from packages.core.db import execute, scalar
+
+    def state(t):
+        with t.conn() as c:
+            return scalar(c, "SELECT count(*) FROM events"), scalar(c, "SELECT events FROM tenant_counters") or 0
+
+    assert tenant_b.get("/overview").json()["events"] == 0          # no counter row yet reads as zero
+    tenant_a.seed()
+    real, counted = state(tenant_a)
+    assert real == counted > 0 and tenant_a.get("/overview").json()["events"] == real
+    tenant_a.seed()                                                 # the same events again: all duplicates
+    assert state(tenant_a) == (real, real)
+    with tenant_a.conn() as c:
+        # Events that no alert was built on can be removed (as a retention job would).
+        removed = execute(c, "DELETE FROM events WHERE id NOT IN (SELECT event_id FROM alert_events)")
+    assert removed > 0 and state(tenant_a) == (real - removed, real - removed)
+    try:
+        with tenant_a.conn() as c:
+            execute(c, """INSERT INTO events (tenant_id, event_id, source, schema_version, observed_at, event_class,
+                            severity, classification, asset_id, raw_sha256, provenance)
+                          SELECT tenant_id, 'rolled-back', 'test', '1.0', now(), 'test', 'low', 'synthetic', id, 'x', '{}'
+                          FROM assets LIMIT 1""")
+            assert scalar(c, "SELECT events FROM tenant_counters") == real - removed + 1     # inside the transaction
+            raise RuntimeError("abort the transaction")
+    except RuntimeError:
+        pass
+    assert state(tenant_a) == (real - removed, real - removed)
+    assert state(tenant_b) == (0, 0)
+    with tenant_b.conn() as c:                                      # another tenant's counter is not visible
+        assert scalar(c, "SELECT count(*) FROM tenant_counters") == 0
