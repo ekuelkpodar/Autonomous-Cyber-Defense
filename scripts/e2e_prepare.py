@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from apps.api.settings import get_settings  # noqa: E402
-from packages.connectors.feeds import SyntheticAdvisoryConnector, sync_feed  # noqa: E402
+from packages.connectors.feeds import SyntheticAdvisoryConnector, get_connector, sync_feed  # noqa: E402
 from packages.core.db import get_engine, tenant_conn  # noqa: E402
 from packages.core.provision import ensure_tenant, ensure_user  # noqa: E402
 
@@ -25,6 +25,8 @@ for key in ("a", "b"):
         ensure_user(admin, tid, f"{local}@{slug}.example", local, role)
     with tenant_conn(app, tid) as conn:
         sync_feed(conn, tid, SyntheticAdvisoryConnector())
+        for cid in ("mitre-attack", "mitre-d3fend"):
+            sync_feed(conn, tid, get_connector(cid))
     out[key] = slug
 events = json.loads((ROOT / "fixtures/synthetic/demo_a_events.json").read_text())
 for e in events["events"]:

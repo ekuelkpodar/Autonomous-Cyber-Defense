@@ -6,7 +6,7 @@ import { Async, KV, Label, Page, State, Table, num, short, useAction, useFetch, 
 
 type P = { me: Me; arg?: string };
 const COLORS: Record<string, string> = { Asset: "#2563eb", BusinessService: "#7c3aed", Identity: "#0891b2", SoftwareComponent: "#64748b", VulnerabilityFinding: "#d97706",
-  Vulnerability: "#dc2626", Alert: "#e11d48", Event: "#94a3b8", Incident: "#059669", ActionPlan: "#4f46e5", Control: "#0d9488", Obligation: "#9333ea", Evidence: "#ca8a04" };
+  Vulnerability: "#dc2626", Alert: "#e11d48", Event: "#94a3b8", Incident: "#059669", ActionPlan: "#4f46e5", Control: "#0d9488", Obligation: "#9333ea", Evidence: "#ca8a04", Technique: "#be123c", Countermeasure: "#15803d" };
 
 export function Graph({ arg }: P) {
   const [f, setF] = useSession("graph", { root: "", hops: 2, label: "Asset", hide: [] as string[] });

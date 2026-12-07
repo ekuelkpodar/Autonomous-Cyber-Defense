@@ -162,13 +162,15 @@
    "acceptance_tests": [
     "T02",
     "T03",
-    "tests/test_nvd.py"
+    "tests/test_nvd.py",
+    "tests/test_attack.py"
    ],
    "implementation": [
     "packages/connectors/feeds.py",
-    "packages/connectors/cpe.py"
+    "packages/connectors/cpe.py",
+    "packages/connectors/mitre.py"
    ],
-   "limitations": "Bundled public snapshots with recorded retrieval dates: the full KEV catalog, and SUBSETS of NVD (14 CVE records) and EPSS (the same 14). Live KEV and NVD fetch code exists behind an allowlist, is off by default, and is tested only with a stubbed fetcher. EPSS has no live mode. ATT&CK is not integrated."
+   "limitations": "Bundled public snapshots with recorded retrieval dates: the full KEV catalog, and SUBSETS of NVD (14 CVE records) and EPSS (the same 14). Live KEV and NVD fetch code exists behind an allowlist, is off by default, and is tested only with a stubbed fetcher. EPSS has no live mode. ATT&CK (11 techniques, v20.1) and D3FEND (206 mappings, 1.6.0) are bundled subsets with no live mode."
   },
   {
    "id": "007",
@@ -244,7 +246,7 @@
     "packages/graph/query.py",
     "packages/graph/store.py"
    ],
-   "limitations": "Control relationships cover obligation-requires-control and reviewed evidence for or against a control. Controls are linked to the assets they apply to. Techniques and countermeasures are not modelled."
+   "limitations": "Control relationships cover obligation-requires-control and reviewed evidence for or against a control. Controls are linked to the assets they apply to. Techniques and countermeasures come from small bundled subsets: an alert links to the technique its rule is mapped to, and countermeasures link to techniques; countermeasures are not linked to controls."
   },
   {
    "id": "011",

@@ -147,7 +147,7 @@ re-run and must match, giving `VERIFIED_SIMULATION`. No execution state exists i
 | P1.5 | Incident workspace, evidence, export | Done |
 | P1.6 | Agent gateway (mock), policy engine, plan workflow | Done |
 | P1.7 | Browser e2e, docs, hardening | Done, with the open items in IMPLEMENTATION_STATUS.md |
-| P2 (next) | ATT&CK / D3FEND import, SBOM (CycloneDX), OpenTelemetry | Started: controls and obligations with evidence states are done (T15), as are NVD CPE applicability and EPSS (bundled subsets). The rest is not started |
+| P2 (next) | ATT&CK / D3FEND import, SBOM (CycloneDX), OpenTelemetry | Started: controls and obligations with evidence states (T15), NVD CPE applicability and EPSS (bundled subsets), CycloneDX SBOM import, and ATT&CK / D3FEND subsets are done. OpenTelemetry is not started |
 
 ## 9. Known structural limitations
 

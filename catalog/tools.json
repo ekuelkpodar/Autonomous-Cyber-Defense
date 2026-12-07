@@ -1274,16 +1274,16 @@
    "purpose": "Adversary behavior knowledge base",
    "evidence_class": "G",
    "evidence_class_status": "provisional - not independently re-audited",
-   "kind": "unclassified",
+   "kind": "data source",
    "source_url": null,
    "license": null,
    "maintenance_status": "unverified",
    "access_requirements": null,
-   "integration_mode": null,
-   "integration_status": "planned",
+   "integration_mode": "public STIX import",
+   "integration_status": "fixture-tested",
    "priority": 2,
    "last_verified": null,
-   "notes": ""
+   "notes": "Bundled SUBSET of 11 Enterprise ATT&CK v20.1 techniques retrieved 2026-12-07 from the official TAXII server; see fixtures/public/attack/SNAPSHOT.json."
   },
   {
    "number": 72,
@@ -1292,16 +1292,16 @@
    "purpose": "Defensive cybersecurity knowledge graph",
    "evidence_class": "G",
    "evidence_class_status": "provisional - not independently re-audited",
-   "kind": "unclassified",
+   "kind": "data source",
    "source_url": null,
    "license": null,
    "maintenance_status": "unverified",
    "access_requirements": null,
-   "integration_mode": null,
-   "integration_status": "planned",
+   "integration_mode": "public API import",
+   "integration_status": "fixture-tested",
    "priority": 3,
    "last_verified": null,
-   "notes": ""
+   "notes": "Bundled derived SUBSET of D3FEND 1.6.0 countermeasure mappings for the same 11 techniques, retrieved 2026-12-07; see fixtures/public/d3fend/SNAPSHOT.json."
   },
   {
    "number": 73,

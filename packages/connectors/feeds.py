@@ -383,11 +383,14 @@ def get_connector(connector_id: str, live: bool = False) -> Any:
         return NvdConnector(live=live)
     if connector_id == "first-epss":
         return EpssConnector()
+    if connector_id in ("mitre-attack", "mitre-d3fend"):
+        from packages.connectors.mitre import AttackConnector, D3fendConnector
+        return AttackConnector() if connector_id == "mitre-attack" else D3fendConnector()
     raise KeyError(connector_id)
 
 
 # Order matters for a first load: EPSS only annotates vulnerabilities that already exist.
-FEED_IDS = ("cisa-kev", "synthetic-advisories", "nvd-cve", "first-epss")
+FEED_IDS = ("cisa-kev", "synthetic-advisories", "nvd-cve", "first-epss", "mitre-attack", "mitre-d3fend")
 
 _UPSERT = """
 INSERT INTO vulnerabilities (external_id, namespace, title, description, vendor, product, cvss_score,
@@ -451,8 +454,9 @@ def sync_feed(conn: Connection, tenant_id: str, connector: Any, page_size: int =
         upserted = 0
         sql = getattr(connector, "upsert_sql", _UPSERT)
         for rec in accepted:
-            params = {**rec, "affected": jdump(rec["affected"]), "dataset_id": ds_id,
-                      "record_hash": sha256_json(rec)}
+            params = {**rec, "dataset_id": ds_id, "record_hash": sha256_json(rec)}
+            if "affected" in rec:
+                params["affected"] = jdump(rec["affected"])
             upserted += execute(conn, sql, **params)
         status = "loaded" if not existing else ("reapplied" if upserted else "unchanged")
         result.update(status=status, upserted=upserted, quarantined=quarantined, records=len(accepted))

@@ -15,13 +15,17 @@ class Rule:
     input_schema: str
     window_seconds: int | None
     description: str
+    # ATT&CK technique ids this rule's alerts are consistent with. A mapping chosen by the rule's
+    # author: it describes what the pattern resembles, not what happened.
+    techniques: tuple[str, ...] = ()
 
 
 AUTH_BURST = Rule("auth-failure-burst", "2", "Repeated authentication failures on a known asset",
                   "event/1.0 authentication", 600,
                   "At least 5 authentication failures on one known asset within any 10-minute span of event "
                   "time (sliding, not aligned to the clock). Failures less than 10 minutes apart form one "
-                  "episode, and an episode raises one alert that grows as events arrive.")
+                  "episode, and an episode raises one alert that grows as events arrive.",
+                  techniques=("T1110",))
 KEV_FINDING = Rule("kev-finding", "1", "Verified finding matches the KEV catalog",
                    "vulnerability_finding(status=open) + vulnerabilities.kev_listed", None,
                    "A confirmed (not candidate) inventory finding references a KEV-listed vulnerability.")

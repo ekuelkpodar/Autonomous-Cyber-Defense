@@ -1,0 +1,10 @@
+{
+  "source_id": "mitre-attack",
+  "source_url": "https://attack-taxii.mitre.org/api/v21/collections/x-mitre-collection--1f5f1533-f617-4ca8-9ab4-6a02367fa019/objects/?match[type]=attack-pattern",
+  "file": "enterprise_attack_subset.json",
+  "retrieved_at": "2026-12-07T03:50:00Z",
+  "sha256": "275a7ce85a7d394feabd4363f635fb5190e30436a9351dcd04f0256228343a57",
+  "classification": "public",
+  "license": "MITRE ATT&CK Terms of Use as published at attack.mitre.org at retrieval; re-verify before redistribution. (c) The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation.",
+  "note": "SUBSET: 11 unmodified Enterprise ATT&CK v20.1 attack-pattern objects (T1078, T1110 and their sub-techniques, T1190) taken from the official TAXII 2.1 server. Enterprise ATT&CK has several hundred techniques; the rest are not loaded."
+}

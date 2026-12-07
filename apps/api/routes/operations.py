@@ -13,6 +13,7 @@ from packages.core import cases
 from packages.core.audit import audit, verify_chain
 from packages.core.db import execute, jdump, one, plain, rows
 from packages.core.outbox import enqueue
+from packages.detection import attack
 from packages.domain.contracts import (
     AgentRunCreate,
     AlertPatch,
@@ -60,6 +61,8 @@ def get_alert(alert_id: str, ctx: Ctx = Depends(get_ctx)):
                                            e.evidence_ref, e.classification FROM events e
                                     JOIN alert_events ae ON ae.event_id = e.id WHERE ae.alert_id = :a
                                     ORDER BY e.observed_at""", a=a["id"])
+    a["techniques"] = attack.for_rule(ctx.conn, a["rule_id"], a["rule_version"])
+    a["technique_note"] = attack.DISCLAIMER
     return a
 
 

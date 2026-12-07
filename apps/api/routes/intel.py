@@ -12,6 +12,7 @@ from packages.connectors.ingest import match_findings
 from packages.core.audit import audit
 from packages.core.db import get_engine, jdump, one, plain, rows, scalar
 from packages.core.outbox import enqueue
+from packages.detection import attack
 from packages.detection.rules import RULES
 from packages.domain.contracts import ScenarioCreate
 from packages.graph import query as gq
@@ -63,6 +64,31 @@ def tools(ctx: Ctx = Depends(get_ctx)):
 def detection_rules(ctx: Ctx = Depends(get_ctx)):
     ctx.require("reference.read")
     return {"items": [r.__dict__ for r in RULES]}
+
+
+@router.get("/techniques")
+def techniques(ctx: Ctx = Depends(get_ctx)):
+    """ATT&CK techniques in the loaded reference subset, with the rules mapped to each."""
+    ctx.require("reference.read")
+    items = rows(ctx.conn, """SELECT t.external_id, t.name, t.tactics, t.is_subtechnique, t.parent_external_id, t.url,
+                                     t.attack_version,
+                                     (SELECT count(DISTINCT countermeasure_id) FROM technique_countermeasures tc
+                                      WHERE tc.attack_id = t.external_id) AS countermeasures
+                              FROM techniques t ORDER BY t.external_id""")
+    for t in items:
+        t["rules"] = sorted(r for r, ids in attack.RULE_TECHNIQUES.items() if t["external_id"] in ids)
+    return {"items": items, "note": attack.DISCLAIMER + " Only a subset of ATT&CK is loaded."}
+
+
+@router.get("/techniques/{attack_id}")
+def technique(attack_id: str, ctx: Ctx = Depends(get_ctx)):
+    ctx.require("reference.read")
+    t = attack.technique(ctx.conn, attack_id)
+    if t is None:
+        raise ApiError(404, "not_found", "Technique not found in the loaded reference subset.")
+    t["rules"] = sorted(r for r, ids in attack.RULE_TECHNIQUES.items() if attack_id in ids)
+    t["note"] = attack.DISCLAIMER
+    return t
 
 
 @router.get("/overview")

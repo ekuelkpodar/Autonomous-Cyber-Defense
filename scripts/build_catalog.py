@@ -55,6 +55,12 @@ TOOL_OVERRIDES = {
     88: {"integration_status": "fixture-tested", "kind": "data source", "integration_mode": "public API import",
          "notes": "Bundled SUBSET of 14 public CVE records retrieved 2026-12-06; see fixtures/public/nvd/SNAPSHOT.json. "
                   "Uses data from the NVD API but is not endorsed or certified by the NVD."},
+    71: {"integration_status": "fixture-tested", "kind": "data source", "integration_mode": "public STIX import",
+         "notes": "Bundled SUBSET of 11 Enterprise ATT&CK v20.1 techniques retrieved 2026-12-07 from the official "
+                  "TAXII server; see fixtures/public/attack/SNAPSHOT.json."},
+    72: {"integration_status": "fixture-tested", "kind": "data source", "integration_mode": "public API import",
+         "notes": "Bundled derived SUBSET of D3FEND 1.6.0 countermeasure mappings for the same 11 techniques, "
+                  "retrieved 2026-12-07; see fixtures/public/d3fend/SNAPSHOT.json."},
     96: {"notes": "Not adopted: policy is a deterministic Python engine by owner decision (ADR 0003)."},
     80: {"integration_status": "fixture-tested", "kind": "graph database", "integration_mode": "rebuildable projection store",
          "notes": "Neo4j 5.26 Community holds the tenant-scoped graph projection (ADR 0002). Tested with synthetic tenants only."},

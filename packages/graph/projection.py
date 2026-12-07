@@ -12,6 +12,7 @@ from sqlalchemy import Connection
 
 from packages.core.db import jdump, plain, rows
 from packages.core.hashing import sha256_json
+from packages.detection.attack import RULE_TECHNIQUES
 from packages.graph.store import (
     Q_DELETE_EDGES,
     Q_DELETE_NODES,
@@ -122,8 +123,8 @@ EDGE_QUERIES: list[tuple[str, str, str, str]] = [
 ]
 
 
-NODE_LABELS = {*NODE_QUERIES, "Vulnerability"}
-EDGE_TYPES = {rel for rel, *_ in EDGE_QUERIES} | {"REFERENCES"}
+NODE_LABELS = {*NODE_QUERIES, "Vulnerability", "Technique", "Countermeasure"}
+EDGE_TYPES = {rel for rel, *_ in EDGE_QUERIES} | {"REFERENCES", "INDICATES", "COUNTERS"}
 
 
 def _desired(conn: Connection) -> tuple[dict[str, dict[str, Any]], dict[tuple[str, str, str], dict[str, Any]]]:
@@ -152,6 +153,31 @@ def _desired(conn: Connection) -> tuple[dict[str, dict[str, Any]], dict[tuple[st
                            FROM vulnerability_findings f JOIN vulnerabilities v ON v.id = f.vulnerability_id"""):
         edges[(f"VulnerabilityFinding:{r['src']}", "REFERENCES", f"Vulnerability:{r['dst']}")] = {
             "confidence": 1.0, "asserted": True, "observed_at": r["observed_at"], "rule": None}
+    # Public ATT&CK techniques that this tenant's alerts map to (through the rule's own mapping), and the
+    # D3FEND countermeasures published for them. Reference data only: it says nothing about deployment.
+    wanted: set[str] = set()
+    for a in rows(conn, "SELECT id, rule_id, rule_version, created_at FROM alerts"):
+        for attack_id in RULE_TECHNIQUES.get(a["rule_id"], ()):
+            wanted.add(attack_id)
+            edges[(f"Alert:{a['id']}", "INDICATES", f"Technique:{attack_id}")] = {
+                "confidence": 1.0, "asserted": False, "observed_at": a["created_at"],
+                "rule": f"{a['rule_id']}@{a['rule_version']}"}
+    for t in rows(conn, """SELECT t.id, t.external_id, t.name, t.tactics, t.url, t.attack_version, d.retrieved_at
+                           FROM techniques t LEFT JOIN reference_datasets d ON d.id = t.dataset_id
+                           WHERE t.external_id = ANY(:w)""", w=sorted(wanted)):
+        nodes[f"Technique:{t['external_id']}"] = {
+            "label": "Technique", "ref_id": str(t["id"]), "namespace": "public", "data_label": "public",
+            "props": {"name": f"{t['external_id']} {t['name']}", "tactics": t["tactics"], "url": t["url"],
+                      "source": "mitre-attack", "dataset_version": t["attack_version"],
+                      "retrieved_at": t["retrieved_at"]}}
+    for c in rows(conn, """SELECT DISTINCT c.id, c.external_id, c.label, c.tactic, tc.attack_id
+                           FROM technique_countermeasures tc JOIN countermeasures c ON c.id = tc.countermeasure_id
+                           WHERE tc.attack_id = ANY(:w)""", w=sorted(wanted)):
+        nodes[f"Countermeasure:{c['external_id']}"] = {
+            "label": "Countermeasure", "ref_id": str(c["id"]), "namespace": "public", "data_label": "public",
+            "props": {"name": f"{c['external_id']} {c['label']}", "tactic": c["tactic"], "source": "mitre-d3fend"}}
+        edges[(f"Countermeasure:{c['external_id']}", "COUNTERS", f"Technique:{c['attack_id']}")] = {
+            "confidence": 1.0, "asserted": True, "observed_at": None, "rule": None}
     # Drop edges whose endpoints are not projected (keeps the projection internally consistent).
     edges = {k: v for k, v in edges.items() if k[0] in nodes and k[2] in nodes}
     return nodes, edges

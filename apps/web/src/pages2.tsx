@@ -58,6 +58,22 @@ export function Alerts({ me }: P) {
             <p><Sev v={a.severity} /> <State v={a.status} /> <Label v="inferred" /> {a.disposition && <State v={a.disposition} />}</p>
             <h3>Why this fired</h3><ul>{a.reasons.map((r: string) => <li key={r}>{r}</li>)}</ul>
             <h3>Priority</h3><p className="small">{a.priority_detail?.explanation ?? "Not scored."}</p>
+            {a.techniques.length > 0 && (
+              <>
+                <h3>Resembles (ATT&CK)</h3>
+                {a.techniques.map((t: any) => (
+                  <div key={t.external_id} className="small">
+                    <p>{t.url ? <a href={t.url} target="_blank" rel="noreferrer noopener">{t.external_id}</a> : t.external_id} {t.name ?? <span className="muted">reference record not loaded</span>} <Label v="public" /> <span className="muted">{t.tactics?.join(", ")} · {t.mapping_basis}{t.attack_version ? ` · ATT&CK v${t.attack_version}` : ""}</span></p>
+                    {t.countermeasures.length > 0 && (
+                      <details><summary>{t.countermeasures.length} D3FEND countermeasures published for this technique</summary>
+                        <ul>{t.countermeasures.map((c: any) => <li key={c.external_id}><code>{c.external_id}</code> {c.label} <span className="muted">({c.tactic})</span></li>)}</ul>
+                      </details>
+                    )}
+                  </div>
+                ))}
+                <p className="muted small">{a.technique_note}</p>
+              </>
+            )}
             <h3>Evidence ({a.events.length} event(s))</h3>
             {a.events.length ? <ul className="small">{a.events.map((e: any) => <li key={e.id}>{when(e.observed_at)} · {e.event_class} {e.outcome} · <code>{e.evidence_ref}</code> <Label v={e.classification} /></li>)}</ul>
               : <p className="muted small">No raw events; derived from finding {JSON.stringify(a.evidence)}.</p>}

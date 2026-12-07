@@ -1,0 +1,10 @@
+{
+  "source_id": "mitre-d3fend",
+  "source_url": "https://d3fend.mitre.org/api/offensive-technique/attack/<ATT&CK id>.json",
+  "file": "d3fend_attack_subset.json",
+  "retrieved_at": "2026-12-07T03:52:00Z",
+  "sha256": "b026ee515746471b14a58a43d5a79a49326dfa615a01f3ea17b13210b26f1fa5",
+  "classification": "public",
+  "license": "D3FEND terms as published at d3fend.mitre.org at retrieval (not independently verified); re-verify before redistribution. (c) The MITRE Corporation.",
+  "note": "SUBSET, DERIVED: D3FEND 1.6.0 countermeasure mappings for the 11 ATT&CK ids in the bundled ATT&CK subset, reduced from the API responses to one row per technique, countermeasure and shared artifact. A mapping says a countermeasure relates to a technique through a digital artifact; it does not say the countermeasure is in place or sufficient."
+}

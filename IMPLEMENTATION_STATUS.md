@@ -25,8 +25,8 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **98 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **31 passed** (67 deselected) |
+| Python tests | `make test` | **106 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **31 passed** (75 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |
@@ -98,7 +98,9 @@ on pushes to `claude/**` branches; its result for this commit is reported in the
 | Normalized events (schema 1.0) | `fixture-only` | Tests and e2e |
 | CycloneDX SBOM (JSON 1.4–1.6, per asset) | `fixture-only`: one **synthetic** SBOM (`fixtures/synthetic/demo_web_sbom.cdx.json`) naming real published software versions | Parser, package-URL validation, replace-on-reimport and CVE correlation tests; e2e upload. No SBOM from a real build tool has been imported |
 | Control catalog (JSON import) | `fixture-only`: one **synthetic** catalog (`fixtures/synthetic/demo_compliance.json`, 6 controls, 3 obligations) written for this repository. It is not a published standard and reproduces none | Tests and e2e. No real framework, law or contract has been imported |
-| ATT&CK, D3FEND, ATLAS, SBOM, Wazuh/Zeek/Suricata, cloud, identity providers, ticketing | `planned` | Nothing implemented |
+| MITRE ATT&CK (Enterprise) | `fixture-only`: bundled **subset of 11 techniques** from ATT&CK v20.1 (T1078, T1110 and their sub-techniques, T1190), retrieved 2026-12-07 from the official TAXII server, sha256 in `fixtures/public/attack/SNAPSHOT.json` | Contract, idempotent-load, API, alert-context and graph tests (`tests/test_attack.py`); e2e. No live mode. Only one rule (`auth-failure-burst` → T1110) is mapped |
+| MITRE D3FEND | `fixture-only`: **derived subset** of D3FEND 1.6.0, 206 technique-to-countermeasure mappings (40 countermeasures) for those 11 techniques, reduced from the public API responses, sha256 in `fixtures/public/d3fend/SNAPSHOT.json` | Same tests. No live mode. Licence terms recorded as published, not independently verified |
+| ATLAS, OSV, Wazuh/Zeek/Suricata, cloud, identity providers, ticketing | `planned` | Nothing implemented |
 
 All 100 tools in the research catalog are in `catalog/tools.json`; 97 are `planned` (KEV, NVD and Neo4j are `fixture-tested`). Evidence classes
 (A/G/I) are copied from the brief as **provisional** and were not re-audited; `source_url`, `license` and
@@ -136,6 +138,11 @@ Correctness and scale
     until a package-URL-based source such as OSV is added. An SBOM import with no findings is not a
     clean bill of health. SBOM signatures and hashes are not verified, so capability 066 (provenance
     checks) remains planned.
+8b. ATT&CK and D3FEND are small bundled subsets. A technique shown on an alert is the rule author's
+    mapping ("resembles"), not an observation, and a listed countermeasure is a published relationship,
+    not a statement that it is deployed or sufficient. Countermeasures are not linked to the tenant's
+    controls. Shared reference data loaded by one tenant appears in another tenant's graph only at that
+    tenant's next projection; the reconcile check reports the difference until then.
 9. Detection rules, thresholds and the priority formula have not been evaluated against real analyst
    dispositions; false-positive rates are unknown.
 10. Performance was measured once with a single client (docs/performance.md): reads are inside the
@@ -167,7 +174,7 @@ Operations
 
 ## 6. Next prioritized backlog
 
-Done in Phase 2 so far: controls, obligations, evidence states, second-person review, compliance export (T15); controls scoped to assets, with reviewed status feeding the risk score; CycloneDX SBOM import.
+Done in Phase 2 so far: controls, obligations, evidence states, second-person review, compliance export (T15); controls scoped to assets, with reviewed status feeding the risk score; CycloneDX SBOM import; ATT&CK and D3FEND subsets with technique ↔ countermeasure edges.
 
 Done since the first pass: Compose demo run (T01), performance baseline with the two worst write paths
 fixed, NVD CPE applicability and EPSS, backup/restore drill (T18), dependency audit in CI, graph projection
@@ -177,7 +184,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 |---|---|---|---|
 | 1 | Import a real public-domain catalog (NIST CSF 2.0) from its official machine-readable source with provenance | 081, 082 | Compliance is tested on a synthetic catalog only |
 | 2 | Run the live NVD window once with live feeds enabled; add a full-NVD offline import (yearly JSON feeds) and a vendor/product alias table; live EPSS | 006, 036, 040 | Turns the 14-record subset into real coverage |
-| 3 | ATT&CK (versioned STIX subset) and D3FEND import with provenance; technique ↔ countermeasure edges | 006, 010, 096 | Highest-priority catalog items after KEV |
+| 3 | Full ATT&CK and D3FEND offline import; map more rules to techniques; link countermeasures to tenant controls | 006, 010, 096 | Subsets with one mapped rule exist; coverage is the gap |
 | 4 | OSV (package-URL keyed) vulnerability source so SBOM components match without a CPE; SBOM signature and hash verification | 066, 067 | SBOM import exists, but most packages cannot be matched yet |
 | 5 | Concurrent load test; make finding matching and risk recomputation proportional to the change | 097, 010 | The baseline is single-client only |
 | 6 | Record analyst dispositions as labelled data; evaluate rule thresholds against them | 004 | Detection quality is still unmeasured |

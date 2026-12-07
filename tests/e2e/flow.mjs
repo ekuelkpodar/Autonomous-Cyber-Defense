@@ -57,6 +57,8 @@ try {
   });
   await page.getByText("6 authentication failures in 10 minutes").click();
   await page.getByText("6 failure events within 10 minutes >= threshold 5").waitFor();
+  await page.getByRole("link", { name: "T1110" }).waitFor();
+  await page.getByText(/D3FEND countermeasures published for this technique/).waitFor();
   await shot("02-alerts");
 
   step("overview counts match what was imported");
