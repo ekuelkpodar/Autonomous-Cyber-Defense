@@ -9,6 +9,10 @@ pyyaml
 uvicorn
 httpx
 neo4j>=5.26,<6
+# observability (off unless ACIP_OTEL_ENDPOINT is set)
+opentelemetry-api
+opentelemetry-sdk
+opentelemetry-exporter-otlp-proto-http
 # dev / test
 pytest
 hypothesis

@@ -12,6 +12,7 @@ from sqlalchemy import Connection
 from packages.connectors.base import ConnectorSpec, RecordRejected
 from packages.connectors.cpe import affected_from_nvd
 from packages.connectors.safe_fetch import fetch_json_bytes
+from packages.core import telemetry
 from packages.core.db import execute, jdump, one, scalar
 from packages.core.hashing import sha256_bytes, sha256_json
 
@@ -468,4 +469,5 @@ def sync_feed(conn: Connection, tenant_id: str, connector: Any, page_size: int =
                        last_error = NULL, updated_at = now(), version = connector_state.version + 1""",
             t=tenant_id, c=src, cur=digest, d=ds_id)
     result["dataset_id"] = ds_id
+    telemetry.count("acip.feed.syncs", source=src, status=result.get("status"))
     return result

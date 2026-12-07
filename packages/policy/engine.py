@@ -4,9 +4,11 @@ Independent of any model output: inputs are server-side facts only. Every decisi
 policy version and the rule that produced it. See docs/decisions/0003-policy-engine.md for why
 this is Python rather than OPA/Rego in the MVP.
 """
+import functools
 from dataclasses import dataclass, field
 from typing import Any
 
+from packages.core import telemetry
 from packages.policy.registry import ACTIONS
 
 POLICY_VERSION = "mvp-2026.12.2"
@@ -53,6 +55,19 @@ class Decision:
                 "policy_version": self.policy_version, "requirements": self.requirements}
 
 
+def _counted(kind: str):
+    """Count every decision by outcome and rule. Observation only: the decision is returned unchanged."""
+    def wrap(fn):
+        @functools.wraps(fn)
+        def inner(*args: Any, **kwargs: Any) -> Decision:
+            d = fn(*args, **kwargs)
+            telemetry.count("acip.policy.decisions", kind=kind, outcome="allow" if d.allow else "deny", rule=d.rule)
+            return d
+        return inner
+    return wrap
+
+
+@_counted("permission")
 def authorize(role: str | None, permission: str) -> Decision:
     entry = PERMISSIONS.get(permission)
     if entry is None:
@@ -63,6 +78,7 @@ def authorize(role: str | None, permission: str) -> Decision:
     return Decision(False, "default_deny", f"role {role} may not {permission}")
 
 
+@_counted("plan")
 def evaluate_plan(
     *,
     action_type: str,

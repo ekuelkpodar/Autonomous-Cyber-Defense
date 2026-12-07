@@ -18,12 +18,15 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from apps.api.deps import ApiError
 from apps.api.routes import auth, compliance, intel, inventory, operations
 from apps.api.settings import get_settings
+from packages.core import telemetry
 from packages.core.cases import CaseError
-from packages.core.db import get_engine
+from packages.core.db import get_engine, rows
 from packages.workflows.plans import PlanError
 from workers.outbox import run_forever
 
 log = logging.getLogger("acip.api")
+API_PREFIX = "/api/v1"
+SPA_ROUTE = "/{path:path}"
 WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 
 
@@ -32,11 +35,20 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     settings.assert_safe()
     stop = threading.Event()
+    if telemetry.configure_from_settings(settings, "acip-api"):
+        engine = get_engine(settings.database_url)
+
+        def backlog() -> list[dict]:
+            with engine.connect() as conn:
+                return rows(conn, "SELECT * FROM outbox_stats()")
+        telemetry.set_backlog_source(backlog)
+        log.info("telemetry: OTLP export on")
     if settings.inline_worker:
         threading.Thread(target=run_forever, args=(get_engine(settings.database_url), stop, 0.5),
                          daemon=True, name="inline-outbox-worker").start()
     yield
     stop.set()
+    telemetry.shutdown()
 
 
 def error_body(request: Request, code: str, message: str, details=None) -> dict:
@@ -57,7 +69,31 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def envelope(request: Request, call_next):
         request.state.request_id = str(uuid.uuid4())
+        if not request.url.path.startswith("/api/"):
+            return await handle(request, call_next, time.perf_counter(), None)
         started = time.perf_counter()
+        # Span and metrics carry the route template, never the concrete path or query string.
+        with telemetry.span("HTTP request", kind="server", traceparent=request.headers.get("traceparent"),
+                            **{"http.request.method": request.method, "acip.request_id": request.state.request_id}) as sp:
+            response = await handle(request, call_next, started, sp.trace_id)
+            # The matched route's own path is relative to the router it was included from.
+            # An unknown API path lands on the web app's catch-all route when the web build is present.
+            route = getattr(request.scope.get("route"), "path", None) or "unmatched"
+            if route == SPA_ROUTE:
+                route = "unmatched"
+            if route.startswith("/") and not route.startswith(API_PREFIX):
+                route = API_PREFIX + route
+            sp.rename(f"{request.method} {route}")
+            sp.set(**{"http.route": route, "http.response.status_code": response.status_code})
+            if response.status_code >= 500:
+                sp.fail(f"HTTP {response.status_code}")
+            labels = {"http.request.method": request.method, "http.route": route,
+                      "status_class": f"{response.status_code // 100}xx"}
+            telemetry.count("acip.http.server.requests", **labels)
+            telemetry.record("acip.http.server.duration", (time.perf_counter() - started) * 1000, **labels)
+            return response
+
+    async def handle(request: Request, call_next, started: float, trace_id: str | None):
         length = request.headers.get("content-length")
         if length and length.isdigit() and int(length) > settings.max_request_bytes:
             return JSONResponse(error_body(request, "payload_too_large", "Request body is too large."), 413)
@@ -79,9 +115,12 @@ def create_app() -> FastAPI:
         response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "no-cache"
         if request.url.path.startswith("/api/"):
             # Structured log: no query strings, bodies, tokens or user identifiers.
-            log.info(json.dumps({"request_id": request.state.request_id, "method": request.method,
-                                 "path": request.url.path, "status": response.status_code,
-                                 "ms": round((time.perf_counter() - started) * 1000, 1)}))
+            line = {"request_id": request.state.request_id, "method": request.method,
+                    "path": request.url.path, "status": response.status_code,
+                    "ms": round((time.perf_counter() - started) * 1000, 1)}
+            if trace_id:
+                line["trace_id"] = trace_id
+            log.info(json.dumps(line))
         return response
 
     @app.exception_handler(ApiError)
@@ -109,12 +148,12 @@ def create_app() -> FastAPI:
         return JSONResponse(error_body(request, "internal_error", "An internal error occurred."), 500)
 
     for r in (auth.router, inventory.router, operations.router, compliance.router, intel.router):
-        app.include_router(r, prefix="/api/v1")
+        app.include_router(r, prefix=API_PREFIX)
 
     if WEB_DIST.is_dir():
         app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")
 
-        @app.get("/{path:path}", include_in_schema=False)
+        @app.get(SPA_ROUTE, include_in_schema=False)
         async def spa(path: str):
             if path.startswith("api/"):
                 raise StarletteHTTPException(404, "Not found")

@@ -109,6 +109,18 @@ Residual: redaction is pattern-based and will miss personal data that does not l
 | Export altered after creation (T) | Per-file sha256 in manifest; HMAC over manifest | `test_t16_*` |
 | Signing key shared between signer and verifier (R) | **Limitation**: HMAC proves integrity to key holders, not origin to third parties | Not mitigated; asymmetric signing is backlog |
 
+### 8. Platform ↔ telemetry collector (optional, off by default)
+
+| Threat | Mitigation | Verified by |
+|---|---|---|
+| Tenant data, personal data or secrets leave through spans or metric labels (I) | One allow-list of attribute names; anything else is dropped. Route templates instead of paths, exception class names instead of messages, no tenant identifier in metrics | `test_telemetry.py::test_requests_policy_imports_and_worker_are_measured`, `test_attributes_outside_the_allow_list_are_dropped`, `test_failures_and_backlog_are_visible_without_error_text` |
+| Label values driven by input create unbounded series (D) | Unknown routes are `unmatched`; unhandled topics are `unknown`; only registered instruments exist | same tests |
+| Telemetry sent somewhere unintended (I) | No endpoint by default; the endpoint is operator configuration only | `test_off_by_default_and_calls_are_noops` |
+| Cross-tenant counts through the backlog function (I) | `outbox_stats()` returns counts per topic and status only | `test_failures_and_backlog_are_visible_without_error_text` |
+
+Not addressed: the OTLP connection has no authentication or TLS configuration of its own (use a
+collector on the same host or private network), and span attributes include the tenant UUID.
+
 ## Cross-cutting gaps (not yet addressed)
 
 - No TLS termination, encryption at rest, secret manager integration or network egress restriction:

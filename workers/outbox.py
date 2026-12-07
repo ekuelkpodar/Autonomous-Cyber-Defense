@@ -16,7 +16,8 @@ from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import IntegrityError
 
 from packages.connectors.ingest import match_findings
-from packages.core.db import execute, rows, tenant_conn
+from packages.core import telemetry
+from packages.core.db import execute, rows, scalar, tenant_conn
 from packages.core.outbox import enqueue
 from packages.detection.engine import detect_events, detect_findings
 from packages.graph.projection import project_tenant
@@ -76,18 +77,29 @@ def run_once(engine: Engine, worker_id: str | None = None, limit: int = 20,
     done = 0
     for msg in claimed:
         tenant_id = str(msg["tenant_id"])
+        topic, started = msg["topic"], time.perf_counter()
+        # A topic nobody handles is reported under one label, so a bad message cannot create series.
+        label = topic if topic in handlers else "unknown"
         try:
-            with tenant_conn(engine, tenant_id) as conn:
-                handler = handlers.get(msg["topic"])
+            with telemetry.span(f"outbox {label}", kind="consumer", topic=label, **{
+                    "acip.tenant_id": tenant_id, "acip.outbox.message_id": str(msg["id"]),
+                    "acip.outbox.attempt": msg["attempts"]}), tenant_conn(engine, tenant_id) as conn:
+                handler = handlers.get(topic)
                 if handler is None:
-                    raise KeyError(f"no handler for topic {msg['topic']}")
+                    raise KeyError(f"no handler for topic {topic}")
                 handler(conn, tenant_id, msg["payload"])
-                execute(conn, "UPDATE outbox SET status = 'done', processed_at = now(), lease_owner = NULL, "
-                              "lease_until = NULL, updated_at = now() WHERE id = :i", i=msg["id"])
+                lag = scalar(conn, "UPDATE outbox SET status = 'done', processed_at = now(), lease_owner = NULL, "
+                                   "lease_until = NULL, updated_at = now() WHERE id = :i "
+                                   "RETURNING extract(epoch FROM now() - created_at)", i=msg["id"])
             done += 1
+            telemetry.count("acip.outbox.messages", topic=label, outcome="done")
+            if lag is not None:
+                telemetry.record("acip.outbox.lag", float(lag), topic=label)
         except Exception as e:  # noqa: BLE001 - failure is recorded and retried with backoff
             log.warning("outbox message %s failed (attempt %s): %s", msg["id"], msg["attempts"], type(e).__name__)
+            telemetry.count("acip.outbox.messages", topic=label, outcome="dead" if msg["attempts"] >= MAX_ATTEMPTS else "retry")
             _record_failure(engine, tenant_id, msg, e)
+        telemetry.record("acip.outbox.handler.duration", (time.perf_counter() - started) * 1000, topic=label)
     return done
 
 
@@ -119,9 +131,18 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     s = get_settings()
     s.assert_safe()
+    if telemetry.configure_from_settings(s, "acip-worker"):
+        _eng = get_engine(s.database_url)
+
+        def _backlog() -> list[dict[str, Any]]:
+            with _eng.connect() as c:
+                return rows(c, "SELECT * FROM outbox_stats()")
+        telemetry.set_backlog_source(_backlog)
     ev = threading.Event()
     try:
         run_forever(get_engine(s.database_url), ev)
     except KeyboardInterrupt:
         ev.set()
         time.sleep(0.1)
+    finally:
+        telemetry.shutdown()

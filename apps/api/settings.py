@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     allow_live_feeds: bool = False
     max_request_bytes: int = 5_000_000
     rate_limit_per_minute: int = 600
+    # OpenTelemetry. Empty endpoint = off: nothing is collected or sent. Otherwise the base URL of an
+    # OTLP/HTTP receiver (for example http://localhost:4318).
+    otel_endpoint: str = ""
+    otel_metric_interval_seconds: int = 30
 
     def production_problems(self) -> list[str]:
         """Reasons this configuration must not run in production. Empty list means acceptable."""

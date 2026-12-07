@@ -1,0 +1,16 @@
+# Optional overlay: an OpenTelemetry Collector that prints received spans and metrics to its log.
+#   docker compose -f infra/docker-compose.yml -f infra/docker-compose.observability.yml up -d --build
+#   docker compose -f infra/docker-compose.yml -f infra/docker-compose.observability.yml logs -f otel
+# The collector is on the private network only; nothing is published and nothing leaves the host.
+services:
+  otel:
+    image: otel/opentelemetry-collector:0.115.1
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes: ["./otel/collector.yaml:/etc/otelcol/config.yaml:ro"]
+    networks: [internal]
+    deploy: {resources: {limits: {memory: 256m}}}
+  api:
+    environment:
+      ACIP_OTEL_ENDPOINT: http://otel:4318
+      ACIP_OTEL_METRIC_INTERVAL_SECONDS: "15"
+    depends_on: {otel: {condition: service_started}}

@@ -7,6 +7,7 @@ from sqlalchemy import Connection
 
 from packages.connectors.sbom import PARSER_VERSION as SBOM_PARSER
 from packages.connectors.sbom import parse_cyclonedx
+from packages.core import telemetry
 from packages.core.audit import audit
 from packages.core.db import execute, execute_many, jdump, one, rows, scalar
 from packages.core.hashing import sha256_json
@@ -45,11 +46,14 @@ def _start_job(conn: Connection, tenant_id: str, kind: str, actor_id: str | None
 
 def _finish_job(conn: Connection, job_id: str, accepted: int, duplicates: int, quarantined: int,
                 detail: dict[str, Any]) -> dict[str, Any]:
-    return one(conn, """UPDATE import_jobs SET status = 'completed', accepted = :a, duplicates = :d,
+    job = one(conn, """UPDATE import_jobs SET status = 'completed', accepted = :a, duplicates = :d,
                           quarantined = :q, detail = CAST(:detail AS jsonb), finished_at = now(),
                           updated_at = now(), version = version + 1
                         WHERE id = :id RETURNING *""",
-               id=job_id, a=accepted, d=duplicates, q=quarantined, detail=jdump(detail)) or {}
+              id=job_id, a=accepted, d=duplicates, q=quarantined, detail=jdump(detail)) or {}
+    for outcome, n in (("accepted", accepted), ("duplicate", duplicates), ("quarantined", quarantined)):
+        telemetry.count("acip.import.records", n, kind=job.get("kind"), outcome=outcome)
+    return job
 
 
 def match_findings(conn: Connection, tenant_id: str, asset_ids: list[str] | None = None) -> dict[str, int]:

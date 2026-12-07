@@ -153,6 +153,47 @@ Inventory names rarely equal CPE names (`Apache Software Foundation` / `httpd` v
 once, those that rely on the alias are marked `alias` with confidence capped at 0.85, and removing the
 alias closes them. Aliases are per tenant and audited.
 
+## Telemetry (OpenTelemetry)
+
+Off by default: with `ACIP_OTEL_ENDPOINT` empty nothing is collected and nothing leaves the process.
+Set it to the base URL of an OTLP/HTTP receiver (for example `http://localhost:4318`) and the API and
+the standalone worker send spans to `<endpoint>/v1/traces` and metrics to `<endpoint>/v1/metrics`
+every `ACIP_OTEL_METRIC_INTERVAL_SECONDS` (default 30). The endpoint receives operational data about
+this deployment; point it only at a collector you operate.
+
+To see it locally, the overlay starts a collector that prints what it receives to its own log:
+
+```bash
+docker compose -f infra/docker-compose.yml -f infra/docker-compose.observability.yml up -d --build
+docker compose -f infra/docker-compose.yml -f infra/docker-compose.observability.yml logs -f otel
+```
+
+| Metric | Labels | Use |
+|---|---|---|
+| `acip.http.server.requests`, `acip.http.server.duration` (ms) | method, route template, status class | Request count, latency, error share |
+| `acip.policy.decisions` | kind (permission, plan), outcome, rule | Policy denials |
+| `acip.import.records` | import kind, outcome (accepted, duplicate, quarantined) | Ingestion volume, quarantine count, duplicate rate |
+| `acip.feed.syncs` | source, status | Reference feed activity |
+| `acip.outbox.messages` | topic, outcome (done, retry, dead) | Worker throughput and failures |
+| `acip.outbox.lag` (s) | topic | Queue-to-finish delay: for `graph.project` the projection delay, for `detect.events` the detection delay |
+| `acip.outbox.handler.duration` (ms) | topic | Handling time per message |
+| `acip.outbox.backlog`, `acip.outbox.oldest.age` (s) | topic, status | Worker backlog; alert on a growing backlog or any `dead` message |
+
+Spans: one per API request (named `METHOD route-template`, continuing an incoming `traceparent`) and
+one per outbox message (`outbox <topic>`). The request log line carries the `trace_id`.
+
+Limits to know before relying on it:
+
+- A request span and the worker spans for the work it queued are separate traces: the trace context is
+  not carried through the outbox.
+- Counters are incremented when the code runs, not when its transaction commits, so a rolled-back
+  import is still counted.
+- With several API processes each reports the same backlog gauge; aggregate with max, not sum.
+- Not measured: source freshness as a gauge, alert precision, plan states, agent token use, export
+  failures. There are no dashboards, alert rules or SLOs, and no database or Neo4j server metrics.
+- Tested against in-memory exporters, a local OTLP receiver in the test suite, and once by hand with
+  OpenTelemetry Collector 0.115.1 in Compose. Not tested with any metrics or tracing backend.
+
 ## Not covered yet
 
 Production deployment, TLS, secret management, monitoring and alerting, capacity planning, retention and
