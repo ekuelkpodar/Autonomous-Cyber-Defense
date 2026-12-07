@@ -50,13 +50,17 @@ def dedup_key(tenant_id: str, rule: Rule, asset_id: str, window: datetime | None
     return sha256_bytes("|".join(parts).encode())
 
 
-def burst_episodes(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def burst_episodes(events: list[dict[str, Any]], threshold: int = AUTH_BURST_THRESHOLD,
+                   window_seconds: int | None = None) -> list[dict[str, Any]]:
     """Group one asset's authentication failures into episodes and keep those that reach the
     threshold. An episode is a maximal run of failures in which consecutive events are less than
     the window apart; ``peak`` is the largest number of its events inside any half-open window
     [t, t + 10 min). Any 5 failures closer together than 10 minutes therefore always alert,
-    wherever they fall on the clock. Order of the input does not matter."""
-    span = timedelta(seconds=AUTH_BURST.window_seconds or 600)
+    wherever they fall on the clock. Order of the input does not matter.
+
+    ``threshold`` and ``window_seconds`` default to the rule as shipped. Other values are only
+    for replaying stored events against a candidate (packages/detection/replay.py)."""
+    span = timedelta(seconds=window_seconds or AUTH_BURST.window_seconds or 600)
     hits = sorted((e for e in events if e["event_class"] == "authentication" and e["outcome"] == "failure"),
                   key=lambda e: (e["observed_at"], str(e["id"])))
     runs: list[list[dict[str, Any]]] = []
@@ -73,7 +77,7 @@ def burst_episodes(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 lo += 1
             if hi - lo + 1 > peak:
                 peak, peak_start = hi - lo + 1, run[lo]["observed_at"]
-        if peak >= AUTH_BURST_THRESHOLD:
+        if peak >= threshold:
             out.append({"start": run[0]["observed_at"], "end": run[-1]["observed_at"], "events": run,
                         "peak": peak, "peak_start": peak_start})
     return out

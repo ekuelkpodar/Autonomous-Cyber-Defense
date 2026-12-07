@@ -14,8 +14,10 @@ from packages.core.db import get_engine, jdump, one, plain, rows, scalar
 from packages.core.outbox import enqueue
 from packages.detection import attack
 from packages.detection.evaluation import evaluate_rules
+from packages.detection.replay import MAX_EVENTS as MAX_REPLAY_EVENTS
+from packages.detection.replay import REPLAYABLE, ReplayTooLarge, replay_auth_burst
 from packages.detection.rules import RULES
-from packages.domain.contracts import ScenarioCreate
+from packages.domain.contracts import RuleReplay, ScenarioCreate
 from packages.graph import query as gq
 from packages.graph.projection import reconcile
 from packages.graph.store import GraphUnavailable, get_store
@@ -72,6 +74,30 @@ def detection_rule_evaluation(ctx: Ctx = Depends(get_ctx, scope="function")):
     """Rule quality estimated from this tenant's analyst dispositions; see the caveats in the response."""
     ctx.require("tenant.read")
     return evaluate_rules(ctx.conn)
+
+
+@router.post("/detection-rules/{rule_id}/replay")
+def detection_rule_replay(rule_id: str, body: RuleReplay, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """What a candidate threshold and window would have raised on this tenant's stored events,
+    next to the rule as shipped. Read-only: no alert is written and the rule does not change."""
+    ctx.require("rule.replay")
+    if rule_id not in {r.id for r in RULES}:
+        raise ApiError(404, "not_found", "Rule not found.")
+    if rule_id not in REPLAYABLE:
+        raise ApiError(422, "not_replayable", "This rule has no threshold or window to replay.")
+    if body.since and body.until and body.since >= body.until:
+        raise ApiError(422, "invalid_interval", "'since' must be before 'until'.")
+    try:
+        result = replay_auth_burst(ctx.conn, body.threshold, body.window_seconds, body.high_threshold, body.since, body.until)
+    except ReplayTooLarge:
+        raise ApiError(422, "replay_too_large", "Too many events match for one replay; narrow the interval "
+                       "with 'since' and 'until'.", details={"max_events": MAX_REPLAY_EVENTS}) from None
+    except ValueError:
+        raise ApiError(422, "invalid_candidate", "high_threshold must be greater than threshold.") from None
+    audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="rule.replayed", object_type="detection_rule",
+          object_id=rule_id, reason="read-only replay of stored events",
+          after={"candidate": result["candidate"], "events_replayed": result["events_replayed"]}, correlation_id=ctx.request_id)
+    return result
 
 
 @router.get("/techniques")

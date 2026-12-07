@@ -68,6 +68,15 @@ try {
   await quality.getByText("no (fewer than 30 judged)").waitFor();
   await shot("02-alerts");
 
+  step("replay of stored events against a candidate threshold changes nothing");
+  await page.getByLabel("Candidate threshold (failures)").fill("3");
+  await page.getByRole("button", { name: "Replay", exact: true }).click();
+  const replayed = page.getByLabel("Replay result");
+  await replayed.getByText(/Replayed \d+ stored authentication failures/).waitFor();
+  await replayed.getByRole("row", { name: /Candidate \(not applied\)/ }).waitFor();
+  await replayed.getByText("Nothing was changed: no alert was written and the rule and its threshold are as before.").waitFor();
+  await shot("02b-replay");
+
   step("overview counts match what was imported");
   await nav("Overview");
   assert.equal(await stat("Assets"), "3");

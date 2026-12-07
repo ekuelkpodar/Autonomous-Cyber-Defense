@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **185 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **187 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -164,8 +164,16 @@ Correctness and scale
    (`rule-evaluation-1.0`): share judged true positive with a 95% interval, and for the burst rule what
    a higher threshold would have kept. **No real dispositions exist yet**, so false-positive rates are
    still unknown; the mechanism is tested on synthetic alerts only. It cannot measure missed activity
-   (no recall), cannot evaluate a lower threshold, does not change any rule, and does not cover the
-   priority formula.
+   (no recall), does not change any rule, and does not cover the priority formula.
+9a. A candidate threshold, window or severity line for the burst rule can be replayed against the
+   tenant's stored events (`rule-replay-1.0`, Alerts page or `POST /detection-rules/auth-failure-burst/replay`):
+   it shows the alerts the candidate and the shipped rule would each raise from the same events, which
+   current alerts would be dropped (with their judgements) and which would be new. It is read-only and
+   audited. Alerts a lower threshold would add have never been judged, so their quality is unknown; only
+   stored events are replayed (at most 200,000 per run, otherwise it asks for a narrower interval);
+   suppressions are not replayed; only the burst rule has parameters to replay. **Changing the rule is
+   still a code change**: there is no per-tenant threshold and no approval workflow for one. Tested on
+   synthetic events only.
 10. Performance was measured once with a single client (docs/performance.md): reads are inside the
     targets at 10,000 assets / 100,000 events. Three concurrent runs on one machine (clients competing with
     the server for 4 vCPUs): one API process saturates near 75 requests/s and misses the 500 ms read
@@ -223,7 +231,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 | 3 | Full ATT&CK and D3FEND offline import; map more rules to techniques; link countermeasures to tenant controls | 006, 010, 096 | Subsets with one mapped rule exist; coverage is the gap |
 | 4 | Load real OSV data (operator download or an approved fetch) and schedule it; merge OSV aliases with CVE records; ecosystem version ordering (pre-releases, Debian/RPM); SBOM signature and hash verification | 066, 067 | Package-URL matching exists and is tested on synthetic records only |
 | 5 | Scope the projection for the remaining change types (incidents, plans, controls); load test from separate machines and for longer | 097, 010 | Whole-tenant projections remain for those changes; all load figures come from one shared machine |
-| 6 | Collect real dispositions and act on them: a reviewed process for changing a threshold; replay stored events against a candidate rule version; evaluate the priority formula | 004 | The measurement exists but has no real data behind it |
+| 6 | Collect real dispositions and act on them: an approval workflow that records a replay with the rule change it justifies; per-tenant thresholds if wanted; evaluate the priority formula | 004 | Measurement and replay exist but have no real data behind them |
 | 7 | Scan the built image (base image and OS packages) and add them to the SBOM; sign the image and SBOM; pin base images by digest | 066, 067 | CI covers lockfile dependencies only |
 | 8 | Dashboards and alert rules on a real metrics and tracing backend; database and Neo4j server metrics | — | Telemetry is emitted but nothing consumes it yet |
 | 9 | Decide on per-tenant graph databases; weigh impact by dependency type and service criticality; record observed (not only declared) access if an identity source is connected | 010, 097 | Path queries use declared inventory relationships only |

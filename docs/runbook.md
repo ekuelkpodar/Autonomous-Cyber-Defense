@@ -169,6 +169,16 @@ dotted numbers (pre-releases, Debian or RPM revisions) give a candidate for a pe
 vulnerability can show up under both its CVE id and its OSV id. No real ecosystem archive has been
 loaded yet, so load time and database size are unmeasured.
 
+### Trying a different alert threshold
+
+On the Alerts page, "Replay stored events against a candidate threshold" shows what the
+authentication-failure rule would have raised with another threshold or window, next to the rule as
+shipped, from the same stored events. Nothing changes: no alert is written and the rule keeps its
+settings. Use the result (it lists which judged alerts would be dropped and how many unjudged ones
+would be added) as the evidence for a rule change, which is a code change to
+`packages/detection/rules.py` with a new rule version. A replay reads at most 200,000 events; narrow
+the interval if it refuses. Each replay is audited.
+
 ### Product aliases
 
 Inventory names rarely equal CPE names (`Apache Software Foundation` / `httpd` versus `apache` /

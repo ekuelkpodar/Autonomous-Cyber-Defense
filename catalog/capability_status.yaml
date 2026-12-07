@@ -16,8 +16,8 @@ overrides:
           implementation: [packages/workflows/plans.py, packages/domain/states.py], tests: [T11, T12, T13],
           limitations: "Simulation only. No playbook performs an external action."}
   "004": {status: fixture-only, policy_class: R2, inputs: [alerts], outputs: [deduplicated prioritized alerts with reasons],
-          implementation: [packages/detection/engine.py, packages/detection/rules.py, packages/detection/evaluation.py], tests: [T02, T05, tests/test_rule_evaluation.py],
-          limitations: "Three rules. Analyst dispositions are kept as labelled data and summarised per rule with sample size and interval, but no real dispositions exist, so rule quality is unmeasured. No recall estimate; thresholds are not changed automatically."}
+          implementation: [packages/detection/engine.py, packages/detection/rules.py, packages/detection/evaluation.py, packages/detection/replay.py], tests: [T02, T05, tests/test_rule_evaluation.py, tests/test_rule_replay.py],
+          limitations: "Three rules. Analyst dispositions are kept as labelled data and summarised per rule with sample size and interval, but no real dispositions exist, so rule quality is unmeasured. No recall estimate; thresholds are not changed automatically. A candidate threshold or window for the burst rule can be replayed read-only against stored events; applying it is a code change, and alerts it would add have no judgements."}
   "005": {status: fixture-only, policy_class: R1, inputs: [incident], outputs: [timeline with evidence refs],
           implementation: [packages/core/cases.py], tests: [T05, T17]}
   "006": {status: fixture-only, policy_class: R0, inputs: [CISA KEV snapshot, NVD CVE subset, FIRST EPSS subset, synthetic advisories], outputs: [versioned vulnerabilities, freshness],

@@ -28,6 +28,8 @@
   entry with `purl` is matched on the package URL alone; keep undecidable versions as candidates.
 - `alert_labels` is append-only (SELECT and INSERT grants only). Rule evaluation must always report
   sample size and interval, and must never change a rule or threshold by itself.
+- Rule replay (`packages/detection/replay.py`) is read-only: it must never write an alert, a label or a
+  rule parameter, and it compares candidate and shipped rule on the same stored events.
 - Matching reads advisories through `vulnerability_products`, which a trigger derives from
   `vulnerabilities.affected`; do not write to it directly. Generated test records must use test-only
   vendor and product names, because shared reference tables outlive a test.

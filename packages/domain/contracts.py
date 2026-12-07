@@ -2,7 +2,7 @@
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 Uuid = Annotated[str, StringConstraints(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")]
 
@@ -187,6 +187,15 @@ class ScenarioCreate(Strict):
     disrupted_service_ids: list[Uuid] = Field(min_length=1, max_length=20)
     max_depth: int = Field(default=5, ge=1, le=10)
     seed: int = 0
+
+
+class RuleReplay(Strict):
+    """A candidate configuration to replay stored events against. It is never applied."""
+    threshold: int = Field(ge=2, le=10000)
+    window_seconds: int = Field(default=600, ge=60, le=86400)
+    high_threshold: int | None = Field(default=None, ge=3, le=100000)
+    since: AwareDatetime | None = None
+    until: AwareDatetime | None = None
 
 
 class ExportCreate(Strict):

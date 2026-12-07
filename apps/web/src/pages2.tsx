@@ -117,7 +117,51 @@ export function Alerts({ me }: P) {
           <ul className="muted small">{d.caveats.map((c: string) => <li key={c}>{c}</li>)}</ul>
         </>
       )}</Async>
+      {isAnalyst(me) && <RuleReplay />}
     </Page>
+  );
+}
+
+function RuleReplay() {
+  const act = useAction();
+  const [res, setRes] = useState<any>(null);
+  const submit = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget);
+    const body: Record<string, unknown> = { threshold: Number(fd.get("threshold")), window_seconds: Number(fd.get("minutes")) * 60 };
+    for (const k of ["since", "until"]) if (fd.get(k)) body[k] = new Date(String(fd.get(k))).toISOString();
+    act.run(async () => { setRes(null); setRes(await api("/detection-rules/auth-failure-burst/replay", { method: "POST", body })); });
+  };
+  const judged = (t: any) => `${t.true_positive} true positive, ${t.false_positive} false positive, ${t.benign} benign, ${t.unjudged} not judged`;
+  const side = (x: any, label: string) => ({ id: label, label, ...x });
+  return (
+    <>
+      <h2>Replay stored events against a candidate threshold</h2>
+      <p className="muted small">Shows what the authentication-failure rule would have raised with other settings, next to the rule as shipped. Nothing is changed: no alert is written and the rule keeps its threshold. A rule only changes through a reviewed code change.</p>
+      <form className="card inline" onSubmit={submit}>
+        <label>Candidate threshold (failures)<input name="threshold" type="number" min={2} max={10000} defaultValue={5} required /></label>
+        <label>Candidate window (minutes)<input name="minutes" type="number" min={1} max={1440} defaultValue={10} required /></label>
+        <label>Events from (optional)<input name="since" type="datetime-local" /></label>
+        <label>Events before (optional)<input name="until" type="datetime-local" /></label>
+        <button disabled={act.busy}>Replay</button>
+      </form>
+      {act.status}
+      {res && (
+        <div className="card" aria-label="Replay result">
+          <p><strong>Replayed {res.events_replayed} stored authentication failures on {res.assets_with_events} asset(s).</strong> {res.interval.first_event ? `Event time ${when(res.interval.first_event)} to ${when(res.interval.last_event)}.` : "No stored events match."}</p>
+          <Table caption="Replay comparison" rows={[side(res.current, `Rule as shipped (version ${res.current.rule_version})`), side(res.candidate, "Candidate (not applied)")]} cols={[
+            { h: "Configuration", r: (x: any) => x.label }, { h: "Threshold", r: (x: any) => x.threshold }, { h: "Window", r: (x: any) => `${x.window_seconds / 60} min` },
+            { h: "Alerts it would raise", r: (x: any) => x.alerts }, { h: "Medium", r: (x: any) => x.by_severity.medium }, { h: "High", r: (x: any) => x.by_severity.high }]} />
+          <KV items={[
+            ["Current alerts the candidate keeps", `${res.difference.current_alerts_kept} (${judged(res.judgements.kept)})`],
+            ["Current alerts the candidate drops", `${res.difference.current_alerts_dropped} (${judged(res.judgements.dropped)})`],
+            ["Alerts only the candidate raises", `${res.difference.new_alerts} (never raised, so never judged)`],
+            ["Enough judgements to act on", res.judgements.sufficient ? "yes" : "no"],
+          ]} />
+          <ul className="muted small">{res.caveats.map((c: string) => <li key={c}>{c}</li>)}</ul>
+        </div>
+      )}
+    </>
   );
 }
 

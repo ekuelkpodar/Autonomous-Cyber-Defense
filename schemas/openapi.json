@@ -928,6 +928,67 @@
     "title": "ReviewDecision",
     "type": "object"
    },
+   "RuleReplay": {
+    "additionalProperties": false,
+    "description": "A candidate configuration to replay stored events against. It is never applied.",
+    "properties": {
+     "high_threshold": {
+      "anyOf": [
+       {
+        "maximum": 100000.0,
+        "minimum": 3.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "High Threshold"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Since"
+     },
+     "threshold": {
+      "maximum": 10000.0,
+      "minimum": 2.0,
+      "title": "Threshold",
+      "type": "integer"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Until"
+     },
+     "window_seconds": {
+      "default": 600,
+      "maximum": 86400.0,
+      "minimum": 60.0,
+      "title": "Window Seconds",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "threshold"
+    ],
+    "title": "RuleReplay",
+    "type": "object"
+   },
    "ScenarioCreate": {
     "additionalProperties": false,
     "properties": {
@@ -2258,6 +2319,57 @@
      }
     },
     "summary": "Detection Rule Evaluation",
+    "tags": [
+     "intelligence"
+    ]
+   }
+  },
+  "/api/v1/detection-rules/{rule_id}/replay": {
+   "post": {
+    "description": "What a candidate threshold and window would have raised on this tenant's stored events,\nnext to the rule as shipped. Read-only: no alert is written and the rule does not change.",
+    "operationId": "detection_rule_replay_api_v1_detection_rules__rule_id__replay_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "rule_id",
+      "required": true,
+      "schema": {
+       "title": "Rule Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RuleReplay"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Detection Rule Replay",
     "tags": [
      "intelligence"
     ]
