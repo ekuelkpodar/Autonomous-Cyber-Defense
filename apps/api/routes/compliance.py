@@ -8,6 +8,7 @@ from packages.compliance.status import STATES
 from packages.core.db import plain
 from packages.domain.contracts import (
     ComplianceImport,
+    ControlAssets,
     ControlEvidenceLink,
     ControlExceptionCreate,
     ObligationReview,
@@ -49,6 +50,14 @@ def link_evidence(control_id: str, body: ControlEvidenceLink, ctx: Ctx = Depends
     ctx.require("compliance.write")
     get_or_404(ctx.conn, "controls", control_id, "Control")
     return svc.link_evidence(ctx.conn, ctx.tenant_id, ctx.user_id, control_id, body)
+
+
+@router.post("/controls/{control_id}/assets")
+def set_control_assets(control_id: str, body: ControlAssets, ctx: Ctx = Depends(get_ctx)):
+    """Replace the set of assets this control applies to. Feeds the risk score's control gap."""
+    ctx.require("compliance.write")
+    get_or_404(ctx.conn, "controls", control_id, "Control")
+    return svc.set_control_assets(ctx.conn, ctx.tenant_id, ctx.user_id, control_id, body.asset_ids)
 
 
 @router.post("/controls/{control_id}/exceptions", status_code=201)

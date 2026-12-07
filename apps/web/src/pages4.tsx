@@ -66,7 +66,13 @@ function Matrix({ me }: { me: Me }) {
 
 function ControlDetail({ me, id }: { me: Me; id: string }) {
   const q = useFetch(`/controls/${id}`);
+  const assets = useFetch("/assets?limit=200");
   const act = useAction();
+  const setAssets = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget);
+    act.run(async () => { await api(`/controls/${id}/assets`, { method: "POST", body: { asset_ids: fd.getAll("assets") } }); q.reload(); return "Scope saved. Risk scores for these assets are being recomputed."; });
+  };
   const outcome = (r: any) => `Review outcome: ${String(r.outcome).replace(/_/g, " ")}.`;
   const review = (path: string, decision: string) => act.run(async () => { const r = await api(path, { method: "POST", body: { decision } }); q.reload(); return outcome(r); });
   const submit = (ev: FormEvent<HTMLFormElement>) => {
@@ -116,6 +122,16 @@ function ControlDetail({ me, id }: { me: Me; id: string }) {
               <label>What it shows<select name="result"><option value="pass">The control is met (pass)</option><option value="fail">The control is not met (fail)</option></select></label>
               <label>Valid until<input name="valid_until" type="date" required /></label>
               <button disabled={act.busy}>Submit for review</button>
+            </form>
+          )}
+          <h2>Applies to assets</h2>
+          <p className="muted small">The reviewed status of this control feeds the control-gap part of the risk score for the assets listed here. A control that is not assessed, unknown or expired contributes nothing.</p>
+          {c.assets.length ? <ul>{c.assets.map((a: any) => <li key={a.id}>{a.name} <code>{a.external_id}</code></li>)}</ul> : <p className="muted">Not scoped to any asset, so it does not affect any risk score.</p>}
+          {canWrite(me) && assets.data?.items.length > 0 && (
+            <form className="card form" onSubmit={setAssets}>
+              <label>Assets this control applies to<select name="assets" multiple size={Math.min(6, Math.max(2, assets.data.items.length))} defaultValue={c.assets.map((a: any) => a.id)} key={c.assets.map((a: any) => a.id).join()}>
+                {assets.data.items.map((a: any) => <option key={a.id} value={a.id}>{a.name} ({a.external_id})</option>)}</select></label>
+              <button disabled={act.busy}>Save scope</button>
             </form>
           )}
           <h2>Exceptions</h2>

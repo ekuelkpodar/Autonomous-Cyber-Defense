@@ -135,8 +135,11 @@ Correctness and scale
 10. Performance was measured once with a single client (docs/performance.md): reads are inside the
     targets at 10,000 assets / 100,000 events, but nothing was measured under concurrency. Projection,
     finding matching and risk recomputation still read a whole tenant on every change.
-11. `control_gap` is supplied only when an analyst confirms a drift alert. Control statuses do not feed
-    the risk score yet, because controls are not linked to assets.
+11. `control_gap` comes from a confirmed drift alert (1.0) or, otherwise, from the controls scoped to
+    the asset: the share of assessed controls that fail or are under an exception (`control-gap-1.0`).
+    Every control counts the same; there is no weighting by relevance to the finding. Alert priorities
+    do not use it. A stored score whose evidence has since expired is flagged and recomputed when the
+    risk list is next read, not at the moment of expiry.
 11a. Compliance (new in Phase 2): a `pass` means a second person accepted evidence that has not expired.
     It does not mean the control works; nothing tests controls automatically. Evidence held outside the
     platform (URI and hash only) cannot be re-checked for alteration. A reviewer can accept poor
@@ -158,7 +161,7 @@ Operations
 
 ## 6. Next prioritized backlog
 
-Done in Phase 2 so far: controls, obligations, evidence states, second-person review, compliance export (T15).
+Done in Phase 2 so far: controls, obligations, evidence states, second-person review, compliance export (T15); controls scoped to assets, with reviewed status feeding the risk score.
 
 Done since the first pass: Compose demo run (T01), performance baseline with the two worst write paths
 fixed, NVD CPE applicability and EPSS, backup/restore drill (T18), dependency audit in CI, graph projection
@@ -166,7 +169,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 
 | # | Item | Capability IDs | Why first |
 |---|---|---|---|
-| 1 | Import a real public-domain catalog (NIST CSF 2.0) from its official machine-readable source with provenance; link controls to assets and feed reviewed control status into the risk score's `control_gap` | 081, 082, 040 | Compliance is tested on a synthetic catalog only, and does not influence risk yet |
+| 1 | Import a real public-domain catalog (NIST CSF 2.0) from its official machine-readable source with provenance | 081, 082 | Compliance is tested on a synthetic catalog only |
 | 2 | Run the live NVD window once with live feeds enabled; add a full-NVD offline import (yearly JSON feeds) and a vendor/product alias table; live EPSS | 006, 036, 040 | Turns the 14-record subset into real coverage |
 | 3 | ATT&CK (versioned STIX subset) and D3FEND import with provenance; technique ↔ countermeasure edges | 006, 010, 096 | Highest-priority catalog items after KEV |
 | 4 | CycloneDX SBOM import with purl validation | 066, 067 | Real component inventory source |

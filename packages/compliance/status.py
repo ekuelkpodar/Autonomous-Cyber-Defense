@@ -70,5 +70,22 @@ def obligation_status(applicability: str, reviewed_control_statuses: list[str], 
     return {"status": worst, "reason": reason, "control_counts": counts}
 
 
+GAP_RULE_VERSION = "control-gap-1.0"
+
+
+def control_gap(statuses: list[str]) -> dict[str, Any]:
+    """Share of an asset's assessed controls that are not met, for the risk score's control-gap input.
+
+    ``fail`` and ``exception`` are unmet (an approved exception accepts the gap, it does not close it);
+    ``pass`` is met. ``not_assessed``, ``unknown`` and ``expired`` say nothing either way and are left
+    out, so an asset with no assessed control has no control-gap value at all rather than a zero.
+    """
+    counts = {s: statuses.count(s) for s in STATES if s in statuses}
+    unmet = counts.get("fail", 0) + counts.get("exception", 0)
+    assessed = unmet + counts.get("pass", 0)
+    return {"control_gap": round(unmet / assessed, 4) if assessed else None, "assessed_controls": assessed,
+            "unmet_controls": unmet, "control_counts": counts, "rule": GAP_RULE_VERSION}
+
+
 def _out(status: str, reason: str, until: datetime | None = None) -> dict[str, Any]:
     return {"status": status, "reason": reason, "status_valid_until": until, "rules_version": RULES_VERSION}

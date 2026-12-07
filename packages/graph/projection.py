@@ -109,6 +109,9 @@ EDGE_QUERIES: list[tuple[str, str, str, str]] = [
     ("REQUIRES", "Obligation", "Control",
      "SELECT obligation_id AS src, control_id AS dst, 1.0 AS confidence, true AS asserted, reviewed_at AS observed_at, "
      "NULL AS rule FROM obligation_controls WHERE mapping_status = 'reviewed'"),
+    ("APPLIES_TO", "Control", "Asset",
+     "SELECT control_id AS src, asset_id AS dst, 1.0 AS confidence, true AS asserted, created_at AS observed_at, "
+     "NULL AS rule FROM control_assets"),
     ("SUPPORTS", "Evidence", "Control",
      "SELECT evidence_id AS src, control_id AS dst, 1.0 AS confidence, true AS asserted, reviewed_at AS observed_at, "
      "NULL AS rule FROM control_evidence WHERE review_status = 'accepted' AND result = 'pass'"),

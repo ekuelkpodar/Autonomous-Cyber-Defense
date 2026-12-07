@@ -225,6 +225,10 @@ class ControlEvidenceLink(Strict):
     note: str | None = Field(default=None, max_length=2000)
 
 
+class ControlAssets(Strict):
+    asset_ids: list[Uuid] = Field(max_length=5000)
+
+
 class ReviewDecision(Strict):
     decision: Literal["accept", "reject"]
     comment: str | None = Field(default=None, max_length=2000)

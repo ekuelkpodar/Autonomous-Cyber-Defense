@@ -39,6 +39,9 @@ def seed_compliance(conn, tid: str, slug: str, users: dict[str, str], artifacts_
         return
     refs = {c["control_ref"]: str(c["id"]) for c in compliance.list_controls(conn)}
     now = datetime.now(UTC)
+    assets = [str(a) for a in conn.exec_driver_sql("SELECT id FROM assets").scalars()]
+    for ref in ("SB-04", "SB-05"):
+        compliance.set_control_assets(conn, tid, users["analyst"], refs[ref], assets)
     for ref, text, valid, accept in (
             ("SB-05", "Synthetic record: restore test completed and verified.", now + timedelta(days=90), True),
             ("SB-04", "Synthetic record: event retention setting checked.", now - timedelta(days=30), True),

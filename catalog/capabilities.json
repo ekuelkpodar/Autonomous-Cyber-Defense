@@ -244,7 +244,7 @@
     "packages/graph/query.py",
     "packages/graph/store.py"
    ],
-   "limitations": "Control relationships cover obligation-requires-control and reviewed evidence for or against a control. Techniques, countermeasures and control-to-asset links are not modelled."
+   "limitations": "Control relationships cover obligation-requires-control and reviewed evidence for or against a control. Controls are linked to the assets they apply to. Techniques and countermeasures are not modelled."
   },
   {
    "id": "011",
@@ -750,7 +750,7 @@
     "packages/risk/scoring.py",
     "packages/risk/service.py"
    ],
-   "limitations": "Heuristic; not evaluated against historical analyst dispositions."
+   "limitations": "Heuristic; not evaluated against historical analyst dispositions. The control-gap input is the unweighted share of unmet assessed controls scoped to the asset."
   },
   {
    "id": "041",

@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import Connection
 from sqlalchemy.exc import IntegrityError
 
-from packages.compliance.status import RULES_VERSION, STATES, control_status, obligation_status
+from packages.compliance.status import RULES_VERSION, STATES, control_gap, control_status, obligation_status
 from packages.core.audit import audit
 from packages.core.cases import CaseError, write_bundle
 from packages.core.db import execute, jdump, one, rows, scalar
@@ -167,6 +167,9 @@ def control_detail(conn: Connection, control_id: str, now: datetime | None = Non
     for e in excs:
         e["expired"] = e["expires_at"] <= now
     return {**c, **control_status(links, excs, now), "evaluated_at": now, "evidence": links, "exceptions": excs,
+            "assets": rows(conn, """SELECT a.id, a.external_id, a.name FROM control_assets ca
+                                   JOIN assets a ON a.id = ca.asset_id WHERE ca.control_id = :c
+                                   ORDER BY a.external_id""", c=c["id"]),
             "obligations": rows(conn, """SELECT o.id, o.obligation_ref, o.obligation_version, o.title, o.kind,
                                                oc.mapping_status FROM obligation_controls oc
                                         JOIN obligations o ON o.id = oc.obligation_id
@@ -214,12 +217,55 @@ def summary(conn: Connection, now: datetime | None = None) -> dict[str, Any]:
                                                               if o["applicability"] == "not_reviewed")}}
 
 
+def asset_control_gaps(conn: Connection, now: datetime | None = None) -> dict[str, dict[str, Any]]:
+    """Per asset: the control-gap value from the controls that apply to it, and until when it holds."""
+    now = now or _now(conn)
+    controls = {str(c["id"]): c for c in list_controls(conn, now)}
+    by_asset: dict[str, list[dict[str, Any]]] = {}
+    for r in rows(conn, "SELECT control_id, asset_id FROM control_assets"):
+        by_asset.setdefault(str(r["asset_id"]), []).append(controls[str(r["control_id"])])
+    out = {}
+    for asset_id, cs in by_asset.items():
+        counted = [c for c in cs if c["status"] in ("pass", "fail", "exception")]
+        until = min((c["status_valid_until"] for c in counted if c["status_valid_until"]), default=None)
+        out[asset_id] = {**control_gap([c["status"] for c in cs]), "valid_until": until,
+                         "controls": sorted(f"{c['control_ref']}={c['status']}" for c in cs)}
+    return out
+
+
 # ---- write ----------------------------------------------------------------------------------
 def _control(conn: Connection, control_id: str) -> dict[str, Any]:
     c = one(conn, "SELECT id, control_ref FROM controls WHERE id = CAST(:i AS uuid)", i=control_id)
     if c is None:
         raise CaseError("not_found", "Control not found.", 404)
     return c
+
+
+def set_control_assets(conn: Connection, tenant_id: str, actor_id: str, control_id: str,
+                       asset_ids: list[str]) -> dict[str, Any]:
+    """Replace the set of assets a control applies to."""
+    c = _control(conn, control_id)
+    wanted = sorted({a.lower() for a in asset_ids})
+    found = {str(r["id"]) for r in rows(conn, "SELECT id FROM assets WHERE id = ANY(CAST(:i AS uuid[]))", i=wanted)}
+    if found != set(wanted):
+        raise CaseError("not_found", "One or more assets were not found.", 404)
+    before = sorted(str(r["asset_id"]) for r in rows(
+        conn, "SELECT asset_id FROM control_assets WHERE control_id = :c", c=c["id"]))
+    execute(conn, "DELETE FROM control_assets WHERE control_id = :c AND NOT (asset_id = ANY(CAST(:i AS uuid[])))",
+            c=c["id"], i=wanted)
+    for a in wanted:
+        execute(conn, """INSERT INTO control_assets (tenant_id, control_id, asset_id, assigned_by)
+                         VALUES (:t, :c, CAST(:a AS uuid), :u) ON CONFLICT DO NOTHING""",
+                t=tenant_id, c=c["id"], a=a, u=actor_id)
+    audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="control.assets.set", object_type="control",
+          object_id=str(c["id"]), before={"assets": before}, after={"assets": wanted})
+    _recompute(conn, tenant_id)
+    return control_detail(conn, str(c["id"])) or {}
+
+
+def _recompute(conn: Connection, tenant_id: str) -> None:
+    enqueue(conn, tenant_id, "risk.recompute", dedup_key="risk.recompute")
+    enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
 
 
 def link_evidence(conn: Connection, tenant_id: str, actor_id: str, control_id: str,
@@ -285,7 +331,7 @@ def review_link(conn: Connection, tenant_id: str, actor_id: str, link_id: str,
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="control_evidence.review",
           object_type="control_evidence", object_id=str(row["id"]), before={"review_status": "pending"},
           after={"review_status": status}, evidence_refs=[str(ev["id"])])
-    enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
+    _recompute(conn, tenant_id)
     return out, status
 
 
@@ -317,6 +363,7 @@ def review_exception(conn: Connection, tenant_id: str, actor_id: str, exception_
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="control_exceptions.review",
           object_type="control_exceptions", object_id=str(row["id"]), before={"review_status": "pending"},
           after={"review_status": status})
+    _recompute(conn, tenant_id)
     return out, status
 
 

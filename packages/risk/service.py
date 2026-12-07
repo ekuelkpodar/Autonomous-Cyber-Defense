@@ -2,6 +2,7 @@ from typing import Any
 
 from sqlalchemy import Connection
 
+from packages.compliance.service import asset_control_gaps
 from packages.core.db import execute, jdump, rows, scalar
 from packages.risk.scoring import RiskInputs, score
 
@@ -9,6 +10,7 @@ from packages.risk.scoring import RiskInputs, score
 def recompute(conn: Connection, tenant_id: str) -> int:
     """Recompute risk assessments for every open or candidate finding of the tenant."""
     n = 0
+    gaps = asset_control_gaps(conn)
     for f in rows(conn, """
         SELECT f.id, f.asset_id, f.status, f.match_basis, a.criticality, a.internet_exposed,
                v.external_id, v.cvss_score, v.epss, v.epss_date, v.kev_listed, v.namespace, v.updated_at AS vuln_updated
@@ -18,13 +20,20 @@ def recompute(conn: Connection, tenant_id: str) -> int:
         confirmed_drift = scalar(conn, """SELECT 1 FROM alerts WHERE asset_id = :a
               AND rule_id = 'control-drift-reported' AND disposition = 'true_positive' AND status <> 'closed'
               LIMIT 1""", a=f["asset_id"])
+        # ... or from the reviewed status of the controls that apply to the asset. Controls with no
+        # accepted, current evidence contribute nothing, so the input stays missing rather than zero.
+        g = gaps.get(str(f["asset_id"]), {})
+        gap = 1.0 if confirmed_drift else g.get("control_gap")
         inputs = RiskInputs(
             cvss_score=float(f["cvss_score"]) if f["cvss_score"] is not None else None,
             epss=float(f["epss"]) if f["epss"] is not None else None,
             criticality=f["criticality"], internet_exposed=f["internet_exposed"],
-            control_gap=1.0 if confirmed_drift else None, kev_listed=bool(f["kev_listed"]))
+            control_gap=gap, kev_listed=bool(f["kev_listed"]))
         r = score(inputs)
         explanation = r["explanation"]
+        if gap is not None and not confirmed_drift:
+            explanation += (f" Control gap: {g['unmet_controls']} of {g['assessed_controls']} assessed control(s) "
+                            f"on this asset are not met.")
         if f["status"] == "candidate":
             explanation = (f"CANDIDATE match ({f['match_basis']}): applicability is unverified and needs "
                            f"review. " + explanation)
@@ -32,7 +41,12 @@ def recompute(conn: Connection, tenant_id: str) -> int:
             "vulnerability": f["external_id"], "vulnerability_namespace": f["namespace"],
             "cvss_score": inputs.cvss_score, "epss": inputs.epss, "epss_date": f["epss_date"],
             "criticality": inputs.criticality, "internet_exposed": inputs.internet_exposed,
-            "control_gap": inputs.control_gap, "kev_listed": inputs.kev_listed,
+            "control_gap": inputs.control_gap,
+            "control_gap_source": ("confirmed_drift_alert" if confirmed_drift
+                                   else "reviewed_controls" if gap is not None else None),
+            "control_gap_rule": g.get("rule"), "control_gap_controls": g.get("controls", []),
+            "control_gap_valid_until": None if confirmed_drift or gap is None else g.get("valid_until"),
+            "kev_listed": inputs.kev_listed,
             "finding_status": f["status"], "vulnerability_updated_at": f["vuln_updated"],
             "missing_inputs": r["missing_inputs"]}
         execute(conn, """

@@ -107,7 +107,7 @@ export function Risk({ me }: P) {
             { h: "Priority", r: (r: any) => r.score === null ? <span className="muted">no score</span> : <strong>{r.score}</strong> },
             { h: "Asset", r: (r: any) => r.asset_name }, { h: "Vulnerability", r: (r: any) => <><code>{r.vulnerability}</code> <Label v={r.vulnerability_namespace} /> {r.kev_flag && <span className="tag s-high">KEV flag</span>}</> },
             { h: "Components (0–1)", r: (r: any) => <table className="mini"><tbody>{Object.entries(r.components).map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td>{v === null ? <span className="muted">missing</span> : num(v, 2)}</td></tr>)}</tbody></table> },
-            { h: "Coverage", r: (r: any) => `${num(r.coverage * 100, 0)}%` }, { h: "Uncertainty", r: (r: any) => <State v={r.uncertainty} /> },
+            { h: "Coverage", r: (r: any) => <>{num(r.coverage * 100, 0)}% {r.control_gap_stale && <span className="tag st st-stale" title="Evidence behind the control gap has expired; a recomputation is queued.">control gap out of date</span>}</> }, { h: "Uncertainty", r: (r: any) => <State v={r.uncertainty} /> },
             { h: "Explanation", r: (r: any) => <span className="small">{r.explanation}</span>, w: "30%" }, { h: "Computed", r: (r: any) => when(r.computed_at) }]} />
         </>
       )}</Async>

@@ -197,6 +197,15 @@ def risk_assessments(ctx: Ctx = Depends(get_ctx), limit: int = 50, cursor: str |
         FROM risk_assessments r JOIN assets a ON a.id = r.asset_id
         JOIN vulnerability_findings f ON f.id = r.finding_id JOIN vulnerabilities v ON v.id = f.vulnerability_id
         WHERE true""", {}, limit, cursor, alias="r")
+    # A control-gap value holds only while the evidence behind it is valid. Past that moment the stored
+    # score is flagged and a recomputation is queued; nothing waits for a scheduled job.
+    now = datetime.now(UTC)
+    for r in out["items"]:
+        until = r["inputs"].get("control_gap_valid_until")
+        r["control_gap_stale"] = bool(until) and datetime.fromisoformat(until) <= now
+    if scalar(ctx.conn, """SELECT 1 FROM risk_assessments
+                           WHERE (inputs->>'control_gap_valid_until')::timestamptz <= now() LIMIT 1"""):
+        enqueue(ctx.conn, ctx.tenant_id, "risk.recompute", dedup_key="risk.recompute")
     out["model"] = {"version": MODEL_VERSION, "weights": WEIGHTS,
                     "disclaimer": "Heuristic priority for ordering review work. Not a probability or financial estimate."}
     return out

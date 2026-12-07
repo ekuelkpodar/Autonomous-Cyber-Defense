@@ -104,7 +104,7 @@ def test_t04_database_rls_fails_closed(tenant_a, tenant_b, engines):
     _admin, app = engines
     with app.begin() as conn:  # no tenant context set at all
         for table in ("assets", "events", "alerts", "audit_log", "evidence", "users", "tenants", "outbox",
-                      "controls", "obligations", "obligation_controls", "control_evidence", "control_exceptions"):
+                      "controls", "obligations", "obligation_controls", "control_evidence", "control_exceptions", "control_assets"):
             assert rows(conn, f"SELECT 1 FROM {table}") == [], table
     with tenant_b.conn() as conn:
         assert all(str(r["tenant_id"]) == tenant_b.id for r in rows(conn, "SELECT tenant_id FROM assets"))

@@ -14,7 +14,7 @@ from sqlalchemy import text
 
 from apps.api.settings import DEV_EXPORT_KEY
 from packages.compliance import service as svc
-from packages.compliance.status import STATES, control_status, obligation_status
+from packages.compliance.status import STATES, control_gap, control_status, obligation_status
 from packages.core.cases import verify_bundle
 from packages.core.db import rows
 
@@ -280,7 +280,7 @@ def test_compliance_is_tenant_isolated_and_export_verifies(tenant_a, tenant_b):
     assert tenant_b.post(f"/controls/{ca['SB-02']['id']}/evidence", {"evidence_id": ev_a["id"], "result": "pass"}).status_code == 404
     assert tenant_a.id not in tenant_b.get("/controls").text + tenant_b.get("/obligations").text
     with tenant_b.conn() as conn:
-        for table in ("controls", "obligations", "obligation_controls", "control_evidence", "control_exceptions"):
+        for table in ("controls", "obligations", "obligation_controls", "control_evidence", "control_exceptions", "control_assets"):
             assert all(str(r["tenant_id"]) == tenant_b.id for r in rows(conn, f"SELECT tenant_id FROM {table}")), table
     # Export: verifies, carries the accepted artifact, and nothing of the other tenant.
     exp = tenant_a.post("/exports/compliance", role="auditor")
@@ -317,3 +317,64 @@ def test_reviewed_compliance_relationships_are_projected(tenant_a):
     g = tenant_a.get("/graph/neighborhood", params={"node_key": f"Control:{controls['SB-06']['id']}", "hops": 1}).json()
     assert [e["rel"] for e in g["edges"]] == ["CONTRADICTS"]            # its mapping is still a draft
     assert tenant_a.get("/graph/reconcile").json()["consistent"] is True
+
+
+def test_control_gap_counts_only_assessed_controls():
+    assert control_gap([])["control_gap"] is None
+    assert control_gap(["not_assessed", "unknown", "expired"])["control_gap"] is None      # nothing known: no value
+    assert control_gap(["pass", "not_assessed"])["control_gap"] == 0.0
+    assert control_gap(["pass", "fail", "expired"])["control_gap"] == 0.5
+    assert control_gap(["exception", "pass", "pass", "pass"])["control_gap"] == 0.25        # accepted, not closed
+    assert control_gap(["fail"])["control_gap"] == 1.0
+
+
+def test_reviewed_control_status_feeds_the_risk_score(tenant_a, tenant_b):
+    tenant_a.seed()
+    tenant_b.seed(events=False)
+    controls = setup(tenant_a)
+
+    def assessment():
+        tenant_a.drain()
+        return tenant_a.get("/risk/assessments").json()["items"][0]
+    base = assessment()
+    asset = base["asset_id"]
+    assert base["inputs"]["missing_inputs"] == ["control_gap"] and base["coverage"] == 0.85
+    # Scoping unassessed controls to the asset supplies nothing: the input stays missing, not zero.
+    for ref in ("SB-02", "SB-03"):
+        r = tenant_a.post(f"/controls/{controls[ref]['id']}/assets", {"asset_ids": [asset]})
+        assert r.status_code == 200 and [a["id"] for a in r.json()["assets"]] == [asset]
+    a = assessment()
+    assert a["inputs"]["control_gap"] is None and a["score"] == base["score"] and a["control_gap_stale"] is False
+    # One control met: gap 0, full coverage, lower priority.
+    ev = evidence(tenant_a, "kev findings tracked")
+    submit(tenant_a, controls["SB-02"], ev)
+    met = assessment()
+    assert met["inputs"]["control_gap"] == 0.0 and met["coverage"] == 1.0 and met["inputs"]["missing_inputs"] == []
+    assert met["inputs"]["control_gap_source"] == "reviewed_controls" and met["score"] < base["score"]
+    assert met["inputs"]["control_gap_controls"] == ["SB-02=pass", "SB-03=not_assessed"]
+    # A second control fails: half of the assessed controls are unmet, priority goes up.
+    submit(tenant_a, controls["SB-03"], evidence(tenant_a, "mfa missing on admin accounts"), result="fail")
+    half = assessment()
+    assert half["inputs"]["control_gap"] == 0.5 and half["score"] > met["score"]
+    assert "1 of 2 assessed control(s) on this asset are not met" in half["explanation"]
+    # When the passing evidence expires the stored score is flagged, and reading it queues a recomputation.
+    with tenant_a.conn() as conn:
+        conn.execute(text("UPDATE evidence SET valid_until = now() - interval '1 minute' WHERE id = :i"), {"i": ev["id"]})
+        conn.execute(text("""UPDATE risk_assessments SET inputs = jsonb_set(inputs, '{control_gap_valid_until}',
+                             to_jsonb(now() - interval '1 minute'))"""))
+    assert tenant_a.get("/risk/assessments").json()["items"][0]["control_gap_stale"] is True
+    after = assessment()
+    assert after["control_gap_stale"] is False and after["inputs"]["control_gap"] == 1.0   # only the failure is left
+    assert after["inputs"]["control_gap_controls"] == ["SB-02=expired", "SB-03=fail"]
+    # Removing the scope removes the input again. Other tenants' assets cannot be scoped.
+    for ref in ("SB-02", "SB-03"):
+        tenant_a.post(f"/controls/{controls[ref]['id']}/assets", {"asset_ids": []})
+    assert assessment()["inputs"]["control_gap"] is None
+    other = tenant_b.get("/assets").json()["items"][0]["id"]
+    assert tenant_a.post(f"/controls/{controls['SB-02']['id']}/assets", {"asset_ids": [other]}).status_code == 404
+    assert tenant_a.post(f"/controls/{controls['SB-02']['id']}/assets", {"asset_ids": [asset]}, role="viewer").status_code == 403
+    assert tenant_b.post(f"/controls/{controls['SB-02']['id']}/assets", {"asset_ids": [other]}).status_code == 404
+    tenant_a.post(f"/controls/{controls['SB-02']['id']}/assets", {"asset_ids": [asset]})
+    tenant_a.drain()
+    g = tenant_a.get("/graph/neighborhood", params={"node_key": f"Control:{controls['SB-02']['id']}", "hops": 1}).json()
+    assert ("APPLIES_TO", f"Asset:{asset}") in {(e["rel"], e["dst_key"]) for e in g["edges"]}
