@@ -78,3 +78,23 @@ cases:
     why: Every relationship states what kind of claim it is.
     update: "DELETE { ?x core:assertionKind ?k } WHERE { ?x a core:Assertion ; core:assertionKind ?k }"
     shape: shp:AssertionShape
+  - id: obligation-without-status
+    why: An obligation with no derived status must not look assessed by omission.
+    update: "DELETE { ?o ctl:obligationStatusAtExport ?s } WHERE { ?o a ctl:Obligation ; ctl:obligationStatusAtExport ?s }"
+    shape: shp:ObligationShape
+  - id: unreviewed-obligation-reads-as-pass
+    why: Nobody decided that the obligation applies, so it cannot have an assessed status.
+    update: "DELETE { ?o ctl:obligationStatusAtExport ?s } INSERT { ?o ctl:obligationStatusAtExport ctl:Pass } WHERE { ?o ctl:applicability ctl:NotReviewed ; ctl:obligationStatusAtExport ?s }"
+    shape: shp:ObligationStatusFollowsApplicabilityShape
+  - id: obligation-passes-on-a-control-that-does-not
+    why: A passing obligation rests only on passing controls.
+    update: "DELETE { ?c ctl:statusAtExport ctl:Pass } INSERT { ?c ctl:statusAtExport ctl:Fail } WHERE { ?o ctl:requires ?c . ?c ctl:statusAtExport ctl:Pass }"
+    shape: shp:ObligationPassNeedsPassingControlsShape
+  - id: obligation-passes-with-no-control
+    why: A passing obligation needs at least one reviewed control mapping.
+    update: "DELETE { ?o ctl:requires ?c } WHERE { ?o ctl:requires ?c }"
+    shape: shp:ObligationPassNeedsPassingControlsShape
+  - id: obligation-requires-an-asset
+    why: An obligation is mapped to controls, not directly to assets.
+    update: "INSERT { ?o ctl:requires ?a } WHERE { ?o a ctl:Obligation ; ctl:applicability ctl:NotReviewed . ?a a asset:Asset ; core:name \"Example web server\" }"
+    shape: shp:ObligationShape

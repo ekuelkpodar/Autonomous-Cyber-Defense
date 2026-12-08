@@ -184,9 +184,11 @@ def control_detail(conn: Connection, control_id: str, now: datetime | None = Non
                                         WHERE oc.control_id = :c ORDER BY o.obligation_ref""", c=c["id"])}
 
 
-def list_obligations(conn: Connection, now: datetime | None = None) -> list[dict[str, Any]]:
+def list_obligations(conn: Connection, now: datetime | None = None,
+                     controls: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """`controls` may be passed by a caller that has just derived them for the same moment, to avoid deriving twice."""
     now = now or _now(conn)
-    statuses = {str(c["id"]): c["status"] for c in list_controls(conn, now)}
+    statuses = {str(c["id"]): c["status"] for c in (controls if controls is not None else list_controls(conn, now))}
     maps: dict[str, list[dict[str, Any]]] = {}
     for m in rows(conn, "SELECT obligation_id, control_id, mapping_status FROM obligation_controls"):
         maps.setdefault(str(m["obligation_id"]), []).append(m)

@@ -17,9 +17,11 @@ a seeded tenant. The API runs none of them and accepts no SPARQL.
 | CQ-08 | core | How many relationships of each kind of claim does the export contain? |
 | CQ-09 | core | Does every tenant record belong to the one tenant of the export? (violations must be none) |
 | CQ-10 | asset | Which operational-technology or safety-critical assets have an open finding? |
+| CQ-11 | control | Which obligations has nobody reviewed for applicability yet? |
+| CQ-12 | control | For each applicable obligation, which controls does it require, what is each control's evidence status, and which assets are in that control's scope? |
 
 Not answerable yet, because the records are not mapped: questions about incidents, alerts, events,
-identities and access, obligations, techniques and countermeasures, risk and simulation.
+identities and access, techniques and countermeasures, risk and simulation.
 
 CQ-04 follows `svc:dependsOn` transitively in the query. The ontology does not declare the property
 transitive: a path is something computed, not something the tenant declared.

@@ -113,6 +113,7 @@ def test_run_is_recorded_audited_reproducible_and_tenant_scoped(tenant_a, tenant
     inv = {"services": [{"external_id": "svc-new", "name": "New service (synthetic)"}],
            "dependencies": [{"service": "svc-new", "depends_on": "svc-identity"}]}
     assert tenant_a.post("/imports/assets", inv).status_code == 201
+    tenant_a.drain()                                                      # leave no queued work for a later test's worker
     later = tenant_a.get(f"/simulations/{run['id']}").json()
     assert later["network_unchanged"] is False and later["result"] == detail["result"]
 

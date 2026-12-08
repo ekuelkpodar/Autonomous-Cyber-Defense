@@ -15,7 +15,8 @@ from pyshacl import validate as shacl_validate
 from rdflib import RDF, Graph, URIRef
 from sqlalchemy import Connection
 
-from packages.compliance.service import list_controls
+from packages.compliance.service import list_controls, list_obligations
+from packages.compliance.status import RULES_VERSION
 from packages.core.db import rows
 from packages.semantic import mapping as mp
 from packages.semantic.registry import STANDARD_PREFIXES, curie, ontology_graph, prefixes, shapes_graph
@@ -61,7 +62,13 @@ def build_graph(conn: Connection, tenant: dict[str, Any], now: datetime | None =
             for triple in mp.entity_triples(tid, m, row):
                 g.add(triple)
     # Control status is derived here, as everywhere else, and never read from a column.
-    for c in list_controls(conn, now):
+    controls = list_controls(conn, now)
+    for o in list_obligations(conn, now, controls=controls):
+        s = mp.entity_iri(tid, "obligation", o["id"])
+        g.add((s, mp.iri("ctl:obligationStatusAtExport"), mp.iri(mp.STATUS_CONCEPTS[o["status"]])))
+        for triple in mp.field_triples(s, mp.Field("rules_version", "ctl:statusRulesVersion"), RULES_VERSION):
+            g.add(triple)
+    for c in controls:
         s = mp.entity_iri(tid, "control", c["id"])
         g.add((s, mp.iri("ctl:statusAtExport"), mp.iri(mp.STATUS_CONCEPTS[c["status"]])))
         for triple in mp.field_triples(s, mp.Field("rules_version", "ctl:statusRulesVersion"), c["rules_version"]):

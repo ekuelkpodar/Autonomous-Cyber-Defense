@@ -1,5 +1,5 @@
 # Example instances for the ACIP ontology modules. Everything here is fictional.
-# Generated once with the mapping functions in packages/semantic/mapping.py (mapping semantic-mapping-1.0);
+# Generated once with the mapping functions in packages/semantic/mapping.py (mapping semantic-mapping-1.1);
 # a test checks that it conforms to every shape and answers the competency questions.
 
 @prefix asset: <urn:acip:ont:asset#> .
@@ -49,6 +49,16 @@
     svc:dependencyType "runtime" ;
     svc:redundant false .
 
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:4f63a97ab4bdca6c8e6988d8f3c591e6> a core:Assertion ;
+    rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:control:00000000-0000-4000-8000-000000000050> ;
+    rdf:predicate ctl:requires ;
+    rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:obligation:00000000-0000-4000-8000-000000000060> ;
+    core:assertionKind core:Declared ;
+    core:basis "obligation_controls" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:observedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:reviewStatus "reviewed" .
+
 <urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:81662e79f4f8f19b28c183782ce11c8e> a core:Assertion ;
     rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000002> ;
     rdf:predicate ctl:appliesTo ;
@@ -80,6 +90,22 @@
     vuln:lastSeen "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
     vuln:onAsset <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000001> ;
     vuln:referencesVulnerability <urn:acip:ref:vulnerability:EXAMPLE-VULN-0001> .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:obligation:00000000-0000-4000-8000-000000000061> a ctl:Obligation ;
+    ctl:applicability ctl:NotReviewed ;
+    ctl:obligationKind ctl:InternalPolicy ;
+    ctl:obligationRef "EX-OB-2" ;
+    ctl:obligationStatusAtExport ctl:NotAssessed ;
+    ctl:obligationVersion "1" ;
+    ctl:statusRulesVersion "control-status-1.0" ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:dataLabel core:Synthetic ;
+    core:identifier "00000000-0000-4000-8000-000000000061" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:name "Example policy on access reviews (fictional)" ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" .
 
 <urn:acip:ref:vulnerability:EXAMPLE-VULN-0001> a vuln:Vulnerability ;
     core:dataLabel core:Synthetic ;
@@ -120,6 +146,27 @@
     ev:locator "example://evidence/patch-report" ;
     ev:sha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ;
     ev:validUntil "2027-01-15T12:00:00+00:00"^^xsd:dateTime .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:obligation:00000000-0000-4000-8000-000000000060> a ctl:Obligation ;
+    ctl:applicability ctl:Applicable ;
+    ctl:applicabilityRationale "Example: the contract is in force" ;
+    ctl:citation "Example contract, clause 4 (fictional)" ;
+    ctl:effectiveDate "2026-01-15"^^xsd:date ;
+    ctl:obligationKind ctl:Contract ;
+    ctl:obligationRef "EX-OB-1" ;
+    ctl:obligationStatusAtExport ctl:Pass ;
+    ctl:obligationVersion "1" ;
+    ctl:requires <urn:acip:tenant:11111111-1111-4111-8111-111111111111:control:00000000-0000-4000-8000-000000000050> ;
+    ctl:scopeStatement "Example hosted systems" ;
+    ctl:statusRulesVersion "control-status-1.0" ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:dataLabel core:Synthetic ;
+    core:identifier "00000000-0000-4000-8000-000000000060" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:name "Example contract clause on patching (fictional)" ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" .
 
 <urn:acip:tenant:11111111-1111-4111-8111-111111111111:service:00000000-0000-4000-8000-000000000021> a svc:BusinessService ;
     core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
@@ -165,22 +212,6 @@
     core:recordVersion 1 ;
     core:sourceSystem "example" .
 
-<urn:acip:tenant:11111111-1111-4111-8111-111111111111:control:00000000-0000-4000-8000-000000000050> a ctl:SecurityControl ;
-    ctl:appliesTo <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000001> ;
-    ctl:controlRef "EX-1" ;
-    ctl:framework "Example catalogue (fictional)" ;
-    ctl:frameworkVersion "1" ;
-    ctl:statusAtExport ctl:Pass ;
-    ctl:statusRulesVersion "control-status-1.0" ;
-    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
-    core:dataLabel core:Synthetic ;
-    core:identifier "00000000-0000-4000-8000-000000000050" ;
-    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
-    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
-    core:name "Example patching control" ;
-    core:recordVersion 1 ;
-    core:sourceSystem "example" .
-
 <urn:acip:tenant:11111111-1111-4111-8111-111111111111:service:00000000-0000-4000-8000-000000000020> a svc:BusinessService ;
     core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
     core:criticality 3 ;
@@ -215,6 +246,22 @@
     core:recordVersion 1 ;
     core:sourceSystem "example" ;
     svc:supports <urn:acip:tenant:11111111-1111-4111-8111-111111111111:service:00000000-0000-4000-8000-000000000020> .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:control:00000000-0000-4000-8000-000000000050> a ctl:SecurityControl ;
+    ctl:appliesTo <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000001> ;
+    ctl:controlRef "EX-1" ;
+    ctl:framework "Example catalogue (fictional)" ;
+    ctl:frameworkVersion "1" ;
+    ctl:statusAtExport ctl:Pass ;
+    ctl:statusRulesVersion "control-status-1.0" ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:dataLabel core:Synthetic ;
+    core:identifier "00000000-0000-4000-8000-000000000050" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:name "Example patching control" ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" .
 
 <urn:acip:tenant:11111111-1111-4111-8111-111111111111> a core:Tenant ;
     core:externalIdentifier "example-org" ;

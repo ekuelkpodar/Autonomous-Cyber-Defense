@@ -68,7 +68,7 @@ questions:
     question: How many relationships of each kind of claim does the export contain?
     sparql: |
       SELECT ?kind (COUNT(?x) AS ?n) WHERE { ?x a core:Assertion ; core:assertionKind ?kind } GROUP BY ?kind ORDER BY ?kind
-    expect: [["urn:acip:ont:core#Declared", "5"], ["urn:acip:ont:core#ImportedClaim", "1"]]
+    expect: [["urn:acip:ont:core#Declared", "6"], ["urn:acip:ont:core#ImportedClaim", "1"]]
   - id: CQ-09
     module: core
     question: Does every tenant record belong to the one tenant of the export?
@@ -83,3 +83,18 @@ questions:
         ?a a asset:Asset ; core:name ?asset ; asset:safetyClass ?c . FILTER (?c IN (asset:OperationalTechnology, asset:SafetyCritical))
         ?f vuln:onAsset ?a ; vuln:findingStatus vuln:Open } ORDER BY ?asset
     expect: []
+  - id: CQ-11
+    module: control
+    question: Which obligations has nobody reviewed for applicability yet?
+    sparql: |
+      SELECT ?name WHERE { ?o a ctl:Obligation ; core:name ?name ; ctl:applicability ctl:NotReviewed } ORDER BY ?name
+    expect: [["Example policy on access reviews (fictional)"]]
+  - id: CQ-12
+    module: control
+    question: For each applicable obligation, which controls does it require, what is each control's evidence status, and which assets are in that control's scope?
+    sparql: |
+      SELECT ?obligation ?ref ?status ?asset WHERE {
+        ?o a ctl:Obligation ; core:name ?obligation ; ctl:applicability ctl:Applicable ; ctl:requires ?c .
+        ?c ctl:controlRef ?ref ; ctl:statusAtExport ?status .
+        OPTIONAL { ?c ctl:appliesTo ?a . ?a core:name ?asset } } ORDER BY ?obligation ?ref ?asset
+    expect: [["Example contract clause on patching (fictional)", "EX-1", "urn:acip:ont:control#Pass", "Example web server"]]

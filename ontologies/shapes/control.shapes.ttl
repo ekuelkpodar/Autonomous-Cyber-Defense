@@ -30,3 +30,38 @@ shp:PassNeedsEvidenceShape a sh:NodeShape ;
     sh:sparql [ sh:message "A control whose status is pass has at least one accepted supporting evidence item in the export." ;
         sh:select """SELECT $this WHERE { $this <urn:acip:ont:control#statusAtExport> <urn:acip:ont:control#Pass> .
                      FILTER NOT EXISTS { ?e <urn:acip:ont:control#supports> $this } }""" ] .
+
+shp:ObligationShape a sh:NodeShape ;
+    sh:targetClass ctl:Obligation ;
+    sh:property [ sh:path ctl:obligationRef ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ctl:obligationVersion ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path core:name ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ctl:obligationKind ; sh:minCount 1 ; sh:maxCount 1 ;
+                  sh:in ( ctl:BindingLaw ctl:Contract ctl:VoluntaryFramework ctl:InternalPolicy ) ] ;
+    sh:property [ sh:path ctl:applicability ; sh:minCount 1 ; sh:maxCount 1 ;
+                  sh:in ( ctl:NotReviewed ctl:Applicable ctl:NotApplicable ) ;
+                  sh:message "An obligation carries exactly one applicability decision; undecided is said explicitly." ] ;
+    sh:property [ sh:path ctl:obligationStatusAtExport ; sh:minCount 1 ; sh:maxCount 1 ;
+                  sh:in ( ctl:NotAssessed ctl:Unknown ctl:Pass ctl:Fail ctl:Exception ctl:Expired ctl:ReviewedNotApplicable ) ;
+                  sh:message "An obligation carries exactly one derived status; a missing status is not a pass." ] ;
+    sh:property [ sh:path ctl:statusRulesVersion ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path ctl:effectiveDate ; sh:maxCount 1 ; sh:datatype xsd:date ] ;
+    sh:property [ sh:path ctl:requires ; sh:class ctl:SecurityControl ; sh:message "An obligation requires controls only." ] .
+
+# The status follows the applicability decision: nothing undecided or out of scope may read as assessed.
+shp:ObligationStatusFollowsApplicabilityShape a sh:NodeShape ;
+    sh:targetClass ctl:Obligation ;
+    sh:sparql [ sh:message "An obligation nobody reviewed is not assessed, and one reviewed as not applicable has the status not applicable." ;
+        sh:select """SELECT $this WHERE { $this <urn:acip:ont:control#applicability> ?a ; <urn:acip:ont:control#obligationStatusAtExport> ?s .
+                     FILTER ( (?a = <urn:acip:ont:control#NotReviewed> && ?s != <urn:acip:ont:control#NotAssessed>)
+                           || (?a = <urn:acip:ont:control#NotApplicable> && ?s != <urn:acip:ont:control#ReviewedNotApplicable>)
+                           || (?a = <urn:acip:ont:control#Applicable> && ?s = <urn:acip:ont:control#ReviewedNotApplicable>) ) }""" ] .
+
+# Pass means every control with a reviewed mapping passes, and there is at least one.
+shp:ObligationPassNeedsPassingControlsShape a sh:NodeShape ;
+    sh:targetClass ctl:Obligation ;
+    sh:sparql [ sh:message "An obligation whose status is pass requires at least one control, and every control it requires has the status pass." ;
+        sh:select """SELECT $this WHERE { $this <urn:acip:ont:control#obligationStatusAtExport> <urn:acip:ont:control#Pass> .
+                     FILTER ( NOT EXISTS { $this <urn:acip:ont:control#requires> ?any }
+                           || EXISTS { $this <urn:acip:ont:control#requires> ?c .
+                                       FILTER NOT EXISTS { ?c <urn:acip:ont:control#statusAtExport> <urn:acip:ont:control#Pass> } } ) }""" ] .

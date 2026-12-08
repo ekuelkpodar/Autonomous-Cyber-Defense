@@ -56,8 +56,8 @@ M3 can start now: it reads the dependency rows that already exist and needs noth
 
 1. ~~M3.1 network-science core~~ **done 2026-12-08** (`tests/test_network_science.py`: known answers for
    path, star, ring, components and cycles; tenant isolation; declarations; limits refuse).
-2. **M1.3 map the remaining graph entities** (incident, alert, event, identity, obligation,
-   technique). Accept: round-trip and shape tests per kind; "resembles" stays a claim.
+2. **M1.3 map the remaining graph entities** (incident, alert, event, identity, technique;
+   obligations done 2026-12-08 in control module 1.1.0). Accept: round-trip and shape tests per kind; "resembles" stays a claim.
 3. **M1.4 validation as a durable job** for tenants over the request limit. Accept: job record with
    content hash, result survives restart, "not validated" still never reads as a pass.
 4. ~~M4.1 recorded simulation runs~~ **done 2026-12-08** (`tests/test_simulation.py`: same seed and

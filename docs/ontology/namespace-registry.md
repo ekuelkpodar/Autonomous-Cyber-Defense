@@ -17,7 +17,7 @@
 | Pattern | Used for |
 |---|---|
 | `urn:acip:tenant:{tenant uuid}` | the tenant |
-| `urn:acip:tenant:{tenant uuid}:{kind}:{record uuid}` | a tenant record; kind is asset, component, service, finding, evidence or control |
+| `urn:acip:tenant:{tenant uuid}:{kind}:{record uuid}` | a tenant record; kind is asset, component, service, finding, evidence, control or obligation |
 | `urn:acip:tenant:{tenant uuid}:assertion:{32 hex}` | the assertion about one relationship; the hex is the start of the SHA-256 of subject, predicate and object |
 | `urn:acip:ref:vulnerability:{published id, percent-encoded}` | a shared vulnerability record |
 

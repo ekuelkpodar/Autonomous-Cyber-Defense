@@ -35,6 +35,15 @@ def _seed_all(t) -> dict:
     first, second = sorted(controls)[:2]
     submit(t, controls[first], evidence(t, "patch report"), "pass")
     submit(t, controls[second], evidence(t, "failed check"), "fail")
+    # One obligation reviewed as applicable with one of its control mappings reviewed, one as not applicable, the rest untouched.
+    obs = {o["obligation_ref"]: o for o in t.get("/obligations").json()["items"]}
+    refs = sorted(obs)
+    mapped = t.get(f"/obligations/{obs[refs[0]]['id']}").json()["controls"]
+    for ob, body in ((obs[refs[0]], {"applicability": "applicable", "rationale": "Applies to the synthetic systems.",
+                                     "reviewed_control_ids": [mapped[0]["id"]]}),
+                     (obs[refs[1]], {"applicability": "not_applicable", "rationale": "Out of scope for this synthetic tenant."})):
+        r = t.post(f"/obligations/{ob['id']}/review", body, role="approver")
+        assert r.status_code == 200, r.text
     asset = t.get("/assets").json()["items"][0]["id"]
     r = t.post(f"/controls/{controls[first]['id']}/assets", {"asset_ids": [asset]})
     assert r.status_code in (200, 201), r.text
@@ -48,7 +57,7 @@ def test_every_module_is_versioned_described_and_refers_only_to_defined_terms():
     assert [m["id"] for m in registry.catalog()] == MODULES
     assert selfcheck.structure_problems() == []
     for s in registry.summary():
-        assert s["version"] == "1.0.0" and s["iri"] == f"urn:acip:ont:{s['id']}" and s["status"] == "draft"
+        assert s["version"] == ("1.1.0" if s["id"] == "control" else "1.0.0") and s["iri"] == f"urn:acip:ont:{s['id']}" and s["status"] == "draft"
         assert s["classes"] >= 1 and s["properties"] >= 5 and s["shapes"] >= 1 and re.fullmatch(r"[0-9a-f]{64}", s["sha256"])
     core = registry.describe("core")
     kinds = {c["curie"] for c in core["concepts"] if c["scheme"] == "core:AssertionKindScheme"}
@@ -75,10 +84,11 @@ def test_shapes_accept_the_example_reject_every_invalid_case_and_the_competency_
 
 def test_mapping_keeps_claim_kinds_apart_and_gives_stable_identifiers():
     d = mp.describe()
-    assert d["version"] == "semantic-mapping-1.0"
+    assert d["version"] == "semantic-mapping-1.1"
     kinds = {r["name"]: r["assertion_kind"] for r in d["relationships"]}
     assert kinds == {"hosts": "core:ImportedClaim", "supports": "core:Declared", "depends_on": "core:Declared",
-                     "applies_to": "core:Declared", "evidence_supports": "core:Declared", "evidence_contradicts": "core:Declared"}
+                     "applies_to": "core:Declared", "evidence_supports": "core:Declared", "evidence_contradicts": "core:Declared",
+                     "requires": "core:Declared"}
     assert not any(k in ("core:Observed", "core:Verified") for k in kinds.values())       # nothing here is observed or verified
     assert next(e for e in d["entities"] if e["kind"] == "finding")["assertion_kind"] == "core:Inferred"
     # Every class and property the mapping names exists in the ontology.
@@ -113,7 +123,7 @@ def _norm(v):
 def test_every_mapped_record_round_trips_through_rdf(tenant_a):
     _seed_all(tenant_a)
     g, stats = _graph(tenant_a)
-    assert all(stats["entities"][k] >= 1 for k in ("asset", "component", "service", "vulnerability", "finding", "evidence", "control"))
+    assert all(stats["entities"][k] >= 1 for k in ("asset", "component", "service", "vulnerability", "finding", "evidence", "control", "obligation"))
     checked = 0
     with tenant_a.conn() as c:
         for m in mp.ENTITIES:
@@ -160,6 +170,14 @@ def test_seeded_tenant_conforms_and_answers_the_competency_questions(tenant_a):
     concept = {v.split(":")[1]: k for k, v in mp.STATUS_CONCEPTS.items()}
     assert {r: concept[s] for r, s in exported.items()} == api and set(api.values()) >= {"pass", "fail", "not_assessed"}
     assert len(api) == len(controls)
+    # The same holds for obligations, and only reviewed mappings are exported as "requires".
+    api_ob = {o["obligation_ref"]: (o["status"], o["reviewed_mappings"]) for o in tenant_a.get("/obligations").json()["items"]}
+    exported_ob = {str(ref): (concept[str(st).rsplit("#", 1)[1]], int(n)) for ref, st, n in g.query(
+        """SELECT ?ref ?st (COUNT(?c) AS ?n) WHERE { ?o <urn:acip:ont:control#obligationRef> ?ref ;
+           <urn:acip:ont:control#obligationStatusAtExport> ?st . OPTIONAL { ?o <urn:acip:ont:control#requires> ?c } } GROUP BY ?ref ?st""")}
+    assert exported_ob == api_ob and {s for s, _ in api_ob.values()} >= {"not_assessed", "not_applicable"}
+    assert stats["relationships"]["requires"] == 1 and sum(n for _, n in api_ob.values()) == 1
+    assert len(selfcheck.answer(g, q["CQ-11"])) == 1 and len(selfcheck.answer(g, q["CQ-12"])) >= 1
     with tenant_a.conn() as c:
         assert "status" not in {r["column_name"] for r in rows(
             c, "SELECT column_name FROM information_schema.columns WHERE table_name = 'controls'")}

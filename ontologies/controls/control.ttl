@@ -9,12 +9,13 @@
 @prefix dcterms: <http://purl.org/dc/terms/> .
 
 <urn:acip:ont:control> a owl:Ontology ;
-    owl:versionIRI <urn:acip:ont:control:1.0.0> ;
-    owl:versionInfo "1.0.0" ;
+    owl:versionIRI <urn:acip:ont:control:1.1.0> ;
+    owl:versionInfo "1.1.0" ;
+    owl:priorVersion <urn:acip:ont:control:1.0.0> ;
     owl:imports <urn:acip:ont:core> , <urn:acip:ont:asset> , <urn:acip:ont:evidence> ;
     dcterms:title "ACIP security control ontology"@en ;
-    dcterms:description "Security controls from a tenant's catalogue, the assets they are scoped to and the reviewed evidence for or against them. No text of a published standard is included."@en ;
-    dcterms:source "Tables controls, control_assets and control_evidence; status rules in packages/compliance/status.py."@en .
+    dcterms:description "Security controls from a tenant's catalogue, the assets they are scoped to and the reviewed evidence for or against them, and the obligations the tenant mapped to them. No text of a law or published standard is included. 1.1.0 adds obligations."@en ;
+    dcterms:source "Tables controls, control_assets, control_evidence, obligations and obligation_controls; status rules in packages/compliance/status.py."@en .
 
 ctl:SecurityControl a owl:Class ;
     rdfs:subClassOf core:TenantEntity ;
@@ -53,7 +54,7 @@ ctl:statusAtExport a owl:ObjectProperty , owl:FunctionalProperty ;
     rdfs:label "status at export"@en ; rdfs:comment "Status derived from the evidence when the export was made. The platform never stores it; a later export can differ without any record changing, because evidence expires."@en .
 
 ctl:statusRulesVersion a owl:DatatypeProperty , owl:FunctionalProperty ;
-    rdfs:domain ctl:SecurityControl ; rdfs:range xsd:string ;
+    rdfs:domain core:TenantEntity ; rdfs:range xsd:string ;
     rdfs:label "status rules version"@en ; rdfs:comment "Version of the rules that derived the status."@en .
 
 ctl:framework a owl:DatatypeProperty , owl:FunctionalProperty ;
@@ -69,5 +70,81 @@ ctl:controlRef a owl:DatatypeProperty , owl:FunctionalProperty ;
     rdfs:label "control reference"@en ; rdfs:comment "The control's reference within its catalogue."@en .
 
 ctl:sourceUrl a owl:DatatypeProperty ;
-    rdfs:domain ctl:SecurityControl ; rdfs:range xsd:anyURI ;
-    rdfs:label "source URL"@en ; rdfs:comment "Where the catalogue entry was taken from, as given at import."@en .
+    rdfs:domain core:TenantEntity ; rdfs:range xsd:anyURI ;
+    rdfs:label "source URL"@en ; rdfs:comment "Where the control or obligation entry was taken from, as given at import."@en .
+
+# ---- added in 1.1.0: obligations ----
+
+ctl:Obligation a owl:Class ;
+    rdfs:subClassOf core:TenantEntity ;
+    rdfs:label "Obligation"@en ;
+    rdfs:comment "Something the tenant must meet or chose to meet, as the tenant recorded it: an entry of a law, a contract, a voluntary framework or an internal policy. The record is the tenant's summary; it is not the text of the source and not legal advice."@en .
+
+ctl:ObligationKind a owl:Class ;
+    rdfs:subClassOf skos:Concept ;
+    rdfs:label "Obligation kind"@en ;
+    rdfs:comment "Where an obligation comes from."@en .
+
+ctl:ObligationKindScheme a skos:ConceptScheme ; rdfs:label "Obligation kinds"@en .
+ctl:BindingLaw a ctl:ObligationKind ; skos:inScheme ctl:ObligationKindScheme ; skos:prefLabel "binding_law"@en .
+ctl:Contract a ctl:ObligationKind ; skos:inScheme ctl:ObligationKindScheme ; skos:prefLabel "contract"@en .
+ctl:VoluntaryFramework a ctl:ObligationKind ; skos:inScheme ctl:ObligationKindScheme ; skos:prefLabel "voluntary_framework"@en .
+ctl:InternalPolicy a ctl:ObligationKind ; skos:inScheme ctl:ObligationKindScheme ; skos:prefLabel "internal_policy"@en .
+
+ctl:Applicability a owl:Class ;
+    rdfs:subClassOf skos:Concept ;
+    rdfs:label "Applicability"@en ;
+    rdfs:comment "Whether a person at the tenant has decided that an obligation applies to the tenant."@en .
+
+ctl:ApplicabilityScheme a skos:ConceptScheme ; rdfs:label "Applicability decisions"@en .
+ctl:NotReviewed a ctl:Applicability ; skos:inScheme ctl:ApplicabilityScheme ; skos:prefLabel "not_reviewed"@en ;
+    skos:definition "Nobody has decided yet. Not the same as applicable."@en .
+ctl:Applicable a ctl:Applicability ; skos:inScheme ctl:ApplicabilityScheme ; skos:prefLabel "applicable"@en .
+ctl:NotApplicable a ctl:Applicability ; skos:inScheme ctl:ApplicabilityScheme ; skos:prefLabel "not_applicable"@en .
+
+ctl:ReviewedNotApplicable a ctl:EvidenceStatus ; skos:inScheme ctl:EvidenceStatusScheme ; skos:prefLabel "not_applicable"@en ;
+    skos:definition "For an obligation a person reviewed as not applicable. Not a pass."@en .
+
+ctl:requires a owl:ObjectProperty ;
+    rdfs:domain ctl:Obligation ; rdfs:range ctl:SecurityControl ;
+    rdfs:label "requires"@en ; rdfs:comment "The tenant mapped the obligation to the control and a second person reviewed the mapping. It is the tenant's reading of the obligation. Draft mappings are not exported."@en .
+
+ctl:obligationStatusAtExport a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain ctl:Obligation ; rdfs:range ctl:EvidenceStatus ;
+    rdfs:label "obligation status at export"@en ; rdfs:comment "Status derived when the export was made from the applicability decision and the statuses of the controls with a reviewed mapping. It describes the evidence on file, never legal compliance, and is never stored."@en .
+
+ctl:obligationKind a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain ctl:Obligation ; rdfs:range ctl:ObligationKind ;
+    rdfs:label "obligation kind"@en ; rdfs:comment "Where the obligation comes from."@en .
+
+ctl:applicability a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain ctl:Obligation ; rdfs:range ctl:Applicability ;
+    rdfs:label "applicability"@en ; rdfs:comment "The recorded decision on whether the obligation applies to the tenant."@en .
+
+ctl:applicabilityRationale a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ctl:Obligation ; rdfs:range xsd:string ;
+    rdfs:label "applicability rationale"@en ; rdfs:comment "The reviewer's reason for the applicability decision."@en .
+
+ctl:obligationRef a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ctl:Obligation ; rdfs:range xsd:string ;
+    rdfs:label "obligation reference"@en ; rdfs:comment "The tenant's reference for the obligation."@en .
+
+ctl:obligationVersion a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ctl:Obligation ; rdfs:range xsd:string ;
+    rdfs:label "obligation version"@en ; rdfs:comment "Version of the obligation record. A reference and version pair is immutable."@en .
+
+ctl:jurisdiction a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ctl:Obligation ; rdfs:range xsd:string ;
+    rdfs:label "jurisdiction"@en ; rdfs:comment "Jurisdiction as the tenant recorded it."@en .
+
+ctl:citation a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ctl:Obligation ; rdfs:range xsd:string ;
+    rdfs:label "citation"@en ; rdfs:comment "Where in the source the obligation is found, as the tenant recorded it."@en .
+
+ctl:effectiveDate a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ctl:Obligation ; rdfs:range xsd:date ;
+    rdfs:label "effective date"@en ; rdfs:comment "Date from which the obligation applies, as the tenant recorded it."@en .
+
+ctl:scopeStatement a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ctl:Obligation ; rdfs:range xsd:string ;
+    rdfs:label "scope statement"@en ; rdfs:comment "What the obligation covers, in the tenant's words."@en .

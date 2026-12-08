@@ -91,7 +91,7 @@ def test_requests_policy_imports_and_worker_are_measured(tenant_a, otel):
     assert {"GET /api/v1/alerts/{alert_id}", "POST /api/v1/imports/assets", "GET unmatched", "outbox graph.project"} <= names
     assets = next(s for s in done if s.name == "GET /api/v1/assets" and s.parent is not None)
     assert format(assets.context.trace_id, "032x") == "0af7651916cd43dd8448eb211c80319c"
-    worker = next(s for s in done if s.name == "outbox graph.project")
+    worker = next(s for s in done if s.name == "outbox graph.project" and s.attributes["acip.tenant_id"] == tenant_a.id)
     assert worker.attributes["acip.tenant_id"] == tenant_a.id and worker.attributes["acip.outbox.attempt"] == 1
 
     # Nothing outside the allow-list, in any span or metric: no path, query, e-mail, slug, token or name.

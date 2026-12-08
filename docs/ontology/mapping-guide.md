@@ -1,6 +1,6 @@
 # Mapping guide
 
-The mapping is `packages/semantic/mapping.py`, version `semantic-mapping-1.0`. It is data: two
+The mapping is `packages/semantic/mapping.py`, version `semantic-mapping-1.1`. It is data: two
 tables (`ENTITIES`, `RELATIONS`) of fixed queries and column-to-property pairs. `GET
 /api/v1/semantic/mappings` and the Ontology explorer show the same tables.
 
@@ -48,6 +48,6 @@ the full provenance document, evidence custody) are not in the export and are no
 
 ## Not mapped
 
-Identities and their access, events, alerts, incidents, action plans, obligations and their control
+Identities and their access, events, alerts, incidents, action plans, draft obligation-to-control
 mappings, techniques and countermeasures, risk assessments, agent runs, audit entries. The Neo4j
 projection covers most of these; bringing the two views to the same coverage is roadmap item M1.3.

@@ -2,6 +2,22 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
+## 2026-12-08 (fourth entry): M1.3 started, obligations in the ontology
+
+**Done**
+
+- Control module 1.1.0: `ctl:Obligation`, obligation kinds, applicability, `ctl:requires` and a derived
+  `ctl:obligationStatusAtExport`. Three new shapes: required fields, status follows the applicability
+  decision, and pass needs at least one required control with every required control passing.
+- Mapping `semantic-mapping-1.1`: obligations and reviewed obligation-to-control mappings. Draft
+  mappings are not exported. The status is derived at export by the same rules as the API.
+- Totals now: 21 classes, 75 properties, 32 concepts, 16 node shapes, 22 invalid cases, 12
+  competency questions (`make ontology-validate`: 36 checks).
+
+**Verified**: see the test numbers in IMPLEMENTATION_STATUS.md for this commit.
+
+**Still open in M1.3**: identities and access, alerts, incidents, events, techniques.
+
 ## 2026-12-08 (later still): M4.1 recorded simulation runs
 
 **Done**

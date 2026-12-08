@@ -21,7 +21,7 @@ from rdflib import RDF, XSD, Graph, Literal, URIRef
 
 from packages.semantic.registry import STANDARD_PREFIXES, prefixes
 
-MAPPING_VERSION = "semantic-mapping-1.0"
+MAPPING_VERSION = "semantic-mapping-1.1"
 INSTANCE_BASE = "urn:acip:tenant:"
 REFERENCE_BASE = "urn:acip:ref:"
 
@@ -161,6 +161,24 @@ ENTITIES: tuple[EntityMap, ...] = (
                Field("control_ref", "ctl:controlRef"), Field("title", "core:name"), Field("description", "core:description"),
                Field("source_url", "ctl:sourceUrl", "anyURI"), Field("owner", "core:ownerName"), DATA_LABEL, *COMMON),
               note="The evidence status is derived when the export is made and added as ctl:statusAtExport; it is not a column."),
+    EntityMap("obligation", "ctl:Obligation", "obligations",
+              """SELECT id, obligation_ref, obligation_version, title, kind, jurisdiction, source_url, citation, effective_date,
+                        scope, owner, applicability, applicability_rationale, data_label,
+                        provenance->>'source' AS source, created_at, updated_at, version
+                 FROM obligations ORDER BY id LIMIT :lim""",
+              (Field("obligation_ref", "ctl:obligationRef"), Field("obligation_version", "ctl:obligationVersion"),
+               Field("title", "core:name"),
+               Field("kind", "ctl:obligationKind", "concept",
+                     (("binding_law", "ctl:BindingLaw"), ("contract", "ctl:Contract"),
+                      ("voluntary_framework", "ctl:VoluntaryFramework"), ("internal_policy", "ctl:InternalPolicy"))),
+               Field("jurisdiction", "ctl:jurisdiction"), Field("source_url", "ctl:sourceUrl", "anyURI"),
+               Field("citation", "ctl:citation"), Field("effective_date", "ctl:effectiveDate", "date"),
+               Field("scope", "ctl:scopeStatement"), Field("owner", "core:ownerName"),
+               Field("applicability", "ctl:applicability", "concept",
+                     (("not_reviewed", "ctl:NotReviewed"), ("applicable", "ctl:Applicable"), ("not_applicable", "ctl:NotApplicable"))),
+               Field("applicability_rationale", "ctl:applicabilityRationale"), DATA_LABEL, *COMMON),
+              note="The tenant's own record of an obligation, not the source text. The status is derived when the export is made "
+                   "and added as ctl:obligationStatusAtExport; it describes evidence on file, not legal compliance."),
 )
 
 RELATIONS: tuple[RelationMap, ...] = (
@@ -186,11 +204,17 @@ RELATIONS: tuple[RelationMap, ...] = (
                 """SELECT evidence_id AS src, control_id AS dst, 'control_evidence' AS basis, reviewed_at AS observed_at, review_status
                    FROM control_evidence WHERE review_status = 'accepted' AND result = 'fail' ORDER BY id LIMIT :lim""",
                 note="Only links a second person accepted."),
+    RelationMap("requires", "ctl:requires", "obligation", "control", "core:Declared", "obligation_controls",
+                """SELECT obligation_id AS src, control_id AS dst, 'obligation_controls' AS basis, reviewed_at AS observed_at,
+                          mapping_status AS review_status
+                   FROM obligation_controls WHERE mapping_status = 'reviewed' ORDER BY id LIMIT :lim""",
+                note="Only mappings a second person reviewed. Draft mappings are left out, as they are when a status is derived."),
 )
 
 ENTITY_BY_KIND = {e.kind: e for e in ENTITIES}
 STATUS_CONCEPTS = {"not_assessed": "ctl:NotAssessed", "unknown": "ctl:Unknown", "pass": "ctl:Pass", "fail": "ctl:Fail",
-                   "exception": "ctl:Exception", "expired": "ctl:Expired"}
+                   "exception": "ctl:Exception", "expired": "ctl:Expired",
+                   "not_applicable": "ctl:ReviewedNotApplicable"}
 _XSD = {"string": XSD.string, "integer": XSD.integer, "decimal": XSD.decimal, "boolean": XSD.boolean,
         "dateTime": XSD.dateTime, "date": XSD.date, "anyURI": XSD.anyURI}
 
@@ -298,6 +322,6 @@ def describe() -> dict[str, Any]:
         "relationships": [{"name": r.name, "predicate": r.predicate, "from": r.src_kind, "to": r.dst_kind, "table": r.table,
                            "assertion_kind": r.assertion_kind, "note": r.note,
                            "qualifiers": [{"column": f.column, "property": f.prop} for f in r.qualifiers]} for r in RELATIONS],
-        "not_mapped": ["identities", "events", "alerts", "incidents", "action plans", "obligations", "techniques", "countermeasures",
+        "not_mapped": ["identities", "events", "alerts", "incidents", "action plans", "techniques", "countermeasures",
                        "risk assessments", "agent runs"],
     }
