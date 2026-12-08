@@ -2,6 +2,15 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
+## 2026-12-08 (sixth entry): M1.4 background validation
+
+**Done**: migration 0020 (`semantic_validations`, RLS, one waiting job per tenant, a constraint that only
+a completed job holds a verdict), `packages/semantic/jobs.py`, worker topic `semantic.validate`, API
+`POST/GET /semantic/validations`, a section on the Ontology explorer page.
+
+**Not done**: no timing on a large tenant; the verdict is not refreshed when records change; the job
+runs inside one worker transaction and holds the graph in memory.
+
 ## 2026-12-08 (fifth entry): M1.3 finished for identities, alerts, incidents and techniques
 
 **Done**

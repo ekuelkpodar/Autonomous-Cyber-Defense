@@ -428,6 +428,12 @@ make ontology-export TENANT=demo          # Turtle for one tenant on stdout; nee
   `export.create` and writes a `semantic.export` audit entry. Answers 413 above 2,000 records of one
   kind; use the script for those (about 16 s to build and 1.2 GB of memory at 10,000 assets).
 
+- `POST /api/v1/semantic/validations` queues a validation of the whole tenant in the worker (same roles as
+  the export); `GET /api/v1/semantic/validations` lists jobs and verdicts. One job waits per tenant; if a
+  job stays queued, ask again and its message is queued again. The worker holds the whole graph in memory
+  (1.2 GB at 10,000 assets) and gives no verdict above 1,000,000 triples. A long job can outlive the
+  60-second message lease: a second worker then finds the job locked and skips it.
+
 The export is tenant data leaving the platform: treat the file like a database extract. The API accepts
 no RDF and no SPARQL from a caller.
 

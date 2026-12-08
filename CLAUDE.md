@@ -82,5 +82,6 @@
   never stored; mapping queries are constants run on the tenant connection. Never parse RDF, shapes or
   SPARQL supplied by a caller, and add no SPARQL endpoint. Every relationship carries one assertion kind:
   never emit an inferred or declared statement as `Observed`. "Not validated" is `conforms: None`, not a
-  pass. The modules are drafts with a placeholder namespace and claim no alignment with a published
+  pass; the same holds for a background job (`packages/semantic/jobs.py`) that is queued, failed or too large,
+  and a job stores the class name of a failure, never its message. The modules are drafts with a placeholder namespace and claim no alignment with a published
   ontology; changing a mapping needs a new `MAPPING_VERSION`. `make ontology-validate` after any change.

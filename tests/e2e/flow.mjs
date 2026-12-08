@@ -259,6 +259,14 @@ try {
   await page.getByLabel("View").selectOption("mapping");
   await page.getByRole("cell", { name: "core:Inferred" }).first().waitFor();          // a finding stays an inference
   await page.getByRole("cell", { name: "svc:dependsOn" }).first().waitFor();
+  const bg = page.getByTestId("background-validation");
+  await bg.getByRole("button", { name: "Validate in the background" }).click();
+  await bg.getByText(/Validation queued/).waitFor();
+  for (let i = 0; i < 20 && !(await bg.getByRole("cell", { name: "conforms", exact: true }).count()); i++) {
+    await page.waitForTimeout(500);
+    await bg.getByRole("button", { name: "Refresh" }).click();
+  }
+  await bg.getByRole("cell", { name: "conforms", exact: true }).waitFor();          // the worker stored a verdict
   const rdfDownload = page.waitForEvent("download");
   await page.getByRole("button", { name: "Turtle" }).click();
   if (!(await rdfDownload).suggestedFilename().endsWith(".ttl")) throw new Error("RDF download has the wrong name");

@@ -110,12 +110,14 @@ def serialize(g: Graph, fmt: str) -> str:
     raise ValueError(f"unknown format {fmt!r}")
 
 
-def validate_graph(g: Graph) -> dict[str, Any]:
-    """Check a data graph against every shipped shape. ``conforms`` is None when nothing was checked."""
+def validate_graph(g: Graph, max_triples: int | None = -1) -> dict[str, Any]:
+    """Check a data graph against every shipped shape. ``conforms`` is None when nothing was checked.
+    ``max_triples`` defaults to the request limit; the background job passes its own."""
+    limit = MAX_VALIDATE_TRIPLES if max_triples == -1 else max_triples
     out: dict[str, Any] = {"validated": False, "conforms": None, "triples": len(g), "results": [], "result_count": 0,
                            "by_shape": {}, "shapes": len(set(shapes_graph().subjects(RDF.type, URIRef(SH + "NodeShape"))))}
-    if len(g) > MAX_VALIDATE_TRIPLES:
-        return out | {"reason": "too_large", "limit": MAX_VALIDATE_TRIPLES}
+    if limit is not None and len(g) > limit:
+        return out | {"reason": "too_large", "limit": limit}
     conforms, report, _ = shacl_validate(g, shacl_graph=shapes_graph(), ont_graph=ontology_graph(), inference="none",
                                          advanced=False, meta_shacl=False, allow_warnings=False)
     results = []

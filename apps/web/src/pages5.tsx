@@ -53,6 +53,7 @@ export function Ontology({ me }: P) {
           {err && <ErrorBox error={err} />}
         </div>
       )}</Async>
+      <BackgroundValidation me={me} />
 
       <h2>Module: {sel}</h2>
       <div className="filters">
@@ -200,5 +201,35 @@ export function OutageSimulation({ me }: { me: Me }) {
           { h: "Run", r: (r: any) => when(r.created_at) }]} />
       )}</Async>
     </>
+  );
+}
+
+function BackgroundValidation({ me }: { me: Me }) {
+  const q = useFetch("/semantic/validations?limit=5");
+  const act = useAction();
+  const ask = () => act.run(async () => {
+    const r = await api("/semantic/validations", { method: "POST" });
+    q.reload();
+    return r.created ? "Validation queued. Refresh the list to see the result." : "A validation is already waiting; it was queued again.";
+  });
+  const verdict = (j: any) => j.status === "completed" ? (j.conforms ? "conforms" : `${j.result_count} violation(s)`)
+    : j.status === "failed" ? `no verdict (${j.failure === "too_large" ? "too large" : "failed"})` : "no verdict yet";
+  return (
+    <div data-testid="background-validation">
+      <h3>Background validation</h3>
+      <p className="muted small">For tenants too large to validate in a request, a worker checks the whole export and stores the result.</p>
+      {CAN_EXPORT.includes(me.user.role) && <p className="actions"><button onClick={ask} disabled={act.busy}>Validate in the background</button> <button onClick={q.reload}>Refresh</button></p>}
+      {act.status}
+      <Async q={q} empty="No background validation has been requested.">{(d) => (
+        <>
+          <Table caption="Background validations" rows={d.items} cols={[
+            { h: "Requested", r: (j: any) => when(j.created_at) }, { h: "State", r: (j: any) => <State v={j.status} /> },
+            { h: "Verdict", r: verdict }, { h: "Triples", r: (j: any) => j.triples ?? "—" },
+            { h: "Content digest", r: (j: any) => (j.content_sha256 ? <code title={j.content_sha256}>{short(j.content_sha256, 12)}</code> : "—") },
+            { h: "Finished", r: (j: any) => when(j.finished_at) }]} />
+          <p className="muted small">{d.note}</p>
+        </>
+      )}</Async>
+    </div>
   );
 }

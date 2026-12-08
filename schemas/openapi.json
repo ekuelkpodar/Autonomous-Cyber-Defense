@@ -5307,6 +5307,105 @@
     ]
    }
   },
+  "/api/v1/semantic/validations": {
+   "get": {
+    "operationId": "list_validations_api_v1_semantic_validations_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Validations",
+    "tags": [
+     "semantic"
+    ]
+   },
+   "post": {
+    "description": "Queue a validation of this tenant's whole RDF view in the worker. One waits at a time; asking again returns it.",
+    "operationId": "request_validation_api_v1_semantic_validations_post",
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Request Validation",
+    "tags": [
+     "semantic"
+    ]
+   }
+  },
+  "/api/v1/semantic/validations/{job_id}": {
+   "get": {
+    "operationId": "get_validation_api_v1_semantic_validations__job_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Validation",
+    "tags": [
+     "semantic"
+    ]
+   }
+  },
   "/api/v1/services": {
    "get": {
     "operationId": "list_services_api_v1_services_get",

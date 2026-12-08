@@ -58,8 +58,9 @@ M3 can start now: it reads the dependency rows that already exist and needs noth
    path, star, ring, components and cycles; tenant isolation; declarations; limits refuse).
 2. ~~M1.3 map the remaining graph entities~~ **done 2026-12-08** for obligations, identities, alerts,
    incidents and techniques (mapping 1.2). Events stay unmapped on purpose (volume); countermeasures and plans are open. Accept: round-trip and shape tests per kind; "resembles" stays a claim.
-3. **M1.4 validation as a durable job** for tenants over the request limit. Accept: job record with
-   content hash, result survives restart, "not validated" still never reads as a pass.
+3. ~~M1.4 validation as a durable job~~ **done 2026-12-08** (`tests/test_semantic_jobs.py`: the job is a
+   row before any worker runs, the verdict is stored with the content hash, a lost message is recovered
+   by asking again, and a queued, failed or oversized job has no verdict). Not timed on a large tenant.
 4. ~~M4.1 recorded simulation runs~~ **done 2026-12-08** (`tests/test_simulation.py`: same seed and
    snapshot give the same result; the estimate brackets a hand-computed answer; limits refuse; the run
    stores model version, assumptions and snapshot digest).

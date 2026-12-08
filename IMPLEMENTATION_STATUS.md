@@ -25,12 +25,12 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **251 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **39 passed** (212 deselected) |
+| Python tests | `make test` | **254 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **40 passed** (214 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |
-| Browser e2e | `make test-e2e` | **passed** (import → alerts → graph → incident → summary → export → denied plan → simulated plan → approval by a second user → control catalog import → evidence submitted → accepted by a second user → ontology explorer with validation and an RDF download → dependency network with declared measures → seeded outage what-if, recorded → audit → second tenant sees nothing → 100-row registry) |
+| Browser e2e | `make test-e2e` | **passed** (import → alerts → graph → incident → summary → export → denied plan → simulated plan → approval by a second user → control catalog import → evidence submitted → accepted by a second user → ontology explorer with validation, a background validation and an RDF download → dependency network with declared measures → seeded outage what-if, recorded → audit → second tenant sees nothing → 100-row registry) |
 | Migrations from blank | inside the pytest session fixture | downgrade to base and upgrade to head succeed |
 | Demo seed / reset | `make seed-demo`, `make reset-demo` | succeeded; idempotent on re-run |
 | Export verification | `scripts/verify_export.py` on the e2e bundle | manifest hashes and signature verified |
@@ -288,7 +288,10 @@ Operations
     events, plans, countermeasures and risk records are not. An entitlement is exported as declared, an alert and what its rule resembles as inferred; nothing is exported as observed. There
     is no reasoner and no triple store. The RDF view is rebuilt on every request, so the API refuses an
     export above 2,000 records of a kind and reports "not validated" above 20,000 triples; one
-    measurement at 10,000 assets took four minutes and 1.2 GB to validate.
+    measurement at 10,000 assets took four minutes and 1.2 GB to validate. A background job validates
+    larger tenants in the worker (up to 1,000,000 triples) and stores the verdict with a content hash;
+    it was tested on the small demo tenant only, has not been run at 10,000 assets since it was written,
+    holds the whole graph in the worker's memory, and its verdict is not refreshed when records change.
 22. Network analysis is a first slice: five node measures and the whole-network structure, exact and
     unweighted, over declared service and asset dependencies only. Tested on hand-checked small networks
     and the demo tenant; timed once on a sparse synthetic network. It ignores redundancy, dependency type

@@ -26,7 +26,7 @@ def ensure_user(admin: Engine, tenant_id: str, email: str, display_name: str, ro
 
 
 TENANT_DATA_TABLES = [
-    "rule_change_proposals", "retention_settings", "tenant_counters", "alert_labels", "product_aliases",
+    "semantic_validations", "rule_change_proposals", "retention_settings", "tenant_counters", "alert_labels", "product_aliases",
     "control_countermeasures", "control_assets", "control_exceptions",
     "control_evidence", "obligation_controls", "obligations", "controls",
     "exports", "agent_runs", "plan_reviews", "action_plans", "risk_scenarios", "risk_assessments", "evidence",

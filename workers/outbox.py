@@ -24,6 +24,7 @@ from packages.core.retention import SCHEDULE_INTERVAL_SECONDS, remove_files, run
 from packages.detection.engine import detect_events, detect_findings
 from packages.graph.projection import project_tenant
 from packages.risk.service import recompute
+from packages.semantic import jobs as semantic_jobs
 
 log = logging.getLogger("acip.worker")
 MAX_ATTEMPTS = 5
@@ -64,6 +65,7 @@ HANDLERS: dict[str, Handler] = {
     "graph.project": lambda c, t, p: project_tenant(c, t, asset_ids=p.get("asset_ids")),
     "findings.match": lambda c, t, p: rematch(c, t),
     "retention.run": lambda c, t, p: scheduled_retention(c, t),
+    "semantic.validate": lambda c, t, p: semantic_jobs.run(c, t, p),
 }
 
 

@@ -129,6 +129,7 @@ collector on the same host or private network), and span attributes include the 
 | Arbitrary query execution (E, I) | No SPARQL endpoint; no caller-supplied RDF, shape or query is parsed; competency questions and shapes are files in the repository | `test_semantic_api_is_read_only_scoped_by_role_audited_and_bounded` |
 | An inferred or declared statement read as an observation (T) | Every relationship carries one assertion kind; a finding must be `Inferred`; nothing is produced as `Observed` | `test_mapping_keeps_claim_kinds_apart_and_gives_stable_identifiers`; invalid cases in `ontologies/examples/invalid_cases.yaml` |
 | Memory or CPU exhaustion through a large export (D) | Limits per record kind and per validation, set from a measurement; 413 instead of a partial file | same test |
+| A waiting, failed or oversized background validation read as a pass (T) | Only a completed job can hold a verdict (table constraint); `conforms` is NULL otherwise; a failure stores the exception class name only | `tests/test_semantic_jobs.py` |
 | Export leaves unnoticed (R) | `export.create` permission and a `semantic.export` audit entry naming the format | same test |
 
 The dependency analysis (`/network/analysis`) follows the same rules: constant queries on the tenant

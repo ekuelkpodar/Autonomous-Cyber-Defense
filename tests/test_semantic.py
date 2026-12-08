@@ -254,7 +254,9 @@ def test_a_tenants_export_contains_only_its_own_records(tenant_a, tenant_b):
 def test_semantic_api_is_read_only_scoped_by_role_audited_and_bounded(tenant_a, monkeypatch):
     _seed_all(tenant_a)
     # No endpoint takes RDF, SPARQL or any other body from a caller.
-    assert all(r.methods == {"GET"} for r in semantic_routes.router.routes)
+    # The one exception queues a check of the caller's own tenant and takes no body at all.
+    writes = [r for r in semantic_routes.router.routes if r.methods != {"GET"}]
+    assert [(r.path, r.methods) for r in writes] == [("/semantic/validations", {"POST"})] and writes[0].body_field is None
     assert not [r.path for r in semantic_routes.router.routes if "sparql" in r.path or "query" in r.path]
     assert tenant_a.client.get("/api/v1/ontologies").status_code == 401
 
