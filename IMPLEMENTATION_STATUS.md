@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **219 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **226 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -127,7 +127,13 @@ Security
    the path in a WHERE clause; a test asserts that guard is present and that another tenant gets nothing.
 1. A stolen application database credential can read every tenant (RLS guards against application bugs,
    not credential theft). Sensitive deployments need per-tenant databases or credentials.
-2. The audit hash chain does not stop the database owner from rewriting history; no external retention.
+2. The audit hash chain does not stop the database owner from rewriting history. Optional anchors
+   (`audit-anchor-1.0`, off by default) record each tenant's latest chain hash in a file outside the
+   database so that a rewritten or shortened log is detected by `scripts/audit_anchor.py verify` or
+   the Audit page. Limits: HMAC with a shared key, not a public-key signature; only as independent as
+   the directory the operator mounts (tested with a local directory only); entries newer than the
+   latest anchor are not covered; the end of the anchor file can be cut off unnoticed; nothing alerts
+   when a check fails, someone has to run it.
 3. Export signatures are HMAC with a shared key (integrity, not third-party-verifiable origin).
 4. No TLS, encryption at rest, secret manager, CSP header or egress restriction. Rate limiting is per
    process. (CI audits runtime dependencies, scans for secrets, gates licences and publishes an SBOM; see 13.)
@@ -296,7 +302,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 | 7 | Sign the image and SBOM; publish the image; decide who acts on a stale-pin report and on findings in the PostgreSQL, Neo4j and collector images; decide what to do with unfixed findings | 066, 067 | Images are scanned and inventoried in CI and stale pins are reported, but nothing is signed, published or bumped automatically |
 | 8 | Dashboards and alert rules on a real metrics and tracing backend; database and Neo4j server metrics | — | Telemetry is emitted but nothing consumes it yet |
 | 9 | Decide on per-tenant graph databases; weigh impact by dependency type and service criticality; record observed (not only declared) access if an identity source is connected | 010, 097 | Path queries use declared inventory relationships only |
-| 10 | OIDC sign-in, tenant administration, asymmetric export signing, encrypted backups, artifacts restore | — | Phase 3 entry criteria |
+| 10 | OIDC sign-in, tenant administration, asymmetric signing of exports and audit anchors, anchor storage the database host cannot rewrite and an alert when an anchor check fails, encrypted backups, artifacts restore | — | Phase 3 entry criteria |
 
 Items that need a person rather than more code: a security review of the isolation and approval paths,
 choosing a real model provider and evaluating it, whether tenants need separate graph databases, and

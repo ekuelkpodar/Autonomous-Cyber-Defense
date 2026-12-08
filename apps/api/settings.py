@@ -6,6 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_JWT_SECRET = "dev-only-jwt-secret-change-me-0000000000"  # noqa: S105 - placeholder, refused in production
 DEV_EXPORT_KEY = "dev-only-export-key-change-me-00000000"
+DEV_ANCHOR_KEY = "dev-only-anchor-key-change-me-00000000"
 DEV_DB_PASSWORDS = ("acip_app_dev", "acip_owner_dev")
 DEV_NEO4J_PASSWORD = "acip_neo4j_dev"  # noqa: S105 - placeholder, refused in production
 
@@ -29,6 +30,12 @@ class Settings(BaseSettings):
     # "daily": the worker applies each tenant's retention periods once a day. "off": only
     # scripts/retention.py --apply deletes anything.
     retention_schedule: Literal["off", "daily"] = "off"
+    # Audit anchors. Empty directory = off: no anchor is written. Otherwise the worker appends each
+    # tenant's latest audit chain hash to a file there every interval. Point it at storage the
+    # database host cannot rewrite; see packages/core/anchors.py for what an anchor does not prove.
+    audit_anchor_dir: str = ""
+    audit_anchor_key: str = DEV_ANCHOR_KEY
+    audit_anchor_interval_minutes: int = 60
     agent_provider: Literal["mock", "disabled"] = "mock"
     token_ttl_minutes: int = 480
     cors_origins: str = "http://localhost:5173"
@@ -47,6 +54,10 @@ class Settings(BaseSettings):
             problems.append("ACIP_JWT_SECRET is a development placeholder or shorter than 32 characters")
         if self.export_signing_key == DEV_EXPORT_KEY or len(self.export_signing_key) < 32:
             problems.append("ACIP_EXPORT_SIGNING_KEY is a development placeholder or too short")
+        if self.audit_anchor_dir and (self.audit_anchor_key == DEV_ANCHOR_KEY or len(self.audit_anchor_key) < 32):
+            problems.append("ACIP_AUDIT_ANCHOR_KEY is a development placeholder or too short while anchoring is on")
+        if self.audit_anchor_dir and self.audit_anchor_key == self.export_signing_key:
+            problems.append("ACIP_AUDIT_ANCHOR_KEY must differ from ACIP_EXPORT_SIGNING_KEY")
         if self.dev_auth_enabled:
             problems.append("ACIP_DEV_AUTH_ENABLED must be false (development login is not allowed)")
         if any(p in self.database_url or p in self.database_admin_url for p in DEV_DB_PASSWORDS):

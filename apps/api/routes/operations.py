@@ -11,6 +11,8 @@ from packages.agents.contracts import AgentRequest, EvidenceItem
 from packages.agents.providers import DisabledProvider, MockProvider, Provider
 from packages.compliance.service import attach_linked_controls
 from packages.core import cases, telemetry
+from packages.core.anchors import NOTE as ANCHOR_NOTE
+from packages.core.anchors import verify_anchors
 from packages.core.audit import audit, verify_chain
 from packages.core.db import execute, jdump, one, plain, rows
 from packages.core.outbox import enqueue_for_assets, enqueue_projection
@@ -305,6 +307,15 @@ def list_audit(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 100, 
 def audit_verify(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("audit.read")
     return verify_chain(ctx.conn)
+
+
+@router.get("/audit/anchors")
+def audit_anchors(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Compare this tenant's anchors with its audit log. Read-only: a request never writes an anchor."""
+    ctx.require("audit.read")
+    if not ctx.settings.audit_anchor_dir:
+        return {"configured": False, "anchors": 0, "ok": None, "problems": [], "note": ANCHOR_NOTE}
+    return {"configured": True, **verify_anchors(ctx.conn, ctx.tenant_id, ctx.settings.audit_anchor_dir, ctx.settings.audit_anchor_key)}
 
 
 @router.post("/exports", status_code=201)

@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 
 from packages.connectors.ingest import match_findings
 from packages.core import telemetry
+from packages.core.anchors import anchor_all
 from packages.core.db import execute, rows, scalar, tenant_conn
 from packages.core.outbox import enqueue
 from packages.core.retention import SCHEDULE_INTERVAL_SECONDS, remove_files, run_retention
@@ -145,12 +146,18 @@ def drain(engine: Engine, max_rounds: int = 50) -> int:
 RETENTION_POLL_SECONDS = 300
 
 
-def run_forever(engine: Engine, stop: threading.Event, interval: float = 1.0, retention: bool = False) -> None:
+def run_forever(engine: Engine, stop: threading.Event, interval: float = 1.0, retention: bool = False,
+                anchors: tuple[str, str, int] | None = None) -> None:
     """Process messages until stopped. With ``retention`` the worker also queues each tenant's daily
-    retention run; without it (the default) deletion happens only when the operator runs the script."""
-    next_retention = time.monotonic()
+    retention run; without it (the default) deletion happens only when the operator runs the script.
+    With ``anchors`` (directory, key, interval in seconds) it also writes audit anchors on that interval."""
+    next_retention = next_anchor = time.monotonic()
     while not stop.is_set():
         try:
+            if anchors and time.monotonic() >= next_anchor:
+                next_anchor = time.monotonic() + max(60, anchors[2])
+                counts = anchor_all(engine, anchors[0], anchors[1])
+                (log.warning if counts["failed"] else log.info)("audit anchors: %s", counts)
             if retention and time.monotonic() >= next_retention:
                 next_retention = time.monotonic() + RETENTION_POLL_SECONDS
                 schedule_retention(engine)
@@ -172,7 +179,8 @@ if __name__ == "__main__":
         telemetry.use_database(get_engine(s.database_url))
     ev = threading.Event()
     try:
-        run_forever(get_engine(s.database_url), ev, retention=s.retention_schedule == "daily")
+        run_forever(get_engine(s.database_url), ev, retention=s.retention_schedule == "daily",
+                    anchors=(s.audit_anchor_dir, s.audit_anchor_key, s.audit_anchor_interval_minutes * 60) if s.audit_anchor_dir else None)
     except KeyboardInterrupt:
         ev.set()
         time.sleep(0.1)

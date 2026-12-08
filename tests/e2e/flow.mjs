@@ -252,6 +252,8 @@ try {
   await signIn(cfg.a, "auditor");
   await nav("Audit");
   await page.getByText(/Hash chain verified across \d+ entries/).waitFor();
+  // Anchoring is off in this run, and the page must say so instead of implying the log is protected.
+  await page.getByTestId("audit-anchors").filter({ hasText: /not configured/ }).waitFor();
   await shot("08-audit");
 
   step("second tenant sees none of the first tenant's data");

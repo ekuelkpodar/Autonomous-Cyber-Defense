@@ -38,6 +38,9 @@
 - Container images are pinned by digest everywhere (a test enforces one digest per image). The stale-pin check
   (`scripts/check_image_digests.py`) and the service image scans only report; never make them bump a digest. To update one,
   replace the digest in every file; see docs/runbook.md, Container images.
+- Audit anchors (`packages/core/anchors.py`) live in a file outside the database by design: never store one in
+  PostgreSQL, never write one from a request path or as an audit entry, and never call the HMAC a signature
+  that proves origin. No anchor is `ok: None`, not a pass.
 - Alias suggestions are read-only and rule-based (`packages/detection/alias_suggest.py`); never create an
   alias without a person, and keep each suggestion explainable by one named rule.
 - Rule replay (`packages/detection/replay.py`) is read-only: it must never write an alert, a label or a

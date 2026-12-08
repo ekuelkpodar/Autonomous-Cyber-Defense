@@ -224,9 +224,17 @@ export function Audit(_: P) {
   const [f, setF] = useSession("audit", { action: "" });
   const q = useFetch(`/audit${qs(f)}`);
   const v = useFetch("/audit/verify");
+  const an = useFetch("/audit/anchors");
   return (
     <Page title="Audit" sub="Append-only, hash-chained record of decisions and changes for this tenant.">
       {v.data && <div className={`banner ${v.data.ok ? "ok" : "error"}`} role="status">{v.data.ok ? `Hash chain verified across ${v.data.entries} entries.` : `Hash chain broken at sequence ${v.data.broken_at_seq}.`} The chain detects some tampering; it does not make storage immutable.</div>}
+      {an.data && <div className={`banner ${an.data.ok === false ? "error" : an.data.ok ? "ok" : ""}`} role="status" data-testid="audit-anchors">
+        {!an.data.configured ? "Anchors outside the database: not configured, so a rewritten or shortened log would still verify above."
+          : an.data.anchors === 0 ? "Anchors outside the database: none written yet for this tenant. That is not a pass."
+          : an.data.ok ? `Anchors outside the database: all ${an.data.anchors} match the log. Latest covers ${an.data.latest.entries} entries (${when(an.data.latest.anchored_at)}); ${an.data.entries_after_latest} newer entries are not covered yet.`
+          : `Anchors outside the database: ${an.data.problems.length} problem(s), first: ${an.data.problems[0].problem}${an.data.problems[0].seq ? ` at sequence ${an.data.problems[0].seq}` : ""}. The log no longer matches what was recorded.`}
+        {an.data.configured && <> {an.data.note}</>}
+      </div>}
       <div className="filters"><label>Action starts with<input value={f.action} onChange={(e) => setF({ action: e.target.value })} placeholder="e.g. plan." /></label></div>
       <Async q={q} empty="No audit entries match.">{(d) => (
         <Table caption="Audit log" rows={d.items} cols={[

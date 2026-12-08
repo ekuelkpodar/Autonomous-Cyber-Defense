@@ -24,6 +24,7 @@ See `.env.example`. Secrets are never committed. `ACIP_DATABASE_URL` is the non-
   freshness for the tenant.
 - `GET /api/v1/graph/reconcile`: projection versus source consistency.
 - `GET /api/v1/audit/verify` (auditor/admin): audit hash chain check.
+- `GET /api/v1/audit/anchors` (auditor/admin): the tenant's anchors compared with its audit log; see Audit anchors.
 
 ## Migrations
 
@@ -272,6 +273,50 @@ removes at most 100,000 rows per kind and per tenant and says when more remain. 
 something adds an audit entry with the counts. Never deleted by this job: events an alert was built
 on, unresolved quarantine records, the audit log, alerts, incidents, evidence, findings, inventory.
 It does not remove anything from backups. Which periods are right is a legal and operational decision for each tenant.
+
+## Audit anchors
+
+The audit log is a hash chain, which shows a change to a single entry. It does not show a log that
+someone with database access has rewritten from some point on, or cut short, because every hash can
+be recomputed. An anchor is a line saying "at this time, entry number N had this hash", kept in a
+file outside the database. Anchoring is **off by default**.
+
+To switch it on, set for the worker (and for the API if the Audit page should show the result):
+
+```
+ACIP_AUDIT_ANCHOR_DIR=/mnt/audit-anchors      # storage the database host cannot rewrite
+ACIP_AUDIT_ANCHOR_KEY=<32+ random characters, not the export key>
+ACIP_AUDIT_ANCHOR_INTERVAL_MINUTES=60
+```
+
+The worker then appends one line per tenant to `<tenant id>.anchors.jsonl` each interval, and only
+when the tenant's log has grown. A line holds the tenant id, the sequence number, the entry count,
+the entry hash, the time, a hash of the previous line and an HMAC; it holds no log content. Without
+a worker, schedule `python scripts/audit_anchor.py write` instead. Production refuses to start with
+anchoring on and a placeholder key or the export key.
+
+To check: `python scripts/audit_anchor.py verify` (every tenant) or the banner on the Audit page.
+Exit 0: every anchor matches. Exit 1: a problem. Exit 2: a tenant has no anchor, so nothing was
+checked for it. Run it on a schedule; nothing in the platform runs it for you or alerts on it.
+
+| Problem | Meaning |
+|---|---|
+| `entry_changed` | The entry an anchor names has a different hash now: the log was rewritten |
+| `entry_missing` | The entry an anchor names is gone: the log was cut short or the entry deleted |
+| `entries_before_differ` | The number of entries before the anchored one changed |
+| `chain_broken` | The hash chain itself does not verify |
+| `signature_invalid` | The line was not written with this key, or was altered |
+| `anchor_file_edited` | A line before this one was removed or changed |
+| `other_tenant`, `out_of_order`, `unreadable` | The file is not this tenant's untouched anchor file |
+
+What an anchor does not give you. The HMAC uses a shared key: whoever has the key and can write the
+file can produce a new file that verifies, so keep the key away from the database host if you can.
+A directory on the same disk as the database only helps against someone who has database access
+and nothing else; mount write-once or remote storage for more (none has been tried here). Entries
+written after the latest anchor are not covered. Lines cut from the end of the file cannot be seen
+from the file alone, so copy it somewhere else as well. Retention never deletes audit entries, so it
+does not invalidate anchors. Restoring an older database backup will show `entry_missing` for
+anchors written after the backup; that is correct, and the anchor file tells you how much was lost.
 
 ## Container images
 

@@ -2048,6 +2048,26 @@
     ]
    }
   },
+  "/api/v1/audit/anchors": {
+   "get": {
+    "description": "Compare this tenant's anchors with its audit log. Read-only: a request never writes an anchor.",
+    "operationId": "audit_anchors_api_v1_audit_anchors_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Audit Anchors",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
   "/api/v1/audit/verify": {
    "get": {
     "operationId": "audit_verify_api_v1_audit_verify_get",
