@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
+## 2026-12-08 (eighth entry): M2.1 offline telemetry parsers
+
+**Done**: `packages/connectors/telemetry.py` (`telemetry-parsers-1.0`: Suricata EVE alerts, Zeek notice.log
+JSON, Wazuh alerts.json), `POST /imports/telemetry`, `GET /imports/telemetry/formats`,
+`scripts/telemetry_import.py`, synthetic files in `fixtures/synthetic/telemetry/`,
+`docs/integrations/telemetry-parsers.md`. Field names were checked against each tool's documentation
+before writing; what could not be confirmed is listed in that document. Capabilities 016 and 021 moved
+to fixture-only.
+
+**Not done**: no real export has been parsed; no console page for the import; no rule reads network or
+file events; Zeek TSV, Sysmon, Windows and cloud logs are not parsed.
+
 ## 2026-12-08 (seventh entry): M4.2 protection assumption and run comparison
 
 **Done**: outage model 1.1 (`protected` assets never fail; they still consume their draw so that runs

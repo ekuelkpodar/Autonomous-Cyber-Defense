@@ -8,8 +8,8 @@ Status vocabulary (from the specification): `planned` · `fixture-only` · `inte
 ## 1. Summary
 
 - Phase 0 and the Phase 1 vertical slice are implemented and tested, and Phase 2 has started with
-  controls, obligations and evidence states: 21 of the 100 capability areas are
-  `fixture-only`, 79 are `planned` (see [docs/capability-matrix.md](docs/capability-matrix.md)).
+  controls, obligations and evidence states: 23 of the 100 capability areas are
+  `fixture-only`, 77 are `planned` (see [docs/capability-matrix.md](docs/capability-matrix.md)).
 - The platform is read-only towards external systems. No connector can write anywhere and the plan
   state machine has no execution state.
 - All 20 release-gate tests in the specification now have an implementation and pass (section 2).
@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **257 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **268 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **41 passed** (216 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -106,6 +106,7 @@ on pushes to `claude/**` branches; its result for this commit is reported in the
 | Synthetic advisories | `fixture-only`, clearly labelled, `FIXTURE-ADV-` ids | Used by demo and tests. The `kev_listed` flag on `FIXTURE-ADV-0001` is a synthetic stand-in, not a CISA entry |
 | Tenant inventory (JSON, CSV assets) | `fixture-only` | Tests and e2e |
 | Normalized events (schema 1.0) | `fixture-only` | Tests and e2e |
+| Sensor files (Suricata EVE alerts, Zeek notice.log JSON, Wazuh alerts.json) | `fixture-only`: offline parsers written from the published formats; the bundled files in `fixtures/synthetic/telemetry/` are **synthetic** | `tests/test_telemetry_parsers.py`. **No file from a real sensor has been parsed**; nothing connects to a sensor |
 | SBOM (CycloneDX JSON 1.4–1.6 or SPDX JSON 2.2/2.3, per asset) | `fixture-only`: two **synthetic** SBOMs (`fixtures/synthetic/demo_web_sbom.cdx.json`, `demo_web_sbom.spdx.json`) naming real published software versions; the hashes in them are made up | Parsers, package-URL and hash validation, file digest check, hash comparison, replace-on-reimport and CVE correlation tests; e2e upload. No SBOM from a real build tool has been imported |
 | Control catalog (JSON import) | `fixture-only`: one **synthetic** catalog (`fixtures/synthetic/demo_compliance.json`, 6 controls, 3 obligations) written for this repository. It is not a published standard and reproduces none | Tests and e2e. No real framework, law or contract has been imported |
 | MITRE ATT&CK (Enterprise) | `fixture-only`: bundled **subset of 11 techniques** from ATT&CK v20.1 (T1078, T1110 and their sub-techniques, T1190), retrieved 2026-12-07 from the official TAXII server, sha256 in `fixtures/public/attack/SNAPSHOT.json` | Contract, idempotent-load, API, alert-context and graph tests (`tests/test_attack.py`); e2e. No live mode. Only one rule (`auth-failure-burst` → T1110) is mapped |

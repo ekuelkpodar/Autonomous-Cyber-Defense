@@ -346,15 +346,26 @@
    "phase": "P2",
    "domain": "Network security",
    "owner": "unassigned",
-   "status": "planned",
-   "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "status": "fixture-only",
+   "policy_class": "R1",
+   "inputs": [
+    "Suricata EVE alert file",
+    "Zeek notice.log JSON file",
+    "operator asset map"
+   ],
+   "outputs": [
+    "normalized network events"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Parse approved network telemetry fixtures",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_telemetry_parsers.py"
+   ],
+   "implementation": [
+    "packages/connectors/telemetry.py",
+    "scripts/telemetry_import.py"
+   ],
+   "limitations": "Offline parsers for exported files only; nothing connects to a sensor. Written from the published formats and tested on synthetic files; no real export has been read. Only alert and notice records. No detection rule evaluates network events yet. Not network detection and response."
   },
   {
    "id": "017",
@@ -426,15 +437,25 @@
    "phase": "P2",
    "domain": "Endpoint security",
    "owner": "unassigned",
-   "status": "planned",
-   "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "status": "fixture-only",
+   "policy_class": "R1",
+   "inputs": [
+    "Wazuh alerts.json file",
+    "operator asset map"
+   ],
+   "outputs": [
+    "normalized endpoint events"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Normalize approved endpoint events",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_telemetry_parsers.py"
+   ],
+   "implementation": [
+    "packages/connectors/telemetry.py",
+    "scripts/telemetry_import.py"
+   ],
+   "limitations": "Offline parser for an exported Wazuh alerts file, tested on a synthetic file only. Keeps a fixed list of fields; raw log lines and user names are not stored. Authentication failures feed the burst rule; other events are stored only. No agent, no response action, not endpoint detection and response."
   },
   {
    "id": "022",

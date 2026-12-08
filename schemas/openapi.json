@@ -1286,6 +1286,51 @@
     "title": "ScenarioCreate",
     "type": "object"
    },
+   "TelemetryImport": {
+    "additionalProperties": false,
+    "description": "Text of one exported sensor file plus the operator's map from addresses or agent names to assets.",
+    "properties": {
+     "asset_map": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "maxProperties": 5000,
+      "title": "Asset Map",
+      "type": "object"
+     },
+     "classification": {
+      "default": "imported",
+      "enum": [
+       "synthetic",
+       "imported"
+      ],
+      "title": "Classification",
+      "type": "string"
+     },
+     "content": {
+      "maxLength": 4000000,
+      "minLength": 1,
+      "title": "Content",
+      "type": "string"
+     },
+     "format": {
+      "enum": [
+       "suricata-eve",
+       "zeek-notice",
+       "wazuh-alerts"
+      ],
+      "title": "Format",
+      "type": "string"
+     }
+    },
+    "required": [
+     "format",
+     "content",
+     "asset_map"
+    ],
+    "title": "TelemetryImport",
+    "type": "object"
+   },
    "UserPatch": {
     "additionalProperties": false,
     "properties": {
@@ -4045,6 +4090,65 @@
      }
     },
     "summary": "Post Sbom",
+    "tags": [
+     "inventory and telemetry"
+    ]
+   }
+  },
+  "/api/v1/imports/telemetry": {
+   "post": {
+    "description": "Parse an exported sensor file and import the events it yields. A line that cannot become an event is\nreported with its line number and reason; it is not stored.",
+    "operationId": "post_telemetry_api_v1_imports_telemetry_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TelemetryImport"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Telemetry",
+    "tags": [
+     "inventory and telemetry"
+    ]
+   }
+  },
+  "/api/v1/imports/telemetry/formats": {
+   "get": {
+    "operationId": "telemetry_formats_api_v1_imports_telemetry_formats_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Telemetry Formats",
     "tags": [
      "inventory and telemetry"
     ]

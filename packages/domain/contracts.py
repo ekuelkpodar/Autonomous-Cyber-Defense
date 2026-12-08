@@ -133,6 +133,14 @@ class EventBatch(Strict):
     events: list[Any] = Field(max_length=5000)  # non-object items are quarantined, not rejected
 
 
+class TelemetryImport(Strict):
+    """Text of one exported sensor file plus the operator's map from addresses or agent names to assets."""
+    format: Literal["suricata-eve", "zeek-notice", "wazuh-alerts"]
+    content: str = Field(min_length=1, max_length=4_000_000)
+    asset_map: dict[str, str] = Field(max_length=5000)
+    classification: Literal["synthetic", "imported"] = "imported"
+
+
 class AlertPatch(Strict):
     status: Literal["open", "acknowledged", "closed"] | None = None
     disposition: Literal["true_positive", "false_positive", "benign"] | None = None

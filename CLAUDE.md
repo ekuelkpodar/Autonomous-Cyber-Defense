@@ -85,3 +85,7 @@
   pass; the same holds for a background job (`packages/semantic/jobs.py`) that is queued, failed or too large,
   and a job stores the class name of a failure, never its message. The modules are drafts with a placeholder namespace and claim no alignment with a published
   ontology; changing a mapping needs a new `MAPPING_VERSION`. `make ontology-validate` after any change.
+- Telemetry parsers (`packages/connectors/telemetry.py`) read operator-exported files only: no fetch, no
+  sensor connection. Keep the field allow-list (never store payloads, raw log lines or user names), never
+  guess an asset (the operator's map decides; unmapped is rejected with a reason), and keep every line
+  accounted for as parsed, skipped or rejected. The bundled files are synthetic and must stay labelled so.

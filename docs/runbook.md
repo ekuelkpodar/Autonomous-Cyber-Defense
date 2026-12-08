@@ -167,6 +167,18 @@ component list of one asset and replaces the list an earlier SBOM recorded for i
 - From SPDX only packages are read. The package the document describes is the subject, not a component.
   When a package carries several CPEs (some tools list guesses) none is used; it is matched by package URL.
 
+### Importing sensor files
+
+Suricata EVE alerts, Zeek notices (JSON) and Wazuh alerts can be imported from a file you exported.
+Nothing is fetched. You need a JSON asset map from addresses or agent names to asset external ids.
+
+```
+python scripts/telemetry_import.py --tenant demo-a --format wazuh-alerts --asset-map map.json alerts.json --dry-run
+```
+
+Drop `--dry-run` to store. Rejected lines are printed with line number and reason and are not stored.
+Formats, kept fields and limits: [integrations/telemetry-parsers.md](integrations/telemetry-parsers.md).
+
 ### Loading OSV files from disk
 
 OSV-schema advisories name packages by ecosystem and package URL, which is what an SBOM component

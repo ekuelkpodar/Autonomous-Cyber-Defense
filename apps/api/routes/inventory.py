@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query, Request
 
 from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
+from packages.connectors import telemetry as tparse
 from packages.connectors.ingest import import_events, import_inventory, import_sbom, match_findings
 from packages.connectors.sbom import SbomError, file_sha256
 from packages.core.audit import audit
@@ -13,9 +14,10 @@ from packages.core.db import execute, one, rows, scalar
 from packages.core.outbox import enqueue
 from packages.detection.alias_suggest import suggest_aliases
 from packages.detection.matching import normalize_alias_token
-from packages.domain.contracts import EventBatch, ProductAliasIn
+from packages.domain.contracts import EventBatch, ProductAliasIn, TelemetryImport
 
 router = APIRouter(tags=["inventory and telemetry"])
+TELEMETRY_API_LINES = 5000   # one request yields at most one event batch
 
 
 @router.get("/assets")
@@ -119,6 +121,30 @@ async def post_sbom(request: Request, asset: str = Query(min_length=1, max_lengt
 def post_events(body: EventBatch, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("events.import")
     return import_events(ctx.conn, ctx.tenant_id, ctx.tenant["slug"], ctx.user_id, body.events, ctx.request_id)
+
+
+@router.get("/imports/telemetry/formats")
+def telemetry_formats(ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("tenant.read")
+    return {"parser_version": tparse.PARSER_VERSION, "max_lines": TELEMETRY_API_LINES, "formats": tparse.describe(),
+            "note": "Parsers read a file an operator exported. Nothing connects to a sensor. They are written from each "
+                    "tool's published format and tested on synthetic files only."}
+
+
+@router.post("/imports/telemetry", status_code=201)
+def post_telemetry(body: TelemetryImport, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Parse an exported sensor file and import the events it yields. A line that cannot become an event is
+    reported with its line number and reason; it is not stored."""
+    ctx.require("events.import")
+    try:
+        parsed = tparse.parse(body.format, body.content, body.asset_map, body.classification, max_lines=TELEMETRY_API_LINES)
+    except tparse.FileTooLarge as e:
+        raise ApiError(413, "file_too_large", f"The file has {e.lines} lines; at most {TELEMETRY_API_LINES} per request. "
+                       "Use scripts/telemetry_import.py for a larger file.") from None
+    for ev in parsed.events:
+        ev["tenant_id"] = ctx.tenant["slug"]
+    job = import_events(ctx.conn, ctx.tenant_id, ctx.tenant["slug"], ctx.user_id, parsed.events, ctx.request_id)
+    return {"format": body.format, "parser_version": tparse.PARSER_VERSION, **parsed.summary(), "import_job": job}
 
 
 @router.get("/imports")

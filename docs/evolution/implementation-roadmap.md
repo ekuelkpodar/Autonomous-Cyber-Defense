@@ -64,7 +64,7 @@ M3 can start now: it reads the dependency rows that already exist and needs noth
 4. ~~M4.1 recorded simulation runs~~ **done 2026-12-08** (`tests/test_simulation.py`: same seed and
    snapshot give the same result; the estimate brackets a hand-computed answer; limits refuse; the run
    stores model version, assumptions and snapshot digest).
-5. **M2.1 three offline telemetry parsers** against synthetic files in each tool's documented format.
+5. **M2.1 three offline telemetry parsers** against synthetic files in each tool's documented format. *Done 2026-12-08 (fixture-only).*
 6. **M6.1 retrieval with checked citations and abstention**, mock provider only.
 7. **M1.2 alignment review** of UCO, STIX, D3FEND and OSCAL terms (needs D-1 or operator files).
 8. Research backlog (experimental, not scheduled): temporal and multilayer networks, hypergraphs,
