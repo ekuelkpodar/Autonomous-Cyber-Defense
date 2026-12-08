@@ -13,10 +13,11 @@ from packages.core.db import execute, rows, scalar, tenant_conn
 from packages.semantic import export as sem
 from packages.semantic import mapping as mp
 from packages.semantic import registry, selfcheck
+from tests.test_attack import load as load_techniques
 from tests.test_compliance import CATALOG, evidence, setup, submit
 
 NOW = datetime(2026, 12, 1, tzinfo=UTC)
-MODULES = ["core", "asset", "vulnerability", "service", "evidence", "control"]
+MODULES = ["core", "asset", "vulnerability", "service", "evidence", "identity", "detection", "control"]
 
 
 def _tenant(t) -> dict:
@@ -31,6 +32,7 @@ def _graph(t, **kw):
 def _seed_all(t) -> dict:
     """Inventory, findings, services, plus a control with accepted evidence scoped to an asset."""
     t.seed()
+    load_techniques(t)
     controls = setup(t)
     first, second = sorted(controls)[:2]
     submit(t, controls[first], evidence(t, "patch report"), "pass")
@@ -44,6 +46,9 @@ def _seed_all(t) -> dict:
                      (obs[refs[1]], {"applicability": "not_applicable", "rationale": "Out of scope for this synthetic tenant."})):
         r = t.post(f"/obligations/{ob['id']}/review", body, role="approver")
         assert r.status_code == 200, r.text
+    alerts = t.get("/alerts").json()["items"]
+    r = t.post("/incidents", {"title": "Semantic test case", "severity": "medium", "alert_ids": [alerts[0]["id"]]})
+    assert r.status_code == 201, r.text
     asset = t.get("/assets").json()["items"][0]["id"]
     r = t.post(f"/controls/{controls[first]['id']}/assets", {"asset_ids": [asset]})
     assert r.status_code in (200, 201), r.text
@@ -58,7 +63,7 @@ def test_every_module_is_versioned_described_and_refers_only_to_defined_terms():
     assert selfcheck.structure_problems() == []
     for s in registry.summary():
         assert s["version"] == ("1.1.0" if s["id"] == "control" else "1.0.0") and s["iri"] == f"urn:acip:ont:{s['id']}" and s["status"] == "draft"
-        assert s["classes"] >= 1 and s["properties"] >= 5 and s["shapes"] >= 1 and re.fullmatch(r"[0-9a-f]{64}", s["sha256"])
+        assert s["classes"] >= 1 and s["properties"] >= 4 and s["shapes"] >= 1 and re.fullmatch(r"[0-9a-f]{64}", s["sha256"])
     core = registry.describe("core")
     kinds = {c["curie"] for c in core["concepts"] if c["scheme"] == "core:AssertionKindScheme"}
     assert kinds == {"core:Observed", "core:ImportedClaim", "core:Declared", "core:Inferred", "core:Hypothesis",
@@ -84,11 +89,12 @@ def test_shapes_accept_the_example_reject_every_invalid_case_and_the_competency_
 
 def test_mapping_keeps_claim_kinds_apart_and_gives_stable_identifiers():
     d = mp.describe()
-    assert d["version"] == "semantic-mapping-1.1"
+    assert d["version"] == "semantic-mapping-1.2"
     kinds = {r["name"]: r["assertion_kind"] for r in d["relationships"]}
     assert kinds == {"hosts": "core:ImportedClaim", "supports": "core:Declared", "depends_on": "core:Declared",
                      "applies_to": "core:Declared", "evidence_supports": "core:Declared", "evidence_contradicts": "core:Declared",
-                     "requires": "core:Declared"}
+                     "requires": "core:Declared", "authorized_for": "core:Declared", "groups": "core:Declared",
+                     "resembles": "core:Inferred"}
     assert not any(k in ("core:Observed", "core:Verified") for k in kinds.values())       # nothing here is observed or verified
     assert next(e for e in d["entities"] if e["kind"] == "finding")["assertion_kind"] == "core:Inferred"
     # Every class and property the mapping names exists in the ontology.
@@ -123,11 +129,11 @@ def _norm(v):
 def test_every_mapped_record_round_trips_through_rdf(tenant_a):
     _seed_all(tenant_a)
     g, stats = _graph(tenant_a)
-    assert all(stats["entities"][k] >= 1 for k in ("asset", "component", "service", "vulnerability", "finding", "evidence", "control", "obligation"))
+    assert all(stats["entities"][k] >= 1 for k in ("asset", "component", "service", "vulnerability", "finding", "evidence", "control", "obligation", "identity", "alert", "incident", "technique"))
     checked = 0
     with tenant_a.conn() as c:
         for m in mp.ENTITIES:
-            for row in rows(c, m.sql, lim=10_000):
+            for row in mp.fetch(c, m, 10_000):
                 back = mp.record_from_graph(g, m, mp.subject_for(tenant_a.id, m, row))
                 want = {k: _norm(row[k]) for k in back}
                 assert {k: _norm(v) for k, v in back.items()} == want, (m.kind, row[m.key])
@@ -161,7 +167,7 @@ def test_seeded_tenant_conforms_and_answers_the_competency_questions(tenant_a):
     q = {x["id"]: x["sparql"] for x in selfcheck.competency_questions()}
     assert selfcheck.answer(g, q["CQ-03"]) == [] and selfcheck.answer(g, q["CQ-09"]) == []
     kinds = dict(selfcheck.answer(g, q["CQ-08"]))
-    assert set(kinds) == {"urn:acip:ont:core#Declared", "urn:acip:ont:core#ImportedClaim"}
+    assert set(kinds) == {"urn:acip:ont:core#Declared", "urn:acip:ont:core#ImportedClaim", "urn:acip:ont:core#Inferred"}
     assert sum(int(n) for n in kinds.values()) == sum(stats["relationships"].values())
     # The derived control status in the export is the one the compliance API derives, and it is in no column.
     api = {c["control_ref"]: c["status"] for c in tenant_a.get("/controls").json()["items"]}
@@ -178,6 +184,14 @@ def test_seeded_tenant_conforms_and_answers_the_competency_questions(tenant_a):
     assert exported_ob == api_ob and {s for s, _ in api_ob.values()} >= {"not_assessed", "not_applicable"}
     assert stats["relationships"]["requires"] == 1 and sum(n for _, n in api_ob.values()) == 1
     assert len(selfcheck.answer(g, q["CQ-11"])) == 1 and len(selfcheck.answer(g, q["CQ-12"])) >= 1
+    # Alerts are inferences; what their rule resembles is exported exactly as the alert API shows it, as a claim.
+    assert selfcheck.answer(g, q["CQ-16"]) == [] and stats["relationships"]["groups"] == 1
+    shown = {(a["id"], t["external_id"]) for a in tenant_a.get("/alerts").json()["items"]
+             for t in tenant_a.get(f"/alerts/{a['id']}").json().get("techniques", []) if t["loaded"]}
+    exported_t = {(str(a).rsplit(":", 1)[1], str(t)) for a, t in g.query(
+        "SELECT ?a ?id WHERE { ?a <urn:acip:ont:detection#resembles> ?t . ?t <urn:acip:ont:core#identifier> ?id }")}
+    assert exported_t == shown and shown and stats["relationships"]["resembles"] == len(shown)
+    assert stats["relationships"]["authorized_for"] == 4 and stats["entities"]["identity"] == 3
     with tenant_a.conn() as c:
         assert "status" not in {r["column_name"] for r in rows(
             c, "SELECT column_name FROM information_schema.columns WHERE table_name = 'controls'")}
@@ -225,7 +239,7 @@ def test_a_tenants_export_contains_only_its_own_records(tenant_a, tenant_b):
         assert set(g.objects(None, mp.iri("core:inTenant"))) == {mp.tenant_iri(own.id)}
     # Shared reference records are the only subjects both exports have in common, and they carry no tenant.
     shared = {s for s in ga.subjects() if isinstance(s, URIRef)} & {s for s in gb.subjects() if isinstance(s, URIRef)}
-    assert shared and all(str(s).startswith("urn:acip:ref:vulnerability:") for s in shared)
+    assert shared and all(str(s).startswith(("urn:acip:ref:vulnerability:", "urn:acip:ref:technique:")) for s in shared)
     assert all(ga.value(s, mp.iri("core:inTenant")) is None for s in shared)
     # Through the API, with the other tenant's token.
     body = tenant_b.get("/semantic/export", role="analyst", params={"format": "nt"})

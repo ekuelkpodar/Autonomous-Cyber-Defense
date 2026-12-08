@@ -1,0 +1,47 @@
+@prefix idn: <urn:acip:ont:identity#> .
+@prefix asset: <urn:acip:ont:asset#> .
+@prefix core: <urn:acip:ont:core#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+
+<urn:acip:ont:identity> a owl:Ontology ;
+    owl:versionIRI <urn:acip:ont:identity:1.0.0> ;
+    owl:versionInfo "1.0.0" ;
+    owl:imports <urn:acip:ont:core> , <urn:acip:ont:asset> ;
+    dcterms:title "ACIP identity ontology"@en ;
+    dcterms:description "Identities from a tenant's inventory and the assets they are documented as entitled to use. Documented entitlement only: no sign-in, session or use is recorded here."@en ;
+    dcterms:source "Tables identities and identity_assets."@en .
+
+idn:Identity a owl:Class ;
+    rdfs:subClassOf core:TenantEntity ;
+    rdfs:label "Identity"@en ;
+    rdfs:comment "A person's account, a service account or an agent identity listed in the tenant's inventory."@en .
+
+idn:PrincipalType a owl:Class ;
+    rdfs:subClassOf skos:Concept ;
+    rdfs:label "Principal type"@en ;
+    rdfs:comment "What kind of principal an identity stands for."@en .
+
+idn:PrincipalTypeScheme a skos:ConceptScheme ; rdfs:label "Principal types"@en .
+idn:Human a idn:PrincipalType ; skos:inScheme idn:PrincipalTypeScheme ; skos:prefLabel "human"@en .
+idn:Service a idn:PrincipalType ; skos:inScheme idn:PrincipalTypeScheme ; skos:prefLabel "service"@en .
+idn:Agent a idn:PrincipalType ; skos:inScheme idn:PrincipalTypeScheme ; skos:prefLabel "agent"@en .
+
+idn:principalType a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain idn:Identity ; rdfs:range idn:PrincipalType ;
+    rdfs:label "principal type"@en ; rdfs:comment "Whether the identity is a person, a service or an agent, as the inventory says."@en .
+
+idn:accountStatus a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain idn:Identity ; rdfs:range xsd:string ;
+    rdfs:label "account status"@en ; rdfs:comment "Status of the identity as the inventory gave it."@en .
+
+idn:role a owl:DatatypeProperty ;
+    rdfs:domain idn:Identity ; rdfs:range xsd:string ;
+    rdfs:label "role"@en ; rdfs:comment "A role name the inventory lists for the identity. The platform does not interpret it."@en .
+
+idn:authorizedFor a owl:ObjectProperty ;
+    rdfs:domain idn:Identity ; rdfs:range asset:Asset ;
+    rdfs:label "authorized for"@en ; rdfs:comment "The inventory documents the identity as entitled to use the asset. It does not say the identity ever did, or that the entitlement is enforced."@en .

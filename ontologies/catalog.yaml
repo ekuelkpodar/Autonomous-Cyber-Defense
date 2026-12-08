@@ -7,4 +7,6 @@ modules:
   - {id: vulnerability, file: vulnerabilities/vulnerability.ttl, shapes: shapes/vulnerability.shapes.ttl, prefix: vuln, namespace: "urn:acip:ont:vulnerability#", status: draft}
   - {id: service, file: services/service.ttl, shapes: shapes/service.shapes.ttl, prefix: svc, namespace: "urn:acip:ont:service#", status: draft}
   - {id: evidence, file: evidence/evidence.ttl, shapes: shapes/evidence.shapes.ttl, prefix: ev, namespace: "urn:acip:ont:evidence#", status: draft}
+  - {id: identity, file: identity/identity.ttl, shapes: shapes/identity.shapes.ttl, prefix: idn, namespace: "urn:acip:ont:identity#", status: draft}
+  - {id: detection, file: detection/detection.ttl, shapes: shapes/detection.shapes.ttl, prefix: det, namespace: "urn:acip:ont:detection#", status: draft}
   - {id: control, file: controls/control.ttl, shapes: shapes/control.shapes.ttl, prefix: ctl, namespace: "urn:acip:ont:control#", status: draft}

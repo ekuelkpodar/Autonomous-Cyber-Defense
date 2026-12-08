@@ -17,7 +17,6 @@ from sqlalchemy import Connection
 
 from packages.compliance.service import list_controls, list_obligations
 from packages.compliance.status import RULES_VERSION
-from packages.core.db import rows
 from packages.semantic import mapping as mp
 from packages.semantic.registry import STANDARD_PREFIXES, curie, ontology_graph, prefixes, shapes_graph
 
@@ -54,7 +53,7 @@ def build_graph(conn: Connection, tenant: dict[str, Any], now: datetime | None =
         g.add(triple)
     counts: dict[str, int] = {}
     for m in mp.ENTITIES:
-        found = rows(conn, m.sql, lim=lim)
+        found = mp.fetch(conn, m, lim)
         if max_per_kind and len(found) > max_per_kind:
             raise ExportTooLarge(m.kind, max_per_kind)
         counts[m.kind] = len(found)
@@ -75,7 +74,7 @@ def build_graph(conn: Connection, tenant: dict[str, Any], now: datetime | None =
             g.add(triple)
     relations: dict[str, int] = {}
     for r in mp.RELATIONS:
-        found = rows(conn, r.sql, lim=lim)
+        found = mp.fetch(conn, r, lim)
         if max_per_kind and len(found) > max_per_kind:
             raise ExportTooLarge(r.name, max_per_kind)
         relations[r.name] = len(found)

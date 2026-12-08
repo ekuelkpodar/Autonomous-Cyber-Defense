@@ -8,6 +8,8 @@
 | `svc` | `urn:acip:ont:service#` | ontology module | this repository |
 | `ev` | `urn:acip:ont:evidence#` | ontology module | this repository |
 | `ctl` | `urn:acip:ont:control#` | ontology module | this repository |
+| `idn` | `urn:acip:ont:identity#` | ontology module | this repository |
+| `det` | `urn:acip:ont:detection#` | ontology module | this repository |
 | `shp` | `urn:acip:ont:shapes#` | SHACL shapes | this repository |
 | `rdf`, `rdfs`, `owl`, `xsd`, `skos`, `prov`, `sh` | W3C namespaces | referenced, not copied | W3C |
 | `dcterms` | `http://purl.org/dc/terms/` | referenced, not copied | DCMI |
@@ -17,9 +19,10 @@
 | Pattern | Used for |
 |---|---|
 | `urn:acip:tenant:{tenant uuid}` | the tenant |
-| `urn:acip:tenant:{tenant uuid}:{kind}:{record uuid}` | a tenant record; kind is asset, component, service, finding, evidence, control or obligation |
+| `urn:acip:tenant:{tenant uuid}:{kind}:{record uuid}` | a tenant record; kind is asset, component, service, finding, evidence, control, obligation, identity, alert or incident |
 | `urn:acip:tenant:{tenant uuid}:assertion:{32 hex}` | the assertion about one relationship; the hex is the start of the SHA-256 of subject, predicate and object |
 | `urn:acip:ref:vulnerability:{published id, percent-encoded}` | a shared vulnerability record |
+| `urn:acip:ref:technique:{published id, percent-encoded}` | a shared technique record from the loaded reference subset |
 
 Only UUIDs and percent-encoded published identifiers are placed in an IRI. Names never are.
 

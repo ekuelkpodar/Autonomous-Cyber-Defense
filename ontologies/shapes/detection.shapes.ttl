@@ -1,0 +1,61 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix core: <urn:acip:ont:core#> .
+@prefix asset: <urn:acip:ont:asset#> .
+@prefix vuln: <urn:acip:ont:vulnerability#> .
+@prefix idn: <urn:acip:ont:identity#> .
+@prefix det: <urn:acip:ont:detection#> .
+@prefix ctl: <urn:acip:ont:control#> .
+@prefix shp: <urn:acip:ont:shapes#> .
+
+shp:TenantScopeShape sh:targetClass det:Alert , det:Incident , ctl:Obligation .
+
+shp:AlertShape a sh:NodeShape ;
+    sh:targetClass det:Alert ;
+    sh:property [ sh:path core:assertionKind ; sh:minCount 1 ; sh:maxCount 1 ; sh:hasValue core:Inferred ;
+                  sh:message "An alert is a rule's inference and is exported as inferred, whatever its status or disposition." ] ;
+    sh:property [ sh:path det:ruleId ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path det:ruleVersion ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+                  sh:message "An alert names the version of the rule that raised it." ] ;
+    sh:property [ sh:path core:name ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path det:severity ; sh:minCount 1 ; sh:maxCount 1 ; sh:in ( "low" "medium" "high" "critical" ) ] ;
+    sh:property [ sh:path det:alertStatus ; sh:minCount 1 ; sh:maxCount 1 ; sh:in ( "open" "acknowledged" "closed" ) ] ;
+    sh:property [ sh:path det:disposition ; sh:maxCount 1 ; sh:in ( "true_positive" "false_positive" "benign" ) ] ;
+    sh:property [ sh:path det:raisedOn ; sh:minCount 1 ; sh:maxCount 1 ; sh:class asset:Asset ;
+                  sh:message "An alert is raised on exactly one asset." ] ;
+    sh:property [ sh:path det:resembles ; sh:class det:Technique ; sh:message "An alert resembles techniques only." ] .
+
+shp:IncidentShape a sh:NodeShape ;
+    sh:targetClass det:Incident ;
+    sh:property [ sh:path core:name ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path det:incidentStatus ; sh:minCount 1 ; sh:maxCount 1 ;
+                  sh:in ( "open" "investigating" "contained_simulated" "closed" ) ;
+                  sh:message "An incident has one of the four bookkeeping states; none of them is an executed action." ] ;
+    sh:property [ sh:path det:severity ; sh:minCount 1 ; sh:maxCount 1 ; sh:in ( "low" "medium" "high" "critical" ) ] ;
+    sh:property [ sh:path det:groups ; sh:class det:Alert ; sh:message "An incident groups alerts only." ] .
+
+shp:TechniqueShape a sh:NodeShape ;
+    sh:targetClass det:Technique ;
+    sh:property [ sh:path core:identifier ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path core:name ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path core:inTenant ; sh:maxCount 0 ; sh:message "A technique is shared reference data and belongs to no tenant." ] .
+
+# A resemblance is the rule author's claim, carried as an inference. A grouping is a person's decision.
+shp:DetectionClaimKindsShape a sh:NodeShape ;
+    sh:targetClass core:Assertion ;
+    sh:sparql [ sh:message "A resemblance to a technique is inferred from the rule's mapping and a grouping is declared; neither is ever observed or verified." ;
+        sh:select """SELECT $this WHERE { $this <http://www.w3.org/1999/02/22-rdf-syntax-ns#predicate> ?p ;
+                                                <urn:acip:ont:core#assertionKind> ?k .
+                     FILTER ( (?p = <urn:acip:ont:detection#resembles> && ?k != <urn:acip:ont:core#Inferred>)
+                           || (?p = <urn:acip:ont:detection#groups> && ?k != <urn:acip:ont:core#Declared>) ) }""" ] .
+
+# Every resemblance must be qualified: a bare triple could be read as a fact.
+shp:ResemblanceIsQualifiedShape a sh:NodeShape ;
+    sh:targetClass det:Alert ;
+    sh:sparql [ sh:message "Each technique an alert resembles is stated through an assertion that names the rule it comes from." ;
+        sh:select """SELECT $this WHERE { $this <urn:acip:ont:detection#resembles> ?t .
+                     FILTER NOT EXISTS { ?a <http://www.w3.org/1999/02/22-rdf-syntax-ns#subject> $this ;
+                                            <http://www.w3.org/1999/02/22-rdf-syntax-ns#predicate> <urn:acip:ont:detection#resembles> ;
+                                            <http://www.w3.org/1999/02/22-rdf-syntax-ns#object> ?t ;
+                                            <urn:acip:ont:core#basis> ?b } }""" ] .

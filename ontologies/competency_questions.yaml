@@ -10,6 +10,8 @@ prefixes: |
   PREFIX svc: <urn:acip:ont:service#>
   PREFIX ev: <urn:acip:ont:evidence#>
   PREFIX ctl: <urn:acip:ont:control#>
+  PREFIX idn: <urn:acip:ont:identity#>
+  PREFIX det: <urn:acip:ont:detection#>
 questions:
   - id: CQ-01
     module: asset
@@ -68,7 +70,7 @@ questions:
     question: How many relationships of each kind of claim does the export contain?
     sparql: |
       SELECT ?kind (COUNT(?x) AS ?n) WHERE { ?x a core:Assertion ; core:assertionKind ?kind } GROUP BY ?kind ORDER BY ?kind
-    expect: [["urn:acip:ont:core#Declared", "6"], ["urn:acip:ont:core#ImportedClaim", "1"]]
+    expect: [["urn:acip:ont:core#Declared", "9"], ["urn:acip:ont:core#ImportedClaim", "1"], ["urn:acip:ont:core#Inferred", "1"]]
   - id: CQ-09
     module: core
     question: Does every tenant record belong to the one tenant of the export?
@@ -98,3 +100,34 @@ questions:
         ?c ctl:controlRef ?ref ; ctl:statusAtExport ?status .
         OPTIONAL { ?c ctl:appliesTo ?a . ?a core:name ?asset } } ORDER BY ?obligation ?ref ?asset
     expect: [["Example contract clause on patching (fictional)", "EX-1", "urn:acip:ont:control#Pass", "Example web server"]]
+  - id: CQ-13
+    module: identity
+    question: Which identities does the inventory document as entitled to an operational-technology or safety-critical asset?
+    sparql: |
+      SELECT ?identity ?asset WHERE {
+        ?i a idn:Identity ; core:name ?identity ; idn:authorizedFor ?a .
+        ?a core:name ?asset ; asset:safetyClass ?c . FILTER (?c IN (asset:OperationalTechnology, asset:SafetyCritical)) } ORDER BY ?identity
+    expect: [["Example operator account (fictional)", "Example pump controller"]]
+  - id: CQ-14
+    module: detection
+    question: Which open alerts resemble which technique according to their rule, on which asset, and what kind of claim is that?
+    sparql: |
+      SELECT ?alert ?technique ?asset ?kind WHERE {
+        ?a a det:Alert ; core:name ?alert ; det:alertStatus "open" ; det:raisedOn ?x ; det:resembles ?t .
+        ?x core:name ?asset . ?t core:identifier ?technique .
+        ?s rdf:subject ?a ; rdf:predicate det:resembles ; rdf:object ?t ; core:assertionKind ?kind } ORDER BY ?alert ?technique
+    expect: [["Example repeated failed sign-ins", "TX0001", "Example web server", "urn:acip:ont:core#Inferred"]]
+  - id: CQ-15
+    module: detection
+    question: Which incidents group an alert on an asset that supports a business service, and which service?
+    sparql: |
+      SELECT ?incident ?service WHERE {
+        ?i a det:Incident ; core:name ?incident ; det:groups ?a . ?a det:raisedOn ?x . ?x svc:supports ?s . ?s core:name ?service }
+      ORDER BY ?incident ?service
+    expect: [["Example sign-in investigation (fictional)", "Example web hosting"]]
+  - id: CQ-16
+    module: detection
+    question: Is any alert recorded as anything other than an inference? (must be none)
+    sparql: |
+      SELECT ?a WHERE { ?a a det:Alert ; core:assertionKind ?k . FILTER (?k != core:Inferred) }
+    expect: []

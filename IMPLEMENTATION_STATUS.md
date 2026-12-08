@@ -43,7 +43,7 @@ Chromium via Playwright.
 | Service image scans | CI job `supply-chain` | PostgreSQL, Neo4j and collector images scanned by pinned digest, **report only**; the summariser is unit-tested on handcrafted reports; **not run locally**. First CI run (commit `c756358`, distinct findings, critical / high / of those with a fix): collector 0.115.1: 14 / 76 / 87 fixable; PostgreSQL 16: 4 / 141 / 62 fixable; Neo4j 5.26: 0 / 87 / 27 fixable. **None of these has been triaged or acted on**, and all three pins were current for their tag, so only a newer tag or an upstream rebuild changes them |
 | Secret scan | CI job `supply-chain` (gitleaks 8.21.2) | runs in CI over the full history; **not run locally** |
 | Backup / restore drill | `scripts/restore_drill.py` | **passed** on the test database (in the test suite) and on the 191,000-row performance database |
-| Ontology self-check | `make ontology-validate` | **passed**: 36 checks (modules parse and are versioned, the example conforms, each of 22 invalid cases fails the shape it targets, 12 competency questions give the expected answers) |
+| Ontology self-check | `make ontology-validate` | **passed**: 50 checks (modules parse and are versioned, the example conforms, each of 32 invalid cases fails the shape it targets, 16 competency questions give the expected answers) |
 | Performance baseline | `scripts/perf_baseline.py` | measured once; see [docs/performance.md](docs/performance.md) |
 | Concurrent load test | `scripts/load_test.py` (`make load-test`) | run once on 2026-12-07 with 1 and 4 API processes at 1, 8 and 32 clients: 0 failed requests; the read target is missed at 32 clients with one process, and the worker falls behind sustained writes (docs/performance.md) |
 | Dependency audit | `pip-audit -r requirements.lock`, `npm audit` | no known vulnerabilities (after upgrading Vite 5 → 7 to clear two development-server advisories) |
@@ -282,10 +282,10 @@ Operations
 17. The live NVD path has never contacted the real API from this code (one manual `curl` per CVE built
     the snapshot). Expect to tune paging and rate limits on first real use.
 
-21. The semantic layer is a first slice. Six draft ontology modules, written for this repository and
+21. The semantic layer is a first slice. Eight draft ontology modules, written for this repository and
     tested on synthetic tenants only; not reviewed by an ontologist, not aligned with UCO, STIX, D3FEND
-    or OSCAL, and the namespace is a placeholder. Eight record kinds and seven relationships are mapped (obligations and their reviewed control mappings since mapping 1.1);
-    events, alerts, incidents, identities, techniques, plans and risk records are not. There
+    or OSCAL, and the namespace is a placeholder. Twelve record kinds and ten relationships are mapped (mapping 1.2);
+    events, plans, countermeasures and risk records are not. An entitlement is exported as declared, an alert and what its rule resembles as inferred; nothing is exported as observed. There
     is no reasoner and no triple store. The RDF view is rebuilt on every request, so the API refuses an
     export above 2,000 records of a kind and reports "not validated" above 20,000 triples; one
     measurement at 10,000 assets took four minutes and 1.2 GB to validate.

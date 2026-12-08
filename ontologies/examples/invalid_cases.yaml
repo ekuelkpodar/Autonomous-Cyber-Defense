@@ -9,6 +9,8 @@ prefixes: |
   PREFIX svc: <urn:acip:ont:service#>
   PREFIX ev: <urn:acip:ont:evidence#>
   PREFIX ctl: <urn:acip:ont:control#>
+  PREFIX idn: <urn:acip:ont:identity#>
+  PREFIX det: <urn:acip:ont:detection#>
 cases:
   - id: finding-promoted-to-observed
     why: An inferred finding must not be re-labelled as an observed fact.
@@ -98,3 +100,43 @@ cases:
     why: An obligation is mapped to controls, not directly to assets.
     update: "INSERT { ?o ctl:requires ?a } WHERE { ?o a ctl:Obligation ; ctl:applicability ctl:NotReviewed . ?a a asset:Asset ; core:name \"Example web server\" }"
     shape: shp:ObligationShape
+  - id: alert-promoted-to-observed
+    why: An alert is a rule's inference and must not be re-labelled as an observed fact.
+    update: "DELETE { ?a core:assertionKind core:Inferred } INSERT { ?a core:assertionKind core:Observed } WHERE { ?a a det:Alert }"
+    shape: shp:AlertShape
+  - id: alert-without-an-asset
+    why: An alert is always about one asset.
+    update: "DELETE { ?a det:raisedOn ?x } WHERE { ?a a det:Alert ; det:raisedOn ?x }"
+    shape: shp:AlertShape
+  - id: resemblance-stated-as-observed
+    why: That a rule's pattern resembles a technique is a claim, never an observation of the technique.
+    update: "DELETE { ?s core:assertionKind ?k } INSERT { ?s core:assertionKind core:Observed } WHERE { ?s rdf:predicate det:resembles ; core:assertionKind ?k }"
+    shape: shp:DetectionClaimKindsShape
+  - id: resemblance-as-a-bare-fact
+    why: A resemblance without its qualifying assertion could be read as a fact.
+    update: "DELETE { ?s ?p ?o } WHERE { ?s rdf:predicate det:resembles ; ?p ?o }"
+    shape: shp:ResemblanceIsQualifiedShape
+  - id: incident-groups-an-asset
+    why: An incident groups alerts, not assets.
+    update: "INSERT { ?i det:groups ?a } WHERE { ?i a det:Incident . ?a a asset:Asset ; core:name \"Example web server\" }"
+    shape: shp:IncidentShape
+  - id: incident-in-an-executed-state
+    why: No incident state means that an action was carried out; there is no such state.
+    update: "DELETE { ?i det:incidentStatus ?s } INSERT { ?i det:incidentStatus \"contained\" } WHERE { ?i a det:Incident ; det:incidentStatus ?s }"
+    shape: shp:IncidentShape
+  - id: entitlement-stated-as-observed-access
+    why: The inventory documents an entitlement; nobody observed the identity using the asset.
+    update: "DELETE { ?s core:assertionKind ?k } INSERT { ?s core:assertionKind core:Observed } WHERE { ?s rdf:predicate idn:authorizedFor ; core:assertionKind ?k }"
+    shape: shp:EntitlementIsDeclaredShape
+  - id: identity-without-a-tenant
+    why: An identity belongs to exactly one tenant.
+    update: "DELETE { ?i core:inTenant ?t } WHERE { ?i a idn:Identity ; core:inTenant ?t }"
+    shape: shp:TenantScopeShape
+  - id: technique-owned-by-a-tenant
+    why: A technique is shared reference data.
+    update: "INSERT { ?t core:inTenant ?x } WHERE { ?t a det:Technique . ?x a core:Tenant }"
+    shape: shp:TechniqueShape
+  - id: identity-entitled-to-a-service
+    why: The inventory documents entitlements to assets; a business service is not an asset.
+    update: "INSERT { ?i idn:authorizedFor ?s } WHERE { ?i a idn:Identity ; core:externalIdentifier \"ex-operator\" . ?s a svc:BusinessService ; core:name \"Example web hosting\" }"
+    shape: shp:IdentityShape

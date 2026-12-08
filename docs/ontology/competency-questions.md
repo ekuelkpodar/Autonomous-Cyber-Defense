@@ -19,9 +19,13 @@ a seeded tenant. The API runs none of them and accepts no SPARQL.
 | CQ-10 | asset | Which operational-technology or safety-critical assets have an open finding? |
 | CQ-11 | control | Which obligations has nobody reviewed for applicability yet? |
 | CQ-12 | control | For each applicable obligation, which controls does it require, what is each control's evidence status, and which assets are in that control's scope? |
+| CQ-13 | identity | Which identities does the inventory document as entitled to an operational-technology or safety-critical asset? |
+| CQ-14 | detection | Which open alerts resemble which technique according to their rule, on which asset, and what kind of claim is that? |
+| CQ-15 | detection | Which incidents group an alert on an asset that supports a business service, and which service? |
+| CQ-16 | detection | Is any alert recorded as anything other than an inference? (must be none) |
 
-Not answerable yet, because the records are not mapped: questions about incidents, alerts, events,
-identities and access, techniques and countermeasures, risk and simulation.
+Not answerable yet, because the records are not mapped: questions about events,
+observed (rather than documented) access, countermeasures, plans, risk and simulation.
 
 CQ-04 follows `svc:dependsOn` transitively in the query. The ontology does not declare the property
 transitive: a path is something computed, not something the tenant declared.

@@ -19,9 +19,11 @@ from uuid import UUID
 
 from rdflib import RDF, XSD, Graph, Literal, URIRef
 
+from packages.core.db import rows
+from packages.detection.attack import RULE_TECHNIQUES
 from packages.semantic.registry import STANDARD_PREFIXES, prefixes
 
-MAPPING_VERSION = "semantic-mapping-1.1"
+MAPPING_VERSION = "semantic-mapping-1.2"
 INSTANCE_BASE = "urn:acip:tenant:"
 REFERENCE_BASE = "urn:acip:ref:"
 
@@ -66,7 +68,8 @@ class EntityMap:
     scope: str = "tenant"               # tenant, or reference (shared, no tenant)
     key: str = "id"                     # column that identifies the record
     assertion_kind: str | None = None   # for entities that are themselves a qualified statement
-    links: tuple[tuple[str, str, str], ...] = ()   # (column holding an id, property, kind of the target)
+    links: tuple[tuple[str, str, str], ...] = ()   # (column holding an id, property, kind of the target); a NULL id gives no triple
+    params: tuple[tuple[str, Any], ...] = ()       # constant bind values the query needs besides :lim
     note: str = ""
 
 
@@ -80,6 +83,7 @@ class RelationMap:
     table: str
     sql: str                            # returns src, dst and optionally confidence, basis, observed_at, review_status
     qualifiers: tuple[Field, ...] = ()
+    params: tuple[tuple[str, Any], ...] = ()
     note: str = ""
 
 
@@ -87,6 +91,12 @@ COMMON = (Field("created_at", "core:createdAt", "dateTime"), Field("updated_at",
           Field("version", "core:recordVersion", "integer"), Field("source", "core:sourceSystem"))
 DATA_LABEL = Field("data_label", "core:dataLabel", "concept", (("synthetic", "core:Synthetic"), ("imported", "core:Imported")))
 LIVE_COMPONENT = "c.removed_at IS NULL"
+# Which technique each shipped rule's author says the rule resembles, as two parallel arrays the queries
+# unnest. They come from the rule definitions in the code, never from a caller.
+_RULE_PAIRS = sorted((rule, technique) for rule, techniques in RULE_TECHNIQUES.items() for technique in techniques)
+RULE_MAP_PARAMS = (("map_rules", [r for r, _ in _RULE_PAIRS]), ("map_techniques", [t for _, t in _RULE_PAIRS]))
+RULE_MAP = "unnest(CAST(:map_rules AS text[]), CAST(:map_techniques AS text[])) AS m(rule_id, technique)"
+ALERT_NOTE = "Events, the alert's reasons and its evidence payload are not exported."
 
 ENTITIES: tuple[EntityMap, ...] = (
     EntityMap("asset", "asset:Asset", "assets",
@@ -179,6 +189,47 @@ ENTITIES: tuple[EntityMap, ...] = (
                Field("applicability_rationale", "ctl:applicabilityRationale"), DATA_LABEL, *COMMON),
               note="The tenant's own record of an obligation, not the source text. The status is derived when the export is made "
                    "and added as ctl:obligationStatusAtExport; it describes evidence on file, not legal compliance."),
+    EntityMap("identity", "idn:Identity", "identities",
+              """SELECT id, external_id, principal_type, display_name, status, roles,
+                        provenance->>'source' AS source, created_at, updated_at, version
+                 FROM identities ORDER BY id LIMIT :lim""",
+              (Field("external_id", "core:externalIdentifier"),
+               Field("principal_type", "idn:principalType", "concept",
+                     (("human", "idn:Human"), ("service", "idn:Service"), ("agent", "idn:Agent"))),
+               Field("display_name", "core:name"), Field("status", "idn:accountStatus"), Field("roles", "idn:role", "strings"),
+               *COMMON),
+              note="As listed in the inventory. No sign-in or use is recorded."),
+    EntityMap("technique", "det:Technique", "techniques",
+              f"""SELECT t.external_id, t.name, t.tactics, t.is_subtechnique, t.parent_external_id, t.url, 'public' AS namespace
+                  FROM techniques t WHERE t.external_id IN (SELECT m.technique FROM alerts a JOIN {RULE_MAP} ON m.rule_id = a.rule_id)
+                  ORDER BY t.external_id LIMIT :lim""",
+              (Field("name", "core:name"), Field("tactics", "det:tactic", "strings"),
+               Field("is_subtechnique", "det:isSubtechnique", "boolean"), Field("parent_external_id", "det:parentTechniqueId"),
+               Field("url", "det:referenceUrl", "anyURI"),
+               Field("namespace", "core:dataLabel", "concept", (("public", "core:Public"),))),
+              scope="reference", key="external_id", params=RULE_MAP_PARAMS,
+              note="Only techniques that a rule behind one of this tenant's alerts is mapped to. The loaded reference data is a subset."),
+    EntityMap("alert", "det:Alert", "alerts",
+              """SELECT id, rule_id, rule_version, severity, status, disposition, asset_id, finding_id, title, window_start,
+                        window_end, kev_escalation, priority, created_at, updated_at, version
+                 FROM alerts ORDER BY id LIMIT :lim""",
+              (Field("rule_id", "det:ruleId"), Field("rule_version", "det:ruleVersion"), Field("severity", "det:severity"),
+               Field("status", "det:alertStatus"), Field("disposition", "det:disposition"), Field("title", "core:name"),
+               Field("window_start", "det:windowStart", "dateTime"), Field("window_end", "det:windowEnd", "dateTime"),
+               Field("kev_escalation", "det:knownExploitedEscalation", "boolean"), Field("priority", "det:priority", "decimal"),
+               Field("created_at", "core:createdAt", "dateTime"), Field("updated_at", "core:modifiedAt", "dateTime"),
+               Field("version", "core:recordVersion", "integer")),
+              assertion_kind="core:Inferred",
+              links=(("asset_id", "det:raisedOn", "asset"), ("finding_id", "det:derivedFromFinding", "finding")),
+              note="An alert is the rule's inference and is exported as inferred whatever a person decided. " + ALERT_NOTE),
+    EntityMap("incident", "det:Incident", "incidents",
+              """SELECT id, title, status, severity, disposition, created_at, updated_at, version
+                 FROM incidents ORDER BY id LIMIT :lim""",
+              (Field("title", "core:name"), Field("status", "det:incidentStatus"), Field("severity", "det:severity"),
+               Field("disposition", "det:disposition"),
+               Field("created_at", "core:createdAt", "dateTime"), Field("updated_at", "core:modifiedAt", "dateTime"),
+               Field("version", "core:recordVersion", "integer")),
+              note="The summary, the timeline and the owner are not exported."),
 )
 
 RELATIONS: tuple[RelationMap, ...] = (
@@ -209,6 +260,21 @@ RELATIONS: tuple[RelationMap, ...] = (
                           mapping_status AS review_status
                    FROM obligation_controls WHERE mapping_status = 'reviewed' ORDER BY id LIMIT :lim""",
                 note="Only mappings a second person reviewed. Draft mappings are left out, as they are when a status is derived."),
+    RelationMap("authorized_for", "idn:authorizedFor", "identity", "asset", "core:Declared", "identity_assets",
+                "SELECT identity_id AS src, asset_id AS dst, basis FROM identity_assets ORDER BY id LIMIT :lim",
+                note="Documented entitlement from the inventory, not observed access."),
+    RelationMap("groups", "det:groups", "incident", "alert", "core:Declared", "incident_alerts",
+                """SELECT incident_id AS src, alert_id AS dst, 'incident_alerts' AS basis, created_at AS observed_at
+                   FROM incident_alerts ORDER BY id LIMIT :lim""",
+                note="A person put the alert into the incident."),
+    RelationMap("resembles", "det:resembles", "alert", "technique", "core:Inferred", "alerts",
+                f"""SELECT a.id AS src, m.technique AS dst, 'rule mapping ' || a.rule_id || '@' || a.rule_version AS basis,
+                           a.created_at AS observed_at
+                    FROM alerts a JOIN {RULE_MAP} ON m.rule_id = a.rule_id JOIN techniques t ON t.external_id = m.technique
+                    ORDER BY a.id, m.technique LIMIT :lim""",
+                params=RULE_MAP_PARAMS,
+                note="The rule author's claim that the rule's pattern resembles the technique. Nothing was observed being done. "
+                     "A mapped technique that is missing from the loaded reference subset is left out."),
 )
 
 ENTITY_BY_KIND = {e.kind: e for e in ENTITIES}
@@ -270,8 +336,14 @@ def entity_triples(tenant_id: Any, m: EntityMap, row: dict[str, Any]) -> list[tu
     for f in m.fields:
         out += field_triples(s, f, row.get(f.column))
     for column, prop, kind in m.links:
-        out.append((s, iri(prop), target_for(tenant_id, kind, row[column])))
+        if row[column] is not None:
+            out.append((s, iri(prop), target_for(tenant_id, kind, row[column])))
     return out
+
+
+def fetch(conn: Any, m: EntityMap | RelationMap, lim: int) -> list[dict[str, Any]]:
+    """Run one mapping query on the caller's tenant connection with its constant parameters."""
+    return rows(conn, m.sql, lim=lim, **dict(m.params))
 
 
 def relation_triples(tenant_id: Any, r: RelationMap, row: dict[str, Any]) -> list[tuple[URIRef, URIRef, Any]]:
@@ -303,7 +375,8 @@ def record_from_graph(g: Graph, m: EntityMap, subject: URIRef) -> dict[str, Any]
         else:
             out[f.column] = values[0].toPython()
     for column, prop, _ in m.links:
-        out[column] = str(g.value(subject, iri(prop))).rsplit(":", 1)[-1]
+        target = g.value(subject, iri(prop))
+        out[column] = None if target is None else str(target).rsplit(":", 1)[-1]
     return out
 
 
@@ -322,6 +395,6 @@ def describe() -> dict[str, Any]:
         "relationships": [{"name": r.name, "predicate": r.predicate, "from": r.src_kind, "to": r.dst_kind, "table": r.table,
                            "assertion_kind": r.assertion_kind, "note": r.note,
                            "qualifiers": [{"column": f.column, "property": f.prop} for f in r.qualifiers]} for r in RELATIONS],
-        "not_mapped": ["identities", "events", "alerts", "incidents", "action plans", "techniques", "countermeasures",
+        "not_mapped": ["events", "action plans", "countermeasures", "draft obligation mappings",
                        "risk assessments", "agent runs"],
     }

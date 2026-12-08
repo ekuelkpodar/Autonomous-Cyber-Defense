@@ -1,0 +1,28 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix core: <urn:acip:ont:core#> .
+@prefix asset: <urn:acip:ont:asset#> .
+@prefix vuln: <urn:acip:ont:vulnerability#> .
+@prefix idn: <urn:acip:ont:identity#> .
+@prefix det: <urn:acip:ont:detection#> .
+@prefix ctl: <urn:acip:ont:control#> .
+@prefix shp: <urn:acip:ont:shapes#> .
+
+shp:TenantScopeShape sh:targetClass idn:Identity .
+
+shp:IdentityShape a sh:NodeShape ;
+    sh:targetClass idn:Identity ;
+    sh:property [ sh:path core:externalIdentifier ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path idn:principalType ; sh:minCount 1 ; sh:maxCount 1 ; sh:in ( idn:Human idn:Service idn:Agent ) ;
+                  sh:message "An identity is a person, a service or an agent." ] ;
+    sh:property [ sh:path idn:accountStatus ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path idn:authorizedFor ; sh:class asset:Asset ; sh:message "An identity is authorized for assets only." ] .
+
+# Entitlement comes from the inventory. Nothing in the platform observes access.
+shp:EntitlementIsDeclaredShape a sh:NodeShape ;
+    sh:targetClass core:Assertion ;
+    sh:sparql [ sh:message "An entitlement is declared in the inventory; it is never observed or verified access." ;
+        sh:select """SELECT $this WHERE { $this <http://www.w3.org/1999/02/22-rdf-syntax-ns#predicate> <urn:acip:ont:identity#authorizedFor> ;
+                                                <urn:acip:ont:core#assertionKind> ?k .
+                     FILTER (?k != <urn:acip:ont:core#Declared>) }""" ] .

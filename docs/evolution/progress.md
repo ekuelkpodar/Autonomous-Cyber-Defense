@@ -2,6 +2,22 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
+## 2026-12-08 (fifth entry): M1.3 finished for identities, alerts, incidents and techniques
+
+**Done**
+
+- Two new modules, `identity` and `detection` (1.0.0), and mapping `semantic-mapping-1.2`: identities with
+  documented entitlements (declared), alerts (inferred), incidents and their alerts (declared), and
+  the technique a rule's author says the rule resembles (inferred, always through a qualifying
+  assertion that names the rule and version).
+- Totals: 8 modules, 26 classes, 97 properties, 35 concepts, 23 node shapes, 32 invalid cases, 16
+  competency questions (`make ontology-validate`: 50 checks). 12 record kinds, 10 relationships.
+- Mapping queries can now carry constant parameters (`EntityMap.params`), used for the rule-to-technique
+  pairs that live in code.
+
+**Not done**: events (left out on purpose), countermeasures and control-to-countermeasure links,
+plans, risk and simulation records.
+
 ## 2026-12-08 (fourth entry): M1.3 started, obligations in the ontology
 
 **Done**

@@ -1,0 +1,104 @@
+@prefix det: <urn:acip:ont:detection#> .
+@prefix asset: <urn:acip:ont:asset#> .
+@prefix vuln: <urn:acip:ont:vulnerability#> .
+@prefix core: <urn:acip:ont:core#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+
+<urn:acip:ont:detection> a owl:Ontology ;
+    owl:versionIRI <urn:acip:ont:detection:1.0.0> ;
+    owl:versionInfo "1.0.0" ;
+    owl:imports <urn:acip:ont:core> , <urn:acip:ont:asset> , <urn:acip:ont:vulnerability> ;
+    dcterms:title "ACIP detection ontology"@en ;
+    dcterms:description "Alerts a detection rule raised, the incidents people grouped them into, and the adversary techniques a rule's author says the rule's pattern resembles. An alert is a rule's inference; a resemblance is a claim, not an observation. Events are not part of this module."@en ;
+    dcterms:source "Tables alerts, incidents, incident_alerts and techniques; rule-to-technique mappings in packages/detection/rules.py."@en .
+
+det:Alert a owl:Class ;
+    rdfs:subClassOf core:TenantEntity ;
+    rdfs:label "Alert"@en ;
+    rdfs:comment "What a detection rule concluded from stored events or a finding. It is the rule's inference and can be wrong; a person's judgement is recorded as its disposition."@en .
+
+det:Incident a owl:Class ;
+    rdfs:subClassOf core:TenantEntity ;
+    rdfs:label "Incident"@en ;
+    rdfs:comment "A case a person opened to work on one or more alerts. Its states are bookkeeping; none of them means an action was taken on a real system."@en .
+
+det:Technique a owl:Class ;
+    rdfs:subClassOf core:ReferenceEntity ;
+    rdfs:label "Technique"@en ;
+    rdfs:comment "An adversary technique from the reference data loaded into the platform, which is a subset. Shared by all tenants."@en .
+
+det:raisedOn a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain det:Alert ; rdfs:range asset:Asset ;
+    rdfs:label "raised on"@en ; rdfs:comment "The asset the alert is about."@en .
+
+det:derivedFromFinding a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain det:Alert ; rdfs:range vuln:VulnerabilityFinding ;
+    rdfs:label "derived from finding"@en ; rdfs:comment "The finding a rule raised the alert from. The finding may be absent from the export if its component was since removed."@en .
+
+det:groups a owl:ObjectProperty ;
+    rdfs:domain det:Incident ; rdfs:range det:Alert ;
+    rdfs:label "groups"@en ; rdfs:comment "A person put the alert into the incident."@en .
+
+det:resembles a owl:ObjectProperty ;
+    rdfs:domain det:Alert ; rdfs:range det:Technique ;
+    rdfs:label "resembles"@en ; rdfs:comment "The author of the rule that raised the alert says the rule's pattern resembles the technique. Nothing was observed being done with the technique, and benign causes produce the same pattern."@en .
+
+det:ruleId a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain det:Alert ; rdfs:range xsd:string ;
+    rdfs:label "rule identifier"@en ; rdfs:comment "The rule that raised the alert."@en .
+
+det:ruleVersion a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain det:Alert ; rdfs:range xsd:string ;
+    rdfs:label "rule version"@en ; rdfs:comment "Version of that rule when it raised the alert."@en .
+
+det:severity a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain core:TenantEntity ; rdfs:range xsd:string ;
+    rdfs:label "severity"@en ; rdfs:comment "Severity of an alert as its rule set it, or of an incident as a person set it: low, medium, high or critical."@en .
+
+det:alertStatus a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain det:Alert ; rdfs:range xsd:string ;
+    rdfs:label "alert status"@en ; rdfs:comment "open, acknowledged or closed."@en .
+
+det:disposition a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain core:TenantEntity ; rdfs:range xsd:string ;
+    rdfs:label "disposition"@en ; rdfs:comment "A person's judgement of an alert (true_positive, false_positive or benign) or the recorded outcome of an incident. Absent until someone decides."@en .
+
+det:windowStart a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain det:Alert ; rdfs:range xsd:dateTime ;
+    rdfs:label "window start"@en ; rdfs:comment "Start of the period of events the rule looked at."@en .
+
+det:windowEnd a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain det:Alert ; rdfs:range xsd:dateTime ;
+    rdfs:label "window end"@en ; rdfs:comment "End of that period."@en .
+
+det:knownExploitedEscalation a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain det:Alert ; rdfs:range xsd:boolean ;
+    rdfs:label "known-exploited escalation"@en ; rdfs:comment "Whether the alert was raised because the loaded reference data lists the vulnerability as known exploited."@en .
+
+det:priority a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain det:Alert ; rdfs:range xsd:decimal ;
+    rdfs:label "priority"@en ; rdfs:comment "Heuristic ordering value for review work. Not a probability."@en .
+
+det:incidentStatus a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain det:Incident ; rdfs:range xsd:string ;
+    rdfs:label "incident status"@en ; rdfs:comment "open, investigating, contained_simulated or closed. Containment is simulated only."@en .
+
+det:tactic a owl:DatatypeProperty ;
+    rdfs:domain det:Technique ; rdfs:range xsd:string ;
+    rdfs:label "tactic"@en ; rdfs:comment "A tactic the reference data lists for the technique."@en .
+
+det:isSubtechnique a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain det:Technique ; rdfs:range xsd:boolean ;
+    rdfs:label "is sub-technique"@en ; rdfs:comment "Whether the reference data lists the technique as a sub-technique."@en .
+
+det:parentTechniqueId a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain det:Technique ; rdfs:range xsd:string ;
+    rdfs:label "parent technique identifier"@en ; rdfs:comment "Published identifier of the parent technique, for a sub-technique."@en .
+
+det:referenceUrl a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain det:Technique ; rdfs:range xsd:anyURI ;
+    rdfs:label "reference URL"@en ; rdfs:comment "Where the reference data says the technique is described."@en .

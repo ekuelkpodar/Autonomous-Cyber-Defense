@@ -1,6 +1,6 @@
 # Ontology architecture
 
-Status: **draft**; modules are at version 1.0.0 except the control module, at 1.1.0 since obligations were added. Written for this platform and tested on synthetic tenants. Not
+Status: **draft**; modules are at version 1.0.0 except the control module, at 1.1.0 since obligations were added. Eight modules: core, asset, vulnerability, business service, evidence, identity, detection, security control. Written for this platform and tested on synthetic tenants. Not
 reviewed by an ontologist, not used by any other system.
 
 ## Where RDF sits
@@ -74,7 +74,7 @@ flowchart TD
 ## Versioning and compatibility
 
 Each module carries `owl:versionInfo` and `owl:versionIRI`. The mapping has its own version
-(`semantic-mapping-1.1`; 1.1 added obligations and the `requires` relationship), reported with every export. Rules for changes:
+(`semantic-mapping-1.2`; 1.1 added obligations, 1.2 identities, alerts, incidents and techniques), reported with every export. Rules for changes:
 
 - Adding a class, property or optional shape constraint: minor version.
 - Removing or renaming a term, changing a domain or range, tightening a shape so that previously
