@@ -128,3 +128,11 @@ def test_permissions_and_limits(tenant_a):
 def test_retrieval_queries_are_constants_bound_only_to_patterns_and_a_limit():
     for sql in retrieval.SOURCES.values():
         assert sql.count(":p") == 1 and sql.count(":n") == 1 and "{" not in sql and "%" not in sql
+
+
+def test_many_records_of_one_kind_do_not_crowd_out_the_record_the_question_names():
+    found = [{"id": f"finding:{i:02d}", "kind": "finding", "score": 1} for i in range(30)]
+    found += [{"id": "asset:1", "kind": "asset", "score": 2}, {"id": "event:1", "kind": "event", "score": 1}]
+    picked = retrieval.select(found)
+    assert [p["id"] for p in picked[:3]] == ["asset:1", "finding:00", "event:1"] and len(picked) == retrieval.MAX_PASSAGES
+    assert retrieval.select(found) == picked and retrieval.select([]) == []

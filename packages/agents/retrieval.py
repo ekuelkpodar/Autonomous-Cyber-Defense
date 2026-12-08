@@ -68,6 +68,20 @@ SOURCES: dict[str, str] = {
         ORDER BY e.observed_at DESC, e.id LIMIT :n""",
 }
 KIND_ORDER = {k: i for i, k in enumerate(("incident", "alert", "finding", "asset", "event"))}
+OWN_ID = {"asset": "external_id", "alert": "rule_id", "finding": "vulnerability"}   # the field that names the record itself
+
+
+def select(found: list[dict[str, Any]], limit: int = MAX_PASSAGES) -> list[dict[str, Any]]:
+    """Pick passages in turn from each record kind, best first within a kind, so that many records of
+    one kind cannot crowd out the others. Deterministic."""
+    queues = {k: sorted((p for p in found if p["kind"] == k), key=lambda p: (-p["score"], p["id"])) for k in KIND_ORDER}
+    order = sorted(KIND_ORDER, key=lambda k: (-(queues[k][0]["score"] if queues[k] else 0), KIND_ORDER[k]))
+    out: list[dict[str, Any]] = []
+    while len(out) < limit and any(queues.values()):
+        for k in order:
+            if queues[k] and len(out) < limit:
+                out.append(queues[k].pop(0))
+    return out
 
 
 def terms_of(question: str) -> list[str]:
@@ -100,10 +114,11 @@ def retrieve(conn: Connection, question: str) -> dict[str, Any]:
             hay = (r["hay"] or "").lower()
             matched = [t for t in terms if t in hay]
             if matched:
-                found.append({"id": f"{kind}:{r['id']}", "kind": kind, "matched_terms": matched, "score": len(matched),
-                              "data": _data(kind, r)})
-    found.sort(key=lambda p: (-p["score"], KIND_ORDER[p["kind"]], p["id"]))
-    passages = found[:MAX_PASSAGES]
+                # A record named exactly by a word of the question ranks above one that merely mentions it.
+                named = str(r.get(OWN_ID.get(kind, ""), "")).lower() in terms
+                found.append({"id": f"{kind}:{r['id']}", "kind": kind, "matched_terms": matched,
+                              "score": len(matched) + (1 if named else 0), "named_by_question": named, "data": _data(kind, r)})
+    passages = select(found)
     hit = {t for p in passages for t in p["matched_terms"]}
     return {"terms": terms, "unmatched_terms": [t for t in terms if t not in hit], "passages": passages,
             "matching_records": len(found), "candidates_limited": limited}

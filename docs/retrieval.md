@@ -10,8 +10,9 @@ matching records, each sentence with its source, or abstains. Console: *Ask your
 1. **Retrieve** (`lexical-1`). The question is reduced to at most 12 search words; filler words are
    dropped and identifiers such as `CVE-2021-44228` or `demo-web-01` are kept whole. Five constant
    queries on the tenant connection read assets, alerts, findings, incidents and events whose text
-   contains a word (the newest 50 per kind). Records are ranked by how many of the words they contain;
-   the best 8 are used. No embedding, no model, no external call.
+   contains a word (the newest 50 per kind). Records are ranked by how many of the words they contain,
+   plus one if a word is exactly the record's own identifier; 8 are used, taken in turn from each
+   record kind so that many records of one kind cannot crowd out the others. No embedding, no model, no external call.
 2. **Compose.** The records go through the agent gateway as a `grounded_answer` request. The gateway
    has no tools. The only provider is the deterministic mock, which writes one sentence per record
    from structured fields and does not read the question or any free text.

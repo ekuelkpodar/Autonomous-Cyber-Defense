@@ -4,7 +4,7 @@ Newest first. Each entry says what was done, what was verified and what the next
 
 ## Continuation record (state after the ninth entry)
 
-Verified on the last commit: `make lint` passed; `make test` 287 passed; `make test-security` 41 passed;
+Verified on the last commit: `make lint` passed; `make test` 288 passed; `make test-security` 41 passed;
 `make test-e2e` passed; `make ontology-validate` 50 checks. 23 capabilities fixture-only, 77 planned.
 The five-item list from the previous report is finished. Next, in order:
 
