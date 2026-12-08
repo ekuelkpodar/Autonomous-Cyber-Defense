@@ -166,11 +166,12 @@ def test_scoped_projection_matches_a_whole_tenant_projection(tenant_a, tenant_b)
         left = {r["vuln"] for r in rows(c, """SELECT 'Vulnerability:' || v.external_id AS vuln FROM vulnerability_findings f
                                               JOIN vulnerabilities v ON v.id = f.vulnerability_id""")}
         assert keys("Vulnerability") == left and left < vulns
-        mapped = [r for r, t in RULE_TECHNIQUES.items() if t]
-        still_mapped = scalar(c, "SELECT count(*) FROM alerts WHERE rule_id = ANY(:r)", r=mapped)
-        assert (keys("Technique") == techniques) == bool(still_mapped)
-        if not still_mapped:
-            assert keys("Technique") == set() and keys("Countermeasure") == set()
+        # A technique stays only while an alert that maps to it is left. The countermeasures D3FEND
+        # relates to a technique do not keep it, and go with it unless another technique uses them.
+        left_rules = {r["rule_id"] for r in rows(c, "SELECT DISTINCT rule_id FROM alerts")}
+        expected = {f"Technique:{t}" for r in left_rules for t in RULE_TECHNIQUES.get(r, ())}
+        assert keys("Technique") == expected and expected < techniques
+        assert keys("Countermeasure") < counters
 
         # An asset that has nothing, an unknown asset and an empty scope are all harmless.
         assert scoped(c, [ws])["nodes_written"] == 0

@@ -9,6 +9,7 @@ from packages.core.db import plain
 from packages.domain.contracts import (
     ComplianceImport,
     ControlAssets,
+    ControlCountermeasureLink,
     ControlEvidenceLink,
     ControlExceptionCreate,
     ObligationReview,
@@ -85,6 +86,29 @@ def review_exception(exception_id: str, body: ReviewDecision, ctx: Ctx = Depends
     ctx.require("compliance.review")
     get_or_404(ctx.conn, "control_exceptions", exception_id, "Exception")
     return _reviewed(*svc.review_exception(ctx.conn, ctx.tenant_id, ctx.user_id, exception_id, body))
+
+
+@router.post("/controls/{control_id}/countermeasures", status_code=201)
+def link_countermeasure(control_id: str, body: ControlCountermeasureLink, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """State that this control is meant to implement a D3FEND countermeasure. Counts only after a
+    second person accepts it, and never says the countermeasure is in place."""
+    ctx.require("compliance.write")
+    get_or_404(ctx.conn, "controls", control_id, "Control")
+    return svc.link_countermeasure(ctx.conn, ctx.tenant_id, ctx.user_id, control_id, body)
+
+
+@router.post("/control-countermeasures/{link_id}/review")
+def review_countermeasure_link(link_id: str, body: ReviewDecision, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("compliance.review")
+    get_or_404(ctx.conn, "control_countermeasures", link_id, "Countermeasure link")
+    return _reviewed(*svc.review_countermeasure_link(ctx.conn, ctx.tenant_id, ctx.user_id, link_id, body))
+
+
+@router.post("/control-countermeasures/{link_id}/withdraw")
+def withdraw_countermeasure_link(link_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("compliance.write")
+    get_or_404(ctx.conn, "control_countermeasures", link_id, "Countermeasure link")
+    return svc.withdraw_countermeasure_link(ctx.conn, ctx.tenant_id, ctx.user_id, link_id)
 
 
 @router.get("/obligations")

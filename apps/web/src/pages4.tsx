@@ -67,6 +67,13 @@ function Matrix({ me }: { me: Me }) {
 function ControlDetail({ me, id }: { me: Me; id: string }) {
   const q = useFetch(`/controls/${id}`);
   const assets = useFetch("/assets?limit=200");
+  const catalogue = useFetch("/countermeasures");
+  const linkCountermeasure = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    const form = ev.currentTarget, fd = new FormData(form);
+    act.run(async () => { await api(`/controls/${id}/countermeasures`, { method: "POST", body: { countermeasure: fd.get("countermeasure"), note: fd.get("note") || null } }); form.reset(); q.reload(); return "Link submitted. It is shown elsewhere only after a different person accepts it."; });
+  };
+  const withdrawLink = (linkId: string) => act.run(async () => { await api(`/control-countermeasures/${linkId}/withdraw`, { method: "POST" }); q.reload(); return "Link withdrawn."; });
   const act = useAction();
   const setAssets = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
@@ -132,6 +139,21 @@ function ControlDetail({ me, id }: { me: Me; id: string }) {
               <label>Assets this control applies to<select name="assets" multiple size={Math.min(6, Math.max(2, assets.data.items.length))} defaultValue={c.assets.map((a: any) => a.id)} key={c.assets.map((a: any) => a.id).join()}>
                 {assets.data.items.map((a: any) => <option key={a.id} value={a.id}>{a.name} ({a.external_id})</option>)}</select></label>
               <button disabled={act.busy}>Save scope</button>
+            </form>
+          )}
+          <h2>D3FEND countermeasures this control is meant to implement</h2>
+          <p className="muted small">{c.countermeasure_note}</p>
+          {c.countermeasures.length ? <Table caption="Countermeasures linked to this control" rows={c.countermeasures} cols={[
+            { h: "Countermeasure", r: (m: any) => <><code>{m.external_id}</code> {m.label} <span className="muted">({m.tactic})</span></> },
+            { h: "Note", r: (m: any) => m.note ?? "—" }, { h: "Review", r: (m: any) => <State v={m.review_status} /> },
+            { h: "Decision", r: (m: any) => <>{buttons(`/control-countermeasures/${m.id}/review`, m)} {canWrite(me) && m.review_status !== "rejected" && <button disabled={act.busy} onClick={() => withdrawLink(m.id)}>Withdraw</button>}</> }]} />
+            : <p className="muted">No countermeasure linked.</p>}
+          {canWrite(me) && catalogue.data?.items.length > 0 && (
+            <form className="card form" onSubmit={linkCountermeasure}>
+              <strong>Link a countermeasure</strong>
+              <label>Countermeasure (loaded D3FEND subset)<select name="countermeasure" required>{catalogue.data.items.map((m: any) => <option key={m.external_id} value={m.external_id}>{m.external_id} {m.label} ({m.tactic})</option>)}</select></label>
+              <label>Note (optional)<input name="note" maxLength={1000} /></label>
+              <button disabled={act.busy}>Submit link for review</button>
             </form>
           )}
           <h2>Exceptions</h2>

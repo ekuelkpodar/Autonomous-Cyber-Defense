@@ -18,6 +18,7 @@ from packages.graph.store import (
     Q_DELETE_NODES,
     Q_DELETE_ORPHANS,
     Q_DELETE_TENANT,
+    Q_DELETE_UNREFERENCED,
     Q_EDGE_STATE,
     Q_EDGE_STATE_OWNED,
     Q_EDGE_STATE_SHARED,
@@ -33,7 +34,7 @@ from packages.graph.store import (
     safe_name,
 )
 
-PROJECTION_VERSION = "projection-3.2"
+PROJECTION_VERSION = "projection-3.3"
 # Above this many assets a scoped projection is not worth it: project the whole tenant.
 MAX_SCOPED_ASSETS = 500
 # Reference nodes shared by many assets. They exist only while something points at them.
@@ -134,7 +135,7 @@ EDGE_QUERIES: list[tuple[str, str, str, str]] = [
 
 
 NODE_LABELS = {*NODE_QUERIES, "Vulnerability", "Technique", "Countermeasure"}
-EDGE_TYPES = {rel for rel, *_ in EDGE_QUERIES} | {"REFERENCES", "INDICATES", "COUNTERS"}
+EDGE_TYPES = {rel for rel, *_ in EDGE_QUERIES} | {"REFERENCES", "INDICATES", "COUNTERS", "IMPLEMENTS"}
 
 
 def _scoped(sql: str, owners: list[str] | None) -> str:
@@ -203,15 +204,27 @@ def _desired(conn: Connection, owners: list[str] | None = None, store: GraphStor
             "props": {"name": f"{t['external_id']} {t['name']}", "tactics": t["tactics"], "url": t["url"],
                       "source": "mitre-attack", "dataset_version": t["attack_version"],
                       "retrieved_at": t["retrieved_at"]}}
+    def countermeasure(c: dict[str, Any]) -> str:
+        key = f"Countermeasure:{c['external_id']}"
+        nodes[key] = {"label": "Countermeasure", "ref_id": str(c["id"]), "namespace": "public", "data_label": "public",
+                      "owner": None,
+                      "props": {"name": f"{c['external_id']} {c['label']}", "tactic": c["tactic"], "source": "mitre-d3fend"}}
+        return key
+
     for c in rows(conn, """SELECT DISTINCT c.id, c.external_id, c.label, c.tactic, tc.attack_id
                            FROM technique_countermeasures tc JOIN countermeasures c ON c.id = tc.countermeasure_id
                            WHERE tc.attack_id = ANY(:w)""", w=sorted(wanted)):
-        nodes[f"Countermeasure:{c['external_id']}"] = {
-            "label": "Countermeasure", "ref_id": str(c["id"]), "namespace": "public", "data_label": "public",
-            "owner": None,
-            "props": {"name": f"{c['external_id']} {c['label']}", "tactic": c["tactic"], "source": "mitre-d3fend"}}
-        edges[(f"Countermeasure:{c['external_id']}", "COUNTERS", f"Technique:{c['attack_id']}")] = {
+        edges[(countermeasure(c), "COUNTERS", f"Technique:{c['attack_id']}")] = {
             "confidence": 1.0, "asserted": True, "observed_at": None, "rule": None, "owner": None}
+    # A control the tenant says is meant to implement a countermeasure (links a second person accepted).
+    # It states intent. Whether the control is met is not in the graph: that is derived from evidence.
+    for c in rows(conn, """SELECT c.id, c.external_id, c.label, c.tactic, cc.control_id, cc.reviewed_at
+                           FROM control_countermeasures cc JOIN countermeasures c ON c.id = cc.countermeasure_id
+                           WHERE cc.review_status = 'accepted'""" + ("" if owners is None else
+                                                                     " AND cc.control_id = ANY(CAST(:owners AS uuid[]))"),
+                  **params):
+        edges[(f"Control:{c['control_id']}", "IMPLEMENTS", countermeasure(c))] = {
+            "confidence": 1.0, "asserted": True, "observed_at": c["reviewed_at"], "rule": None, "owner": c["control_id"]}
     # Drop edges whose endpoints are not projected (keeps the projection internally consistent). In a
     # scoped run the other end may be a node outside the scope: ask the graph whether it is there.
     known = set(nodes)
@@ -313,8 +326,10 @@ def project_tenant(conn: Connection, tenant_id: str, store: GraphStore | None = 
         template = Q_UPSERT_EDGES % safe_name(rel, EDGE_TYPES)
         statements += [(template, {"rows": c}) for c in _chunks([e for e in new_edges if e["rel"] == rel])]
     if owners is not None and (stale_edges or stale_nodes):
-        # After the new edges exist. Techniques first: removing one frees its countermeasures.
-        statements.append((Q_DELETE_ORPHANS, {"labels": ["Vulnerability", "Technique"]}))
+        # After the new edges exist. A vulnerability or technique goes when no finding or alert points
+        # at it any more, whatever reference data still relates to it. Then the countermeasures that
+        # are left with neither a technique nor a control.
+        statements.append((Q_DELETE_UNREFERENCED, {"labels": ["Vulnerability", "Technique"]}))
         statements.append((Q_DELETE_ORPHANS, {"labels": ["Countermeasure"]}))
     if statements:
         store.write_all(tenant_id, statements)

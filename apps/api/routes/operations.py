@@ -9,6 +9,7 @@ from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
 from packages.agents import gateway
 from packages.agents.contracts import AgentRequest, EvidenceItem
 from packages.agents.providers import DisabledProvider, MockProvider, Provider
+from packages.compliance.service import attach_linked_controls
 from packages.core import cases, telemetry
 from packages.core.audit import audit, verify_chain
 from packages.core.db import execute, jdump, one, plain, rows
@@ -66,7 +67,9 @@ def get_alert(alert_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
                                     FROM alert_labels l LEFT JOIN users u ON u.id = l.labelled_by
                                     WHERE l.alert_id = :a ORDER BY l.created_at DESC, l.id DESC""", a=a["id"])
     a["techniques"] = attack.for_rule(ctx.conn, a["rule_id"], a["rule_version"])
+    attach_linked_controls(ctx.conn, a["techniques"])
     a["technique_note"] = attack.DISCLAIMER
+    a["technique_mapping_note"] = attack.RULE_TECHNIQUE_NOTES.get(a["rule_id"], "")
     return a
 
 

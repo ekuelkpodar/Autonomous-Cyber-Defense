@@ -200,6 +200,36 @@
     "title": "ControlAssets",
     "type": "object"
    },
+   "ControlCountermeasureLink": {
+    "additionalProperties": false,
+    "description": "A D3FEND countermeasure this control is meant to implement, by its D3FEND id (for example D3-MFA).",
+    "properties": {
+     "countermeasure": {
+      "maxLength": 60,
+      "minLength": 3,
+      "pattern": "^D3-[A-Za-z0-9-]+$",
+      "title": "Countermeasure",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "required": [
+     "countermeasure"
+    ],
+    "title": "ControlCountermeasureLink",
+    "type": "object"
+   },
    "ControlEvidenceLink": {
     "additionalProperties": false,
     "properties": {
@@ -2214,6 +2244,96 @@
     ]
    }
   },
+  "/api/v1/control-countermeasures/{link_id}/review": {
+   "post": {
+    "operationId": "review_countermeasure_link_api_v1_control_countermeasures__link_id__review_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "link_id",
+      "required": true,
+      "schema": {
+       "title": "Link Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReviewDecision"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Review Countermeasure Link",
+    "tags": [
+     "compliance"
+    ]
+   }
+  },
+  "/api/v1/control-countermeasures/{link_id}/withdraw": {
+   "post": {
+    "operationId": "withdraw_countermeasure_link_api_v1_control_countermeasures__link_id__withdraw_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "link_id",
+      "required": true,
+      "schema": {
+       "title": "Link Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Withdraw Countermeasure Link",
+    "tags": [
+     "compliance"
+    ]
+   }
+  },
   "/api/v1/control-evidence/{link_id}/review": {
    "post": {
     "operationId": "review_link_api_v1_control_evidence__link_id__review_post",
@@ -2468,6 +2588,57 @@
     ]
    }
   },
+  "/api/v1/controls/{control_id}/countermeasures": {
+   "post": {
+    "description": "State that this control is meant to implement a D3FEND countermeasure. Counts only after a\nsecond person accepts it, and never says the countermeasure is in place.",
+    "operationId": "link_countermeasure_api_v1_controls__control_id__countermeasures_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "control_id",
+      "required": true,
+      "schema": {
+       "title": "Control Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ControlCountermeasureLink"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Link Countermeasure",
+    "tags": [
+     "compliance"
+    ]
+   }
+  },
   "/api/v1/controls/{control_id}/evidence": {
    "post": {
     "operationId": "link_evidence_api_v1_controls__control_id__evidence_post",
@@ -2565,6 +2736,26 @@
     "summary": "Request Exception",
     "tags": [
      "compliance"
+    ]
+   }
+  },
+  "/api/v1/countermeasures": {
+   "get": {
+    "description": "D3FEND countermeasures in the loaded reference subset.",
+    "operationId": "countermeasures_api_v1_countermeasures_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Countermeasures",
+    "tags": [
+     "intelligence"
     ]
    }
   },

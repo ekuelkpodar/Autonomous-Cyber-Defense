@@ -80,6 +80,10 @@ Q_NODE_STATE_KEYS = ("MATCH (n:Entity {tenant_id: $t}) WHERE n.node_key IN $keys
 Q_EDGE_STATE_SHARED = f"""MATCH (n:Entity {{tenant_id: $t}}) WHERE n.node_key IN $keys
 MATCH (n)-[r {{tenant_id: $t}}]->(m:Entity {{tenant_id: $t}}) WHERE r.owner IS NULL
 RETURN {_EDGE_STATE}"""
+# A reference node is kept by what the tenant's own records say about it (relationships that have an
+# owner), not by the relationships reference data has with other reference data.
+Q_DELETE_UNREFERENCED = """MATCH (n:Entity {tenant_id: $t}) WHERE n.label IN $labels
+AND NOT EXISTS { (n)-[r {tenant_id: $t}]-(m:Entity {tenant_id: $t}) WHERE r.owner IS NOT NULL } DETACH DELETE n"""
 Q_DELETE_ORPHANS = """MATCH (n:Entity {tenant_id: $t}) WHERE n.label IN $labels
 AND NOT EXISTS { (n)-[r {tenant_id: $t}]-(m:Entity {tenant_id: $t}) } DETACH DELETE n"""
 Q_STALE_VERSION = ("MATCH (n:Entity {tenant_id: $t}) WHERE n.projection_version <> $v "

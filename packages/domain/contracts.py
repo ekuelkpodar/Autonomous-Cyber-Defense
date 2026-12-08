@@ -276,6 +276,12 @@ class ReviewDecision(Strict):
     comment: str | None = Field(default=None, max_length=2000)
 
 
+class ControlCountermeasureLink(Strict):
+    """A D3FEND countermeasure this control is meant to implement, by its D3FEND id (for example D3-MFA)."""
+    countermeasure: str = Field(min_length=3, max_length=60, pattern=r"^D3-[A-Za-z0-9-]+$")
+    note: str | None = Field(default=None, max_length=1000)
+
+
 class ControlExceptionCreate(Strict):
     reason: str = Field(min_length=10, max_length=2000)
     expires_at: datetime

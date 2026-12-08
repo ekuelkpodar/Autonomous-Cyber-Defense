@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **215 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **216 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -178,8 +178,16 @@ Correctness and scale
     matches only once re-matching has run (`--rematch` queues it for every tenant).
 8b. ATT&CK and D3FEND are small bundled subsets. A technique shown on an alert is the rule author's
     mapping ("resembles"), not an observation, and a listed countermeasure is a published relationship,
-    not a statement that it is deployed or sufficient. Countermeasures are not linked to the tenant's
-    controls. Shared reference data loaded by one tenant appears in another tenant's graph only at that
+    not a statement that it is deployed or sufficient. Two of the three rules are mapped, by the rule
+    author and **not reviewed by anyone else**: failed sign-ins to T1110, and the known-exploited finding
+    to T1190, which is an exposure and not observed behaviour (the rule does not check that the software
+    is reachable; the alert says so). The drift rule is deliberately unmapped, with the reason recorded.
+    A tenant can link a control to a D3FEND countermeasure it is meant to implement; a second person
+    accepts the link, and the countermeasure then shows that control with its evidence-derived status.
+    The link states intent: "no control linked" is not "not in place", a linked control that passes is
+    not proof the countermeasure works, and no coverage figure is computed. Only the 40 countermeasures
+    of the bundled subset can be linked. A scoped projection used to leave behind a technique no alert
+    pointed at any more (its countermeasures kept it connected); that is fixed. Shared reference data loaded by one tenant appears in another tenant's graph only at that
     tenant's next projection; the reconcile check reports the difference until then.
 9. Analyst dispositions are now kept as append-only labelled data and summarised per rule version
    (`rule-evaluation-1.0`): share judged true positive with a 95% interval, and for the burst rule what
@@ -275,7 +283,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 |---|---|---|---|
 | 1 | Import a real public-domain catalog (NIST CSF 2.0) from its official machine-readable source with provenance | 081, 082 | Compliance is tested on a synthetic catalog only |
 | 2 | Run the live NVD window once with live feeds enabled; load every NVD year with the offline importer and schedule it; live EPSS | 006, 036, 040 | The importer exists and ran on one real year; coverage is still what an operator loads |
-| 3 | Full ATT&CK and D3FEND offline import; map more rules to techniques; link countermeasures to tenant controls | 006, 010, 096 | Subsets with one mapped rule exist; coverage is the gap |
+| 3 | Full ATT&CK and D3FEND offline import; an owner review of the rule-to-technique mappings | 006, 010, 096 | Subsets exist; two rules are mapped by the rule author, unreviewed; controls can be linked to countermeasures by the tenant |
 | 4 | Load real OSV data (operator download or an approved fetch) and schedule it; version ordering for Maven, RubyGems, NuGet, RPM and Alpine; SBOM signature verification; checking a component hash against the artifact | 066, 067 | Package-URL matching exists and is tested on synthetic records only |
 | 5 | Scope the projection for the remaining change types (incidents, plans, controls); load test from separate machines and for longer | 097, 010 | Whole-tenant projections remain for those changes; all load figures come from one shared machine |
 | 6 | Collect real dispositions and act on them: an approval workflow that records a replay with the rule change it justifies; per-tenant thresholds if wanted; evaluate the priority formula | 004 | Measurement and replay exist but have no real data behind them |

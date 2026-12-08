@@ -46,7 +46,9 @@ def test_t04_tenant_b_cannot_read_tenant_a_objects(tenant_a, tenant_b):
     from packages.graph import store as gs
     a_keys = {n["node_key"] for n in gq.search_nodes(tenant_a.id, None, None, 200)}
     b_keys = {n["node_key"] for n in gq.search_nodes(tenant_b.id, None, None, 200)}
-    assert node in a_keys and b_keys and not (a_keys & b_keys - {k for k in a_keys if k.startswith("Vulnerability:")})
+    # Public reference nodes (vulnerabilities, techniques, countermeasures) have the same key in every tenant;
+    # each tenant still has its own copy, written and read under its own tenant id.
+    assert node in a_keys and b_keys and not (a_keys & b_keys - {k for k in a_keys if k.startswith(("Vulnerability:", "Technique:", "Countermeasure:"))})
     assert all(n["props"].get("external_id") != asset["external_id"] or n["node_key"] not in a_keys
                for n in tenant_b.get("/graph/nodes", params={"label": "Asset"}).json()["items"])
     assert gq.neighborhood(tenant_b.id, node, 5, 500) is None
@@ -105,7 +107,7 @@ def test_t04_database_rls_fails_closed(tenant_a, tenant_b, engines):
     with app.begin() as conn:  # no tenant context set at all
         for table in ("assets", "events", "alerts", "audit_log", "evidence", "users", "tenants", "outbox",
                       "controls", "obligations", "obligation_controls", "control_evidence", "control_exceptions", "control_assets",
-                      "product_aliases", "alert_labels", "tenant_counters", "retention_settings", "rule_change_proposals"):
+                      "product_aliases", "alert_labels", "tenant_counters", "retention_settings", "rule_change_proposals", "control_countermeasures"):
             assert rows(conn, f"SELECT 1 FROM {table}") == [], table
     with tenant_b.conn() as conn:
         assert all(str(r["tenant_id"]) == tenant_b.id for r in rows(conn, "SELECT tenant_id FROM assets"))

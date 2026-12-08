@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from apps.api.deps import ApiError, Ctx, get_ctx, paginate
 from apps.api.settings import Settings, get_settings
+from packages.compliance import service as compliance
 from packages.connectors.feeds import FEED_IDS, get_connector, sync_feed
 from packages.connectors.ingest import match_findings
 from packages.core.audit import audit
@@ -191,7 +192,16 @@ def technique(attack_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
         raise ApiError(404, "not_found", "Technique not found in the loaded reference subset.")
     t["rules"] = sorted(r for r, ids in attack.RULE_TECHNIQUES.items() if attack_id in ids)
     t["note"] = attack.DISCLAIMER
+    compliance.attach_linked_controls(ctx.conn, [t])
     return t
+
+
+@router.get("/countermeasures")
+def countermeasures(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """D3FEND countermeasures in the loaded reference subset."""
+    ctx.require("reference.read")
+    return {"items": rows(ctx.conn, "SELECT external_id, label, tactic, iri FROM countermeasures ORDER BY tactic, label"),
+            "note": "Only the countermeasures D3FEND relates to the loaded ATT&CK subset are available."}
 
 
 @router.get("/overview")

@@ -63,3 +63,6 @@
   message; metrics carry no tenant identifier.
 - ATT&CK and D3FEND are bundled subsets too. A rule-to-technique mapping (`Rule.techniques`) is the rule
   author's claim; show it as "resembles", never as an observation, and never imply a countermeasure is deployed.
+- A control-to-countermeasure link (`control_countermeasures`) is the tenant's statement of intent, accepted by a
+  second person. Show the linked control's derived status next to it; never store a status on the link and
+  never word it as coverage. A rule that resembles no technique stays unmapped, with the reason in `technique_note`.

@@ -16,6 +16,9 @@ DISCLAIMER = ("Technique mappings come from the detection rule's author and desc
               "resembles. Countermeasures are D3FEND's published relationships; they are not a statement that "
               "a countermeasure is deployed, missing or sufficient.")
 RULE_TECHNIQUES: dict[str, tuple[str, ...]] = {r.id: r.techniques for r in RULES}
+RULE_TECHNIQUE_NOTES: dict[str, str] = {r.id: r.technique_note for r in RULES}
+# The mappings are not part of a rule's version: this changes whenever one of them does.
+MAPPING_VERSION = "2"
 
 
 def countermeasures(conn: Connection, attack_id: str) -> list[dict[str, Any]]:
@@ -45,5 +48,6 @@ def for_rule(conn: Connection, rule_id: str, rule_version: str) -> list[dict[str
         t = technique(conn, attack_id)
         # A mapped technique whose reference record is not loaded is still shown, and marked as such.
         out.append({**(t or {"external_id": attack_id, "name": None, "countermeasures": []}), "loaded": t is not None,
-                    "mapping_basis": f"rule author mapping, {rule_id}@{rule_version}"})
+                    "mapping_basis": f"rule author mapping {MAPPING_VERSION}, {rule_id}@{rule_version}",
+                    "mapping_note": RULE_TECHNIQUE_NOTES.get(rule_id, "")})
     return out

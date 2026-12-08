@@ -21,6 +21,7 @@ from packages.core.hashing import sha256_bytes, sha256_json
 from packages.core.outbox import enqueue, enqueue_projection
 from packages.domain.contracts import (
     ComplianceImport,
+    ControlCountermeasureLink,
     ControlEvidenceLink,
     ControlExceptionCreate,
     ObligationReview,
@@ -170,6 +171,13 @@ def control_detail(conn: Connection, control_id: str, now: datetime | None = Non
             "assets": rows(conn, """SELECT a.id, a.external_id, a.name FROM control_assets ca
                                    JOIN assets a ON a.id = ca.asset_id WHERE ca.control_id = :c
                                    ORDER BY a.external_id""", c=c["id"]),
+            "countermeasures": rows(conn, """SELECT cc.id, m.external_id, m.label, m.tactic, cc.note, cc.review_status,
+                                                   cc.submitted_by, cc.reviewed_by, cc.reviewed_at, cc.review_comment
+                                            FROM control_countermeasures cc
+                                            JOIN countermeasures m ON m.id = cc.countermeasure_id
+                                            WHERE cc.control_id = :c AND cc.review_status <> 'withdrawn'
+                                            ORDER BY m.external_id, cc.created_at""", c=c["id"]),
+            "countermeasure_note": COUNTERMEASURE_NOTE,
             "obligations": rows(conn, """SELECT o.id, o.obligation_ref, o.obligation_version, o.title, o.kind,
                                                oc.mapping_status FROM obligation_controls oc
                                         JOIN obligations o ON o.id = oc.obligation_id
@@ -335,6 +343,85 @@ def review_link(conn: Connection, tenant_id: str, actor_id: str, link_id: str,
           after={"review_status": status}, evidence_refs=[str(ev["id"])])
     _recompute(conn, tenant_id, [row["control_id"], ev["id"]])
     return out, status
+
+
+COUNTERMEASURE_NOTE = ("A link says which D3FEND countermeasure this control is meant to implement. It is your "
+                       "organisation's own statement, reviewed by a second person. It does not show that the "
+                       "countermeasure is in place or effective: that is what the control's status and its evidence are for.")
+
+
+def link_countermeasure(conn: Connection, tenant_id: str, actor_id: str, control_id: str,
+                        body: ControlCountermeasureLink) -> dict[str, Any]:
+    c = _control(conn, control_id)
+    m = one(conn, "SELECT id, external_id FROM countermeasures WHERE external_id = :e", e=body.countermeasure)
+    if m is None:
+        raise CaseError("not_found", "That countermeasure is not in the loaded D3FEND subset.", 404)
+    try:
+        with conn.begin_nested():
+            link = one(conn, """INSERT INTO control_countermeasures (tenant_id, control_id, countermeasure_id, note, submitted_by)
+                                VALUES (:t, :c, :m, :n, :a) RETURNING *""",
+                       t=tenant_id, c=c["id"], m=m["id"], n=body.note, a=actor_id) or {}
+    except IntegrityError:
+        raise CaseError("conflict", "This countermeasure is already linked to this control, or a link is awaiting review.") from None
+    audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="control.countermeasure.submit", object_type="control",
+          object_id=str(c["id"]), after={"link": str(link["id"]), "countermeasure": m["external_id"]})
+    return link
+
+
+def review_countermeasure_link(conn: Connection, tenant_id: str, actor_id: str, link_id: str,
+                               body: ReviewDecision) -> tuple[dict[str, Any], str]:
+    row, status = _review(conn, tenant_id, actor_id, "control_countermeasures", "Countermeasure link", link_id, body)
+    if status == "self_review_refused":
+        return row, status
+    out = one(conn, """UPDATE control_countermeasures SET review_status = :s, reviewed_by = :a, reviewed_at = now(),
+                         review_comment = :c, updated_at = now(), version = version + 1 WHERE id = :i RETURNING *""",
+              s=status, a=actor_id, c=body.comment, i=row["id"]) or {}
+    audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="control_countermeasures.review",
+          object_type="control_countermeasures", object_id=str(row["id"]), before={"review_status": "pending"},
+          after={"review_status": status})
+    enqueue_projection(conn, tenant_id, [row["control_id"]])
+    return out, status
+
+
+def withdraw_countermeasure_link(conn: Connection, tenant_id: str, actor_id: str, link_id: str) -> dict[str, Any]:
+    """Take back a pending or accepted link (for example one that turned out to be wrong)."""
+    row = one(conn, "SELECT * FROM control_countermeasures WHERE id = CAST(:i AS uuid) FOR UPDATE", i=link_id)
+    if row is None:
+        raise CaseError("not_found", "Countermeasure link not found.", 404)
+    if row["review_status"] not in ("pending", "accepted"):
+        raise CaseError("invalid_state", f"This countermeasure link was already {row['review_status']}.")
+    out = one(conn, """UPDATE control_countermeasures SET review_status = 'withdrawn', updated_at = now(),
+                         version = version + 1 WHERE id = :i RETURNING *""", i=row["id"]) or {}
+    audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="control.countermeasure.withdraw",
+          object_type="control_countermeasures", object_id=str(row["id"]),
+          before={"review_status": row["review_status"]}, after={"review_status": "withdrawn"})
+    enqueue_projection(conn, tenant_id, [row["control_id"]])
+    return out
+
+
+def attach_linked_controls(conn: Connection, techniques: list[dict[str, Any]], now: datetime | None = None) -> None:
+    """Add to every countermeasure of every technique the tenant's controls linked to it (accepted
+    links only), each with its current derived status. A countermeasure without a linked control gets
+    an empty list, which means "no control linked", not "not in place"."""
+    wanted = sorted({c["external_id"] for t in techniques for c in t.get("countermeasures") or []})
+    by_cm: dict[str, list[dict[str, Any]]] = {}
+    if wanted:
+        linked = rows(conn, """SELECT m.external_id, cc.control_id FROM control_countermeasures cc
+                               JOIN countermeasures m ON m.id = cc.countermeasure_id
+                               WHERE cc.review_status = 'accepted' AND m.external_id = ANY(:w)""", w=wanted)
+        details: dict[str, dict[str, Any] | None] = {}
+        for r in linked:
+            cid = str(r["control_id"])
+            if cid not in details:
+                details[cid] = control_detail(conn, cid, now)
+            d = details[cid]
+            if d:
+                by_cm.setdefault(r["external_id"], []).append({
+                    "id": d["id"], "control_ref": d["control_ref"], "title": d["title"], "status": d["status"],
+                    "reason": d["reason"]})
+    for t in techniques:
+        for c in t.get("countermeasures") or []:
+            c["linked_controls"] = sorted(by_cm.get(c["external_id"], []), key=lambda x: x["control_ref"])
 
 
 def request_exception(conn: Connection, tenant_id: str, actor_id: str, control_id: str,

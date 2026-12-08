@@ -69,12 +69,16 @@ export function Alerts({ me }: P) {
                     <p>{t.url ? <a href={t.url} target="_blank" rel="noreferrer noopener">{t.external_id}</a> : t.external_id} {t.name ?? <span className="muted">reference record not loaded</span>} <Label v="public" /> <span className="muted">{t.tactics?.join(", ")} · {t.mapping_basis}{t.attack_version ? ` · ATT&CK v${t.attack_version}` : ""}</span></p>
                     {t.countermeasures.length > 0 && (
                       <details><summary>{t.countermeasures.length} D3FEND countermeasures published for this technique</summary>
-                        <ul>{t.countermeasures.map((c: any) => <li key={c.external_id}><code>{c.external_id}</code> {c.label} <span className="muted">({c.tactic})</span></li>)}</ul>
+                        <ul>{t.countermeasures.map((c: any) => <li key={c.external_id}><code>{c.external_id}</code> {c.label} <span className="muted">({c.tactic})</span>{" "}
+                          {c.linked_controls?.length > 0
+                            ? <span>— your linked control{c.linked_controls.length > 1 ? "s" : ""}: {c.linked_controls.map((k: any) => <span key={k.id}><a href={`#/compliance/c-${k.id}`}>{k.control_ref}</a> <State v={k.status} /> </span>)}</span>
+                            : <span className="muted small">— no control linked</span>}</li>)}</ul>
                       </details>
                     )}
                   </div>
                 ))}
-                <p className="muted small">{a.technique_note}</p>
+                {a.technique_mapping_note && <p className="small">About this mapping: {a.technique_mapping_note}</p>}
+                <p className="muted small">{a.technique_note} A linked control shows the status of that control's evidence; "no control linked" means nobody has linked one, not that nothing is in place.</p>
               </>
             )}
             <h3>Evidence ({a.events.length} event(s))</h3>

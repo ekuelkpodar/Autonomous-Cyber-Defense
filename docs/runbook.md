@@ -225,6 +225,18 @@ check and add. Nothing is applied by itself. Names that are simply different wor
 `http_server`) are not found, and where several vendors publish a product of the same name all are
 listed for you to choose.
 
+### Linking controls to D3FEND countermeasures
+
+On a control's page, "D3FEND countermeasures this control is meant to implement" lets an analyst pick a
+countermeasure from the loaded subset and submit the link (`POST /api/v1/controls/{id}/countermeasures`
+with the D3FEND id, for example `D3-MFA`). A different person with the approver or tenant administrator
+role accepts or rejects it. Once accepted, the countermeasure shows the control and its current status
+wherever the countermeasure appears: on an alert's "Resembles (ATT&CK)" section and under
+`GET /api/v1/techniques/{id}`. Read it as "this is the control we say covers this; here is what its
+evidence shows". It is not a statement that the countermeasure is deployed or sufficient, and a
+countermeasure with no linked control only means nobody linked one. A wrong link can be withdrawn by an
+analyst and proposed again.
+
 ## Data retention
 
 Nothing is deleted by default. A tenant administrator sets periods under Settings, Data retention

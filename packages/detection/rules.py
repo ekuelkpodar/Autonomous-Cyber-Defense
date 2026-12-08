@@ -18,6 +18,8 @@ class Rule:
     # ATT&CK technique ids this rule's alerts are consistent with. A mapping chosen by the rule's
     # author: it describes what the pattern resembles, not what happened.
     techniques: tuple[str, ...] = ()
+    # What kind of statement the mapping is for this rule, or why there is none.
+    technique_note: str = ""
 
 
 AUTH_BURST = Rule("auth-failure-burst", "2", "Repeated authentication failures on a known asset",
@@ -25,13 +27,23 @@ AUTH_BURST = Rule("auth-failure-burst", "2", "Repeated authentication failures o
                   "At least 5 authentication failures on one known asset within any 10-minute span of event "
                   "time (sliding, not aligned to the clock). Failures less than 10 minutes apart form one "
                   "episode, and an episode raises one alert that grows as events arrive.",
-                  techniques=("T1110",))
+                  techniques=("T1110",),
+                  technique_note="The pattern (many failed sign-ins on one asset in a short time) resembles "
+                                 "password guessing. Mistyped passwords and misconfigured services produce it too.")
 KEV_FINDING = Rule("kev-finding", "1", "Verified finding matches the KEV catalog",
                    "vulnerability_finding(status=open) + vulnerabilities.kev_listed", None,
-                   "A confirmed (not candidate) inventory finding references a KEV-listed vulnerability.")
+                   "A confirmed (not candidate) inventory finding references a KEV-listed vulnerability.",
+                   techniques=("T1190",),
+                   technique_note="An exposure, not observed behaviour: nothing was seen being exploited. T1190 is "
+                                  "the technique a known-exploited vulnerability most often serves when the affected "
+                                  "software can be reached by an attacker; the rule does not check reachability, and "
+                                  "some listed vulnerabilities are exploited in other ways.")
 CONTROL_DRIFT = Rule("control-drift-reported", "1", "Reported security control drift",
                      "event/1.0 config_drift outcome=drift attributes.control_id", 86400,
-                     "A source explicitly reported that a named control drifted on a known asset.")
+                     "A source explicitly reported that a named control drifted on a known asset.",
+                     technique_note="Deliberately not mapped. A drift report says a setting changed, not how or by "
+                                    "whom; most drift is operational. Mapping it to a technique would suggest an "
+                                    "adversary where none is indicated.")
 RULES = [AUTH_BURST, KEV_FINDING, CONTROL_DRIFT]
 
 AUTH_BURST_THRESHOLD = 5
