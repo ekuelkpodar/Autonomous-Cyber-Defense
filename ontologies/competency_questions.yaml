@@ -1,0 +1,85 @@
+# Questions the ontology must be able to answer, each as a SPARQL query over an RDF export.
+# packages/semantic/selfcheck.py runs every query against ontologies/examples/valid.ttl and compares the
+# result with `expect`; tests also run them against a seeded tenant. The queries are fixed files: the API
+# runs no SPARQL from a caller.
+prefixes: |
+  PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+  PREFIX core: <urn:acip:ont:core#>
+  PREFIX asset: <urn:acip:ont:asset#>
+  PREFIX vuln: <urn:acip:ont:vulnerability#>
+  PREFIX svc: <urn:acip:ont:service#>
+  PREFIX ev: <urn:acip:ont:evidence#>
+  PREFIX ctl: <urn:acip:ont:control#>
+questions:
+  - id: CQ-01
+    module: asset
+    question: Which assets does the tenant have, and what is each one's safety class?
+    sparql: |
+      SELECT ?name ?class WHERE { ?a a asset:Asset ; core:name ?name ; asset:safetyClass ?class } ORDER BY ?name
+    expect: [["Example pump controller", "urn:acip:ont:asset#OperationalTechnology"], ["Example web server", "urn:acip:ont:asset#Standard"]]
+  - id: CQ-02
+    module: vulnerability
+    question: Which open findings refer to a vulnerability that is listed as known exploited, and on which asset?
+    sparql: |
+      SELECT ?asset ?vid WHERE {
+        ?f a vuln:VulnerabilityFinding ; vuln:findingStatus vuln:Open ; vuln:onAsset ?a ; vuln:referencesVulnerability ?v .
+        ?v vuln:knownExploited true ; core:identifier ?vid . ?a core:name ?asset } ORDER BY ?asset ?vid
+    expect: [["Example web server", "EXAMPLE-VULN-0001"]]
+  - id: CQ-03
+    module: vulnerability
+    question: Is any finding recorded as anything other than an inference?
+    sparql: |
+      SELECT ?f WHERE { ?f a vuln:VulnerabilityFinding ; core:assertionKind ?k . FILTER (?k != core:Inferred) }
+    expect: []
+  - id: CQ-04
+    module: service
+    question: Which business services does an asset support, directly or through declared service dependencies?
+    sparql: |
+      SELECT ?asset ?service WHERE {
+        ?a a asset:Asset ; core:name ?asset ; svc:supports ?direct .
+        ?s svc:dependsOn* ?direct ; core:name ?service } ORDER BY ?asset ?service
+    expect: [["Example web server", "Example patient portal"], ["Example web server", "Example web hosting"]]
+  - id: CQ-05
+    module: service
+    question: Which declared dependencies have no stated alternative?
+    sparql: |
+      SELECT ?from ?to WHERE {
+        ?x a core:Assertion ; rdf:predicate svc:dependsOn ; rdf:subject ?s ; rdf:object ?o ; svc:redundant false .
+        ?s core:name ?from . ?o core:name ?to } ORDER BY ?from ?to
+    expect: [["Example patient portal", "Example web hosting"]]
+  - id: CQ-06
+    module: control
+    question: Which controls in scope for an asset do not have a pass status?
+    sparql: |
+      SELECT ?asset ?ref ?status WHERE {
+        ?c a ctl:SecurityControl ; ctl:controlRef ?ref ; ctl:appliesTo ?a ; ctl:statusAtExport ?status .
+        ?a core:name ?asset . FILTER (?status != ctl:Pass) } ORDER BY ?asset ?ref
+    expect: [["Example pump controller", "EX-2", "urn:acip:ont:control#NotAssessed"]]
+  - id: CQ-07
+    module: evidence
+    question: Which evidence items support or contradict which control, and with what digest?
+    sparql: |
+      SELECT ?ref ?rel ?sha WHERE {
+        ?e a ev:Evidence ; ev:sha256 ?sha ; ?rel ?c . ?c a ctl:SecurityControl ; ctl:controlRef ?ref .
+        FILTER (?rel IN (ctl:supports, ctl:contradicts)) } ORDER BY ?ref
+    expect: [["EX-1", "urn:acip:ont:control#supports", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]]
+  - id: CQ-08
+    module: core
+    question: How many relationships of each kind of claim does the export contain?
+    sparql: |
+      SELECT ?kind (COUNT(?x) AS ?n) WHERE { ?x a core:Assertion ; core:assertionKind ?kind } GROUP BY ?kind ORDER BY ?kind
+    expect: [["urn:acip:ont:core#Declared", "5"], ["urn:acip:ont:core#ImportedClaim", "1"]]
+  - id: CQ-09
+    module: core
+    question: Does every tenant record belong to the one tenant of the export?
+    sparql: |
+      SELECT ?x WHERE { ?x core:inTenant ?t . FILTER NOT EXISTS { ?t a core:Tenant } }
+    expect: []
+  - id: CQ-10
+    module: asset
+    question: Which operational-technology or safety-critical assets have an open finding?
+    sparql: |
+      SELECT ?asset WHERE {
+        ?a a asset:Asset ; core:name ?asset ; asset:safetyClass ?c . FILTER (?c IN (asset:OperationalTechnology, asset:SafetyCritical))
+        ?f vuln:onAsset ?a ; vuln:findingStatus vuln:Open } ORDER BY ?asset
+    expect: []

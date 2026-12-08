@@ -408,6 +408,29 @@ Limits to know before relying on it:
 - Tested against in-memory exporters, a local OTLP receiver in the test suite, and once by hand with
   OpenTelemetry Collector 0.115.1 in Compose. Not tested with any metrics or tracing backend.
 
+## Ontology and RDF export
+
+The vocabulary is in `ontologies/` (Turtle modules, SHACL shapes, examples, competency questions). The
+modules are drafts written for this repository; they are not aligned with any published ontology, and
+the namespace `urn:acip:ont:` is a placeholder until the owner chooses a base IRI.
+
+```bash
+make ontology-validate                    # modules parse, examples conform, each invalid case fails its shape, questions answer
+make ontology-export TENANT=demo          # Turtle for one tenant on stdout; needs the database
+.venv/bin/python scripts/rdf_export.py --tenant demo --format json-ld -o demo.jsonld --validate
+```
+
+- `GET /api/v1/ontologies`, `/ontologies/{id}`, `/semantic/mappings`: the vocabulary and how each record
+  kind is mapped (any signed-in user with `reference.read`).
+- `GET /api/v1/semantic/summary` and `/semantic/validate`: counts and the SHACL result for the caller's
+  tenant. "Not validated" (too large) is not "conforms".
+- `GET /api/v1/semantic/export?format=turtle|json-ld|nt`: the tenant's records as RDF. Needs
+  `export.create` and writes a `semantic.export` audit entry. Answers 413 above 2,000 records of one
+  kind; use the script for those (about 16 s to build and 1.2 GB of memory at 10,000 assets).
+
+The export is tenant data leaving the platform: treat the file like a database extract. The API accepts
+no RDF and no SPARQL from a caller.
+
 ## Not covered yet
 
 Production deployment, TLS, secret management, monitoring and alerting, capacity planning, scheduling of

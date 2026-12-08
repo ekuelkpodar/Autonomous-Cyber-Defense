@@ -1764,15 +1764,36 @@
    "phase": "P2",
    "domain": "Knowledge, reasoning and decision support",
    "owner": "unassigned",
-   "status": "planned",
-   "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "status": "fixture-only",
+   "policy_class": "R1",
+   "inputs": [
+    "tenant assets",
+    "components",
+    "findings",
+    "services",
+    "controls",
+    "evidence"
+   ],
+   "outputs": [
+    "versioned Turtle ontology modules",
+    "SHACL report",
+    "RDF export as Turtle JSON-LD or N-Triples"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Versioned vocabulary, mappings and shape validation",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_semantic.py",
+    "T17"
+   ],
+   "implementation": [
+    "ontologies/",
+    "packages/semantic/registry.py",
+    "packages/semantic/mapping.py",
+    "packages/semantic/export.py",
+    "apps/api/routes/semantic.py",
+    "scripts/rdf_export.py"
+   ],
+   "limitations": "Six draft modules (core, asset, vulnerability, business service, evidence, security control) written for this platform and tested on synthetic tenants only; not reviewed by an ontologist and not used by any other system. The namespace urn:acip:ont: is a placeholder. No alignment to UCO, STIX, D3FEND or OSCAL has been made, and no external ontology content is imported. Identities, events, alerts, incidents, plans, obligations, techniques and risk records are not mapped. No reasoner: SHACL validation without inference. Valid-from and valid-to are defined but not populated. The API refuses exports above 2,000 records of a kind and does not validate above 20,000 triples; larger tenants need the script (about four minutes and 1.2 GB for 10,000 assets, measured once)."
   },
   {
    "id": "097",

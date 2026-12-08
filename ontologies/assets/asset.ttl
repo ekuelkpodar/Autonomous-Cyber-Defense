@@ -1,0 +1,85 @@
+@prefix asset: <urn:acip:ont:asset#> .
+@prefix core: <urn:acip:ont:core#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+
+<urn:acip:ont:asset> a owl:Ontology ;
+    owl:versionIRI <urn:acip:ont:asset:1.0.0> ;
+    owl:versionInfo "1.0.0" ;
+    owl:imports <urn:acip:ont:core> ;
+    dcterms:title "ACIP asset ontology"@en ;
+    dcterms:description "Assets in a tenant's inventory and the software components recorded on them. A separate software module is planned; components live here until it exists."@en ;
+    dcterms:source "Tables assets and software_components."@en .
+
+asset:Asset a owl:Class ;
+    rdfs:subClassOf core:TenantEntity ;
+    rdfs:label "Asset"@en ;
+    rdfs:comment "A device, host, application or other item in the tenant's inventory."@en .
+
+asset:SoftwareComponent a owl:Class ;
+    rdfs:subClassOf core:TenantEntity ;
+    rdfs:label "Software component"@en ;
+    rdfs:comment "A piece of software recorded on one asset by an inventory or SBOM import. The platform does not hold the software itself."@en .
+
+asset:SafetyClass a owl:Class ;
+    rdfs:subClassOf skos:Concept ;
+    rdfs:label "Safety class"@en ;
+    rdfs:comment "Whether an asset is operational technology or safety-critical. Such assets are observation-only in the platform."@en .
+
+asset:SafetyClassScheme a skos:ConceptScheme ; rdfs:label "Safety classes"@en .
+asset:Standard a asset:SafetyClass ; skos:inScheme asset:SafetyClassScheme ; skos:prefLabel "standard"@en .
+asset:OperationalTechnology a asset:SafetyClass ; skos:inScheme asset:SafetyClassScheme ; skos:prefLabel "ot"@en ;
+    skos:definition "Operational technology. Observation-only."@en .
+asset:SafetyCritical a asset:SafetyClass ; skos:inScheme asset:SafetyClassScheme ; skos:prefLabel "safety_critical"@en ;
+    skos:definition "Safety-critical. Observation-only."@en .
+
+asset:hosts a owl:ObjectProperty ;
+    rdfs:domain asset:Asset ; rdfs:range asset:SoftwareComponent ;
+    rdfs:label "hosts"@en ; rdfs:comment "The asset is recorded as having the component installed. An imported claim."@en .
+
+asset:safetyClass a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain asset:Asset ; rdfs:range asset:SafetyClass ;
+    rdfs:label "safety class"@en ; rdfs:comment "The asset's safety class."@en .
+
+asset:assetType a owl:DatatypeProperty ;
+    rdfs:domain asset:Asset ; rdfs:range xsd:string ;
+    rdfs:label "asset type"@en ; rdfs:comment "Type as given by the inventory, free text. No controlled list yet."@en .
+
+asset:environment a owl:DatatypeProperty ;
+    rdfs:domain asset:Asset ; rdfs:range xsd:string ;
+    rdfs:label "environment"@en ; rdfs:comment "Environment as given by the inventory, for example production."@en .
+
+asset:lifecycle a owl:DatatypeProperty ;
+    rdfs:domain asset:Asset ; rdfs:range xsd:string ;
+    rdfs:label "lifecycle"@en ; rdfs:comment "Lifecycle state as given by the inventory."@en .
+
+asset:internetExposed a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain asset:Asset ; rdfs:range xsd:boolean ;
+    rdfs:label "internet exposed"@en ; rdfs:comment "What the inventory states about exposure. Absent means unknown, not false. The platform does not probe anything."@en .
+
+asset:tag a owl:DatatypeProperty ;
+    rdfs:domain asset:Asset ; rdfs:range xsd:string ;
+    rdfs:label "tag"@en ; rdfs:comment "A tag from the inventory."@en .
+
+asset:vendor a owl:DatatypeProperty ;
+    rdfs:domain asset:SoftwareComponent ; rdfs:range xsd:string ;
+    rdfs:label "vendor"@en ; rdfs:comment "Vendor as stated by the import."@en .
+
+asset:product a owl:DatatypeProperty ;
+    rdfs:domain asset:SoftwareComponent ; rdfs:range xsd:string ;
+    rdfs:label "product"@en ; rdfs:comment "Product as stated by the import."@en .
+
+asset:componentVersion a owl:DatatypeProperty ;
+    rdfs:domain asset:SoftwareComponent ; rdfs:range xsd:string ;
+    rdfs:label "version"@en ; rdfs:comment "Version string as stated by the import."@en .
+
+asset:purl a owl:DatatypeProperty ;
+    rdfs:domain asset:SoftwareComponent ; rdfs:range xsd:string ;
+    rdfs:label "package URL"@en ; rdfs:comment "Package URL (purl) as stated by the import."@en .
+
+asset:cpe a owl:DatatypeProperty ;
+    rdfs:domain asset:SoftwareComponent ; rdfs:range xsd:string ;
+    rdfs:label "CPE"@en ; rdfs:comment "CPE name as stated by the import."@en .

@@ -1,0 +1,169 @@
+@prefix core: <urn:acip:ont:core#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+
+<urn:acip:ont:core> a owl:Ontology ;
+    owl:versionIRI <urn:acip:ont:core:1.0.0> ;
+    owl:versionInfo "1.0.0" ;
+    dcterms:title "ACIP core ontology"@en ;
+    dcterms:description "Identifiers, tenancy, time, provenance and qualified relationships shared by every other module. Terms from RDF, RDFS, OWL, SKOS, PROV-O and Dublin Core are referenced by IRI; none of their content is copied here."@en ;
+    dcterms:source "Derived from the platform's PostgreSQL schema (migrations/versions) and packages/domain/contracts.py."@en .
+
+### Classes
+
+core:Entity a owl:Class ;
+    rdfs:label "Entity"@en ;
+    rdfs:comment "Anything the platform keeps a record of. Every entity has exactly one stable identifier."@en .
+
+core:TenantEntity a owl:Class ;
+    rdfs:subClassOf core:Entity ;
+    rdfs:label "Tenant entity"@en ;
+    rdfs:comment "An entity that belongs to exactly one tenant. Its IRI contains the tenant identifier and it must never appear in another tenant's export."@en .
+
+core:ReferenceEntity a owl:Class ;
+    rdfs:subClassOf core:Entity ;
+    owl:disjointWith core:TenantEntity ;
+    rdfs:label "Reference entity"@en ;
+    rdfs:comment "An entity from a shared reference dataset (for example a published vulnerability record). It belongs to no tenant."@en .
+
+core:Tenant a owl:Class ;
+    rdfs:subClassOf core:Entity ;
+    rdfs:label "Tenant"@en ;
+    rdfs:comment "The organisation whose records an export contains."@en .
+
+core:QualifiedStatement a owl:Class ;
+    rdfs:label "Qualified statement"@en ;
+    rdfs:comment "Something that is claimed rather than simply true: it carries the kind of claim it is and, where known, a confidence."@en .
+
+core:Assertion a owl:Class ;
+    rdfs:subClassOf core:QualifiedStatement , rdf:Statement ;
+    rdfs:label "Assertion"@en ;
+    rdfs:comment "A statement about one relationship between two entities, with the kind of claim, its confidence and its basis. Uses the RDF reification vocabulary (rdf:subject, rdf:predicate, rdf:object). Every exported relationship has exactly one."@en .
+
+core:AssertionKind a owl:Class ;
+    rdfs:subClassOf skos:Concept ;
+    rdfs:label "Assertion kind"@en ;
+    rdfs:comment "How a statement came to be recorded. The kinds are distinct: an inferred statement is never re-labelled as observed."@en .
+
+core:DataLabel a owl:Class ;
+    rdfs:subClassOf skos:Concept ;
+    rdfs:label "Data label"@en ;
+    rdfs:comment "Whether a record is synthetic demonstration data, imported by the tenant, or from a public dataset."@en .
+
+### Controlled vocabularies
+
+core:AssertionKindScheme a skos:ConceptScheme ; rdfs:label "Assertion kinds"@en .
+
+core:Observed a core:AssertionKind ; skos:inScheme core:AssertionKindScheme ;
+    skos:prefLabel "observed"@en ; skos:definition "Recorded from telemetry about the thing itself."@en .
+core:ImportedClaim a core:AssertionKind ; skos:inScheme core:AssertionKindScheme ;
+    skos:prefLabel "imported claim"@en ; skos:definition "Stated by an imported document such as an inventory or SBOM. The platform did not check it."@en .
+core:Declared a core:AssertionKind ; skos:inScheme core:AssertionKindScheme ;
+    skos:prefLabel "declared"@en ; skos:definition "Stated by a person or organisation as intent or documentation, for example a service dependency or a control's scope."@en .
+core:Inferred a core:AssertionKind ; skos:inScheme core:AssertionKindScheme ;
+    skos:prefLabel "inferred"@en ; skos:definition "Derived by a rule or matcher from other records."@en .
+core:Hypothesis a core:AssertionKind ; skos:inScheme core:AssertionKindScheme ;
+    skos:prefLabel "analyst hypothesis"@en ; skos:definition "Proposed by an analyst and not yet supported."@en .
+core:Simulated a core:AssertionKind ; skos:inScheme core:AssertionKindScheme ;
+    skos:prefLabel "simulated"@en ; skos:definition "Produced by a model run. Not a statement about the real environment."@en .
+core:Verified a core:AssertionKind ; skos:inScheme core:AssertionKindScheme ;
+    skos:prefLabel "verified"@en ; skos:definition "Checked against the real environment by a recorded procedure. Nothing in version 1.0.0 of the mappings produces this kind."@en .
+core:Disputed a core:AssertionKind ; skos:inScheme core:AssertionKindScheme ;
+    skos:prefLabel "disputed"@en ; skos:definition "Contradicted by another record or rejected by a reviewer."@en .
+
+core:DataLabelScheme a skos:ConceptScheme ; rdfs:label "Data labels"@en .
+core:Synthetic a core:DataLabel ; skos:inScheme core:DataLabelScheme ; skos:prefLabel "synthetic"@en ;
+    skos:definition "Made up for demonstration or testing."@en .
+core:Imported a core:DataLabel ; skos:inScheme core:DataLabelScheme ; skos:prefLabel "imported"@en ;
+    skos:definition "Supplied by the tenant."@en .
+core:Public a core:DataLabel ; skos:inScheme core:DataLabelScheme ; skos:prefLabel "public"@en ;
+    skos:definition "From a published dataset."@en .
+
+### Object properties
+
+core:inTenant a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain core:TenantEntity ; rdfs:range core:Tenant ;
+    rdfs:label "in tenant"@en ; rdfs:comment "The one tenant a record belongs to."@en .
+
+core:assertionKind a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain core:QualifiedStatement ; rdfs:range core:AssertionKind ;
+    rdfs:label "assertion kind"@en ; rdfs:comment "The kind of claim a statement is."@en .
+
+core:dataLabel a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain core:Entity ; rdfs:range core:DataLabel ;
+    rdfs:label "data label"@en ; rdfs:comment "Synthetic, imported or public."@en .
+
+### Data properties
+
+core:identifier a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain core:Entity ; rdfs:range xsd:string ;
+    rdfs:label "identifier"@en ; rdfs:comment "The stable identifier of the record in the platform (a UUID), or the published identifier of a reference record."@en .
+
+core:externalIdentifier a owl:DatatypeProperty ;
+    rdfs:domain core:Entity ; rdfs:range xsd:string ;
+    rdfs:label "external identifier"@en ; rdfs:comment "The identifier the record has in the system it was imported from."@en .
+
+core:name a owl:DatatypeProperty ;
+    rdfs:domain core:Entity ; rdfs:range xsd:string ;
+    rdfs:label "name"@en ; rdfs:comment "Human-readable name."@en .
+
+core:description a owl:DatatypeProperty ;
+    rdfs:domain core:Entity ; rdfs:range xsd:string ;
+    rdfs:label "description"@en ; rdfs:comment "Human-readable description."@en .
+
+core:ownerName a owl:DatatypeProperty ;
+    rdfs:domain core:Entity ; rdfs:range xsd:string ;
+    rdfs:label "owner"@en ; rdfs:comment "The team or person recorded as responsible, as free text. May name a person."@en .
+
+core:criticality a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain core:Entity ; rdfs:range xsd:integer ;
+    rdfs:label "criticality"@en ; rdfs:comment "The tenant's own rating from 1 (lowest) to 5 (highest). Absent means not rated, not low."@en .
+
+core:classification a owl:DatatypeProperty ;
+    rdfs:domain core:Entity ; rdfs:range xsd:string ;
+    rdfs:label "classification"@en ; rdfs:comment "Handling classification given when the record was created."@en .
+
+core:sourceSystem a owl:DatatypeProperty ;
+    rdfs:domain core:Entity ; rdfs:range xsd:string ;
+    rdfs:label "source"@en ; rdfs:comment "Name of the import or connector that supplied the record."@en .
+
+core:createdAt a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain core:Entity ; rdfs:range xsd:dateTime ;
+    rdfs:label "created at"@en ; rdfs:comment "When the platform first stored the record."@en .
+
+core:modifiedAt a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain core:Entity ; rdfs:range xsd:dateTime ;
+    rdfs:label "modified at"@en ; rdfs:comment "When the platform last changed the record."@en .
+
+core:recordVersion a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain core:Entity ; rdfs:range xsd:integer ;
+    rdfs:label "record version"@en ; rdfs:comment "Counter the platform increases on each change."@en .
+
+core:confidence a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain core:QualifiedStatement ; rdfs:range xsd:decimal ;
+    rdfs:label "confidence"@en ; rdfs:comment "A value from 0 to 1 given by whatever produced the statement. It is not a probability unless the producing rule says so."@en .
+
+core:basis a owl:DatatypeProperty ;
+    rdfs:domain core:QualifiedStatement ; rdfs:range xsd:string ;
+    rdfs:label "basis"@en ; rdfs:comment "The rule, matcher or source table a statement rests on."@en .
+
+core:observedAt a owl:DatatypeProperty ;
+    rdfs:domain core:QualifiedStatement ; rdfs:range xsd:dateTime ;
+    rdfs:label "observed at"@en ; rdfs:comment "When the statement was observed or last confirmed."@en .
+
+core:validFrom a owl:DatatypeProperty ;
+    rdfs:domain core:QualifiedStatement ; rdfs:range xsd:dateTime ;
+    rdfs:label "valid from"@en ; rdfs:comment "Start of the period the statement holds for. Not populated by version 1.0.0 of the mappings."@en .
+
+core:validTo a owl:DatatypeProperty ;
+    rdfs:domain core:QualifiedStatement ; rdfs:range xsd:dateTime ;
+    rdfs:label "valid to"@en ; rdfs:comment "End of the period the statement holds for. Not populated by version 1.0.0 of the mappings."@en .
+
+core:reviewStatus a owl:DatatypeProperty ;
+    rdfs:domain core:QualifiedStatement ; rdfs:range xsd:string ;
+    rdfs:label "review status"@en ; rdfs:comment "Outcome of a second person's review of the statement, where the platform requires one."@en .

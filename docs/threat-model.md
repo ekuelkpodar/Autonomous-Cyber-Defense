@@ -121,6 +121,19 @@ Residual: redaction is pattern-based and will miss personal data that does not l
 Not addressed: the OTLP connection has no authentication or TLS configuration of its own (use a
 collector on the same host or private network), and span attributes include the tenant UUID.
 
+### 9. Semantic export (RDF)
+
+| Threat | Mitigation | Verified by |
+|---|---|---|
+| One tenant's records in another's RDF (I) | Mapping queries are constants run on the tenant connection (RLS); every instance IRI carries the tenant id and a shape rejects a resource without its tenant | `test_a_tenants_export_contains_only_its_own_records`; `shp:TenantScopeShape` invalid cases |
+| Arbitrary query execution (E, I) | No SPARQL endpoint; no caller-supplied RDF, shape or query is parsed; competency questions and shapes are files in the repository | `test_semantic_api_is_read_only_scoped_by_role_audited_and_bounded` |
+| An inferred or declared statement read as an observation (T) | Every relationship carries one assertion kind; a finding must be `Inferred`; nothing is produced as `Observed` | `test_mapping_keeps_claim_kinds_apart_and_gives_stable_identifiers`; invalid cases in `ontologies/examples/invalid_cases.yaml` |
+| Memory or CPU exhaustion through a large export (D) | Limits per record kind and per validation, set from a measurement; 413 instead of a partial file | same test |
+| Export leaves unnoticed (R) | `export.create` permission and a `semantic.export` audit entry naming the format | same test |
+
+Not addressed: the export is not signed, and it contains asset names and owners, so the file needs the
+same care as a database extract.
+
 ## Cross-cutting gaps (not yet addressed)
 
 - No TLS termination, encryption at rest, secret manager integration or network egress restriction:

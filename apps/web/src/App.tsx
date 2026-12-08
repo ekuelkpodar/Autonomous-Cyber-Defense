@@ -4,6 +4,7 @@ import { Assets, Events, Findings, Imports, Overview } from "./pages1";
 import { Alerts, Evidence, Incidents, Plans } from "./pages2";
 import { Audit, Capabilities, Connectors, Graph, Risk, Settings } from "./pages3";
 import { Compliance } from "./pages4";
+import { Ontology } from "./pages5";
 import { ErrorBox } from "./ui";
 
 export type Me = { user: { id: string; email: string; display_name: string; role: string }; tenant: { slug: string; name: string; emergency_stop: boolean }; environment: string };
@@ -11,7 +12,7 @@ export type Me = { user: { id: string; email: string; display_name: string; role
 const NAV: [string, string, (p: { me: Me; arg?: string }) => JSX.Element][] = [
   ["overview", "Overview", Overview], ["alerts", "Alert triage", Alerts], ["incidents", "Incidents", Incidents],
   ["assets", "Assets", Assets], ["findings", "Exposure queue", Findings], ["events", "Event search", Events],
-  ["graph", "Graph explorer", Graph], ["risk", "Risk and simulation", Risk], ["plans", "Plans and approval", Plans],
+  ["graph", "Graph explorer", Graph], ["ontology", "Ontology explorer", Ontology], ["risk", "Risk and simulation", Risk], ["plans", "Plans and approval", Plans],
   ["compliance", "Controls and obligations", Compliance], ["evidence", "Evidence", Evidence], ["imports", "Imports", Imports], ["connectors", "Connectors", Connectors],
   ["audit", "Audit", Audit], ["capabilities", "Capability registry", Capabilities], ["settings", "Settings", Settings],
 ];

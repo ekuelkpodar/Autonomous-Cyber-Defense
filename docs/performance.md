@@ -150,6 +150,22 @@ What this says:
   process) and 60 of 1,312 (four) were waiting or in progress. Before the projection was scoped it was
   52 of 94 and 102 of 242, because every event import triggered a projection of the whole tenant.
 
+## RDF export and validation
+
+Measured once on 2026-12-08 on the 10,000-asset synthetic tenant (`scripts/rdf_export.py`, one process):
+
+| Step | Result |
+|---|---|
+| Triples | 479,771 |
+| Build the graph from PostgreSQL | 16.0 s |
+| N-Triples | 3.6 s, 87.5 MB |
+| Turtle | 18.9 s, 30.3 MB |
+| SHACL validation | 243.2 s, conforms |
+| Peak memory | 1,215 MB |
+
+This is why the API refuses an export above 2,000 records of one kind and validation above 20,000
+triples. One run, one machine; no repeat and no concurrent load.
+
 ## What this does not show
 
 - A realistic deployment: clients on other machines, several tenants competing, longer runs, or

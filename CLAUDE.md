@@ -70,3 +70,9 @@
 - A control-to-countermeasure link (`control_countermeasures`) is the tenant's statement of intent, accepted by a
   second person. Show the linked control's derived status next to it; never store a status on the link and
   never word it as coverage. A rule that resembles no technique stays unmapped, with the reason in `technique_note`.
+- Semantic layer (`packages/semantic`, `ontologies/`): the RDF view is built from PostgreSQL on request and
+  never stored; mapping queries are constants run on the tenant connection. Never parse RDF, shapes or
+  SPARQL supplied by a caller, and add no SPARQL endpoint. Every relationship carries one assertion kind:
+  never emit an inferred or declared statement as `Observed`. "Not validated" is `conforms: None`, not a
+  pass. The modules are drafts with a placeholder namespace and claim no alignment with a published
+  ontology; changing a mapping needs a new `MAPPING_VERSION`. `make ontology-validate` after any change.

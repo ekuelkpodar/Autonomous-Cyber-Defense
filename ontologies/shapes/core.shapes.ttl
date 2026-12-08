@@ -1,0 +1,55 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix core: <urn:acip:ont:core#> .
+@prefix asset: <urn:acip:ont:asset#> .
+@prefix vuln: <urn:acip:ont:vulnerability#> .
+@prefix svc: <urn:acip:ont:service#> .
+@prefix ev: <urn:acip:ont:evidence#> .
+@prefix ctl: <urn:acip:ont:control#> .
+@prefix shp: <urn:acip:ont:shapes#> .
+
+# Shapes every tenant record and every assertion must satisfy.
+
+shp:TenantShape a sh:NodeShape ;
+    sh:targetClass core:Tenant ;
+    sh:property [ sh:path core:identifier ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+                  sh:message "A tenant has exactly one identifier." ] .
+
+shp:TenantScopeShape a sh:NodeShape ;
+    sh:targetClass asset:Asset , asset:SoftwareComponent , vuln:VulnerabilityFinding , svc:BusinessService ,
+                   ev:Evidence , ctl:SecurityControl ;
+    sh:property [ sh:path core:inTenant ; sh:minCount 1 ; sh:maxCount 1 ; sh:class core:Tenant ;
+                  sh:message "A tenant record belongs to exactly one tenant." ] ;
+    sh:property [ sh:path core:identifier ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+                  sh:pattern "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" ;
+                  sh:message "A tenant record has exactly one UUID identifier." ] ;
+    sh:property [ sh:path core:createdAt ; sh:maxCount 1 ; sh:datatype xsd:dateTime ] ;
+    sh:property [ sh:path core:modifiedAt ; sh:maxCount 1 ; sh:datatype xsd:dateTime ] ;
+    sh:property [ sh:path core:criticality ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 1 ; sh:maxInclusive 5 ;
+                  sh:message "Criticality is a whole number from 1 to 5." ] ;
+    sh:property [ sh:path core:dataLabel ; sh:maxCount 1 ; sh:in ( core:Synthetic core:Imported core:Public ) ;
+                  sh:message "The data label is synthetic, imported or public." ] .
+
+shp:AssertionShape a sh:NodeShape ;
+    sh:targetClass core:Assertion ;
+    sh:property [ sh:path rdf:subject ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path rdf:predicate ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path rdf:object ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path core:assertionKind ; sh:minCount 1 ; sh:maxCount 1 ;
+                  sh:in ( core:Observed core:ImportedClaim core:Declared core:Inferred core:Hypothesis core:Simulated core:Verified core:Disputed ) ;
+                  sh:message "An assertion states exactly one kind of claim." ] ;
+    sh:property [ sh:path core:confidence ; sh:maxCount 1 ; sh:datatype xsd:decimal ; sh:minInclusive 0 ; sh:maxInclusive 1 ;
+                  sh:message "Confidence is a decimal from 0 to 1." ] ;
+    sh:property [ sh:path core:inTenant ; sh:minCount 1 ; sh:maxCount 1 ; sh:class core:Tenant ;
+                  sh:message "An assertion belongs to exactly one tenant." ] .
+
+# A relationship that is only ever declared or imported must not be exported as observed or verified.
+shp:DeclaredRelationshipShape a sh:NodeShape ;
+    sh:targetClass core:Assertion ;
+    sh:sparql [ sh:message "Dependencies, support, scope and evidence links are declared; they are never observed or verified." ;
+        sh:select """SELECT $this WHERE { $this <http://www.w3.org/1999/02/22-rdf-syntax-ns#predicate> ?p ;
+                                                <urn:acip:ont:core#assertionKind> ?k .
+                     FILTER (?p IN (<urn:acip:ont:service#dependsOn>, <urn:acip:ont:service#supports>, <urn:acip:ont:control#appliesTo>,
+                                    <urn:acip:ont:control#supports>, <urn:acip:ont:control#contradicts>))
+                     FILTER (?k != <urn:acip:ont:core#Declared>) }""" ] .

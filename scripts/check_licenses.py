@@ -24,10 +24,13 @@ STRONG_COPYLEFT = [("GPL", r"\bGPL|GNU General Public")]
 PERMISSIVE = [("MIT", r"\bMIT\b"), ("Apache", r"Apache"), ("BSD", r"\bBSD|0BSD"), ("ISC", r"\bISC\b"),
               ("PSF", r"\bPSF|Python Software Foundation"), ("Unlicense", r"Unlicense|Public Domain|\bCC0"),
               ("Zlib", r"\bZlib\b"), ("HPND", r"\bHPND|Historical Permission"), ("BlueOak", r"BlueOak"),
-              ("CC-BY", r"\bCC-BY-[34]")]
+              ("CC-BY", r"\bCC-BY-[34]"), ("W3C", r"\bW3C-(19980720|20021231|20150513)\b")]
 
 # Packages whose metadata declares no usable licence, checked by hand. name -> (licence, where it was checked).
-REVIEWED: dict[str, tuple[str, str]] = {}
+REVIEWED: dict[str, tuple[str, str]] = {
+    # Pulled in by pyshacl; its classifier says only "OSI Approved". Permissive, needs the notice kept with copies.
+    "owlrl": ("W3C-20150513", "License field of the package metadata and the LICENSE.txt shipped in the wheel (7.6.2)"),
+}
 
 
 def classify(text: str | None) -> tuple[str, str]:

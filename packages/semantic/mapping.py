@@ -1,0 +1,303 @@
+"""Deterministic mapping between PostgreSQL records and RDF.
+
+The tables below are the whole mapping: which query supplies a kind of entity, which class it
+becomes and which column becomes which property. Queries are constants and run on the caller's
+tenant connection, so row-level security decides what they return. Nothing is taken from a caller.
+
+A relationship is exported twice: as a plain triple, and as a ``core:Assertion`` saying what kind
+of claim it is. The kind is fixed per relationship here and is never upgraded.
+"""
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from typing import Any
+from urllib.parse import quote
+from uuid import UUID
+
+from rdflib import RDF, XSD, Graph, Literal, URIRef
+
+from packages.semantic.registry import STANDARD_PREFIXES, prefixes
+
+MAPPING_VERSION = "semantic-mapping-1.0"
+INSTANCE_BASE = "urn:acip:tenant:"
+REFERENCE_BASE = "urn:acip:ref:"
+
+
+def iri(curie: str) -> URIRef:
+    p, local = curie.split(":", 1)
+    return URIRef({**prefixes(), **STANDARD_PREFIXES}[p] + local)
+
+
+def tenant_iri(tenant_id: Any) -> URIRef:
+    return URIRef(f"{INSTANCE_BASE}{UUID(str(tenant_id))}")
+
+
+def entity_iri(tenant_id: Any, kind: str, entity_id: Any) -> URIRef:
+    return URIRef(f"{INSTANCE_BASE}{UUID(str(tenant_id))}:{kind}:{UUID(str(entity_id))}")
+
+
+def reference_iri(kind: str, external_id: str) -> URIRef:
+    return URIRef(f"{REFERENCE_BASE}{kind}:{quote(external_id, safe='')}")
+
+
+def assertion_iri(tenant_id: Any, s: URIRef, p: URIRef, o: URIRef) -> URIRef:
+    digest = hashlib.sha256(f"{s} {p} {o}".encode()).hexdigest()[:32]
+    return URIRef(f"{INSTANCE_BASE}{UUID(str(tenant_id))}:assertion:{digest}")
+
+
+@dataclass(frozen=True)
+class Field:
+    column: str
+    prop: str
+    datatype: str = "string"            # string, integer, decimal, boolean, dateTime, date, anyURI, strings, concept
+    concepts: tuple[tuple[str, str], ...] = ()     # stored value -> concept curie, for datatype "concept"
+
+
+@dataclass(frozen=True)
+class EntityMap:
+    kind: str
+    cls: str
+    table: str
+    sql: str
+    fields: tuple[Field, ...]
+    scope: str = "tenant"               # tenant, or reference (shared, no tenant)
+    key: str = "id"                     # column that identifies the record
+    assertion_kind: str | None = None   # for entities that are themselves a qualified statement
+    links: tuple[tuple[str, str, str], ...] = ()   # (column holding an id, property, kind of the target)
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class RelationMap:
+    name: str
+    predicate: str
+    src_kind: str
+    dst_kind: str
+    assertion_kind: str
+    table: str
+    sql: str                            # returns src, dst and optionally confidence, basis, observed_at, review_status
+    qualifiers: tuple[Field, ...] = ()
+    note: str = ""
+
+
+COMMON = (Field("created_at", "core:createdAt", "dateTime"), Field("updated_at", "core:modifiedAt", "dateTime"),
+          Field("version", "core:recordVersion", "integer"), Field("source", "core:sourceSystem"))
+DATA_LABEL = Field("data_label", "core:dataLabel", "concept", (("synthetic", "core:Synthetic"), ("imported", "core:Imported")))
+LIVE_COMPONENT = "c.removed_at IS NULL"
+
+ENTITIES: tuple[EntityMap, ...] = (
+    EntityMap("asset", "asset:Asset", "assets",
+              """SELECT id, external_id, name, asset_type, environment, owner, criticality, lifecycle, tags, internet_exposed,
+                        safety_class, data_label, provenance->>'source' AS source, created_at, updated_at, version
+                 FROM assets ORDER BY id LIMIT :lim""",
+              (Field("external_id", "core:externalIdentifier"), Field("name", "core:name"), Field("asset_type", "asset:assetType"),
+               Field("environment", "asset:environment"), Field("owner", "core:ownerName"),
+               Field("criticality", "core:criticality", "integer"), Field("lifecycle", "asset:lifecycle"),
+               Field("tags", "asset:tag", "strings"), Field("internet_exposed", "asset:internetExposed", "boolean"),
+               Field("safety_class", "asset:safetyClass", "concept",
+                     (("standard", "asset:Standard"), ("ot", "asset:OperationalTechnology"), ("safety_critical", "asset:SafetyCritical"))),
+               DATA_LABEL, *COMMON)),
+    EntityMap("component", "asset:SoftwareComponent", "software_components",
+              f"""SELECT c.id, c.name, c.vendor, c.product, c.component_version, c.purl, c.cpe,
+                         c.provenance->>'source' AS source, c.created_at, c.updated_at, c.version
+                  FROM software_components c WHERE {LIVE_COMPONENT} ORDER BY c.id LIMIT :lim""",
+              (Field("name", "core:name"), Field("vendor", "asset:vendor"), Field("product", "asset:product"),
+               Field("component_version", "asset:componentVersion"), Field("purl", "asset:purl"), Field("cpe", "asset:cpe"), *COMMON),
+              note="Components an import has since marked as removed are left out, with their findings."),
+    EntityMap("service", "svc:BusinessService", "business_services",
+              """SELECT id, external_id, name, owner, criticality, rto_minutes, rpo_minutes, data_label,
+                        provenance->>'source' AS source, created_at, updated_at, version
+                 FROM business_services ORDER BY id LIMIT :lim""",
+              (Field("external_id", "core:externalIdentifier"), Field("name", "core:name"), Field("owner", "core:ownerName"),
+               Field("criticality", "core:criticality", "integer"), Field("rto_minutes", "svc:rtoMinutes", "integer"),
+               Field("rpo_minutes", "svc:rpoMinutes", "integer"), DATA_LABEL, *COMMON)),
+    EntityMap("vulnerability", "vuln:Vulnerability", "vulnerabilities",
+              f"""SELECT v.external_id, v.title, v.description, v.cvss_score, v.cvss_vector, v.epss, v.epss_date, v.kev_listed,
+                         v.aliases, v.namespace
+                  FROM vulnerabilities v WHERE v.id IN (
+                    SELECT f.vulnerability_id FROM vulnerability_findings f JOIN software_components c ON c.id = f.component_id
+                    WHERE {LIVE_COMPONENT})
+                  ORDER BY v.external_id LIMIT :lim""",
+              (Field("title", "core:name"), Field("description", "core:description"), Field("cvss_score", "vuln:cvssScore", "decimal"),
+               Field("cvss_vector", "vuln:cvssVector"), Field("epss", "vuln:epssScore", "decimal"),
+               Field("epss_date", "vuln:epssDate", "date"), Field("kev_listed", "vuln:knownExploited", "boolean"),
+               Field("aliases", "vuln:alias", "strings"),
+               Field("namespace", "core:dataLabel", "concept", (("public", "core:Public"), ("synthetic", "core:Synthetic")))),
+              scope="reference", key="external_id",
+              note="Only the vulnerability records this tenant's findings refer to. The loaded reference data is a subset."),
+    EntityMap("finding", "vuln:VulnerabilityFinding", "vulnerability_findings",
+              f"""SELECT f.id, f.asset_id, f.component_id, v.external_id AS vulnerability, f.match_basis, f.confidence, f.status,
+                         f.first_seen, f.last_seen, f.created_at, f.updated_at, f.version
+                  FROM vulnerability_findings f JOIN vulnerabilities v ON v.id = f.vulnerability_id
+                  JOIN software_components c ON c.id = f.component_id
+                  WHERE {LIVE_COMPONENT} ORDER BY f.id LIMIT :lim""",
+              (Field("match_basis", "core:basis"), Field("confidence", "core:confidence", "decimal"),
+               Field("status", "vuln:findingStatus", "concept",
+                     (("candidate", "vuln:Candidate"), ("open", "vuln:Open"), ("resolved", "vuln:Resolved"),
+                      ("false_positive", "vuln:FalsePositive"))),
+               Field("first_seen", "vuln:firstSeen", "dateTime"), Field("last_seen", "vuln:lastSeen", "dateTime"),
+               Field("created_at", "core:createdAt", "dateTime"), Field("updated_at", "core:modifiedAt", "dateTime"),
+               Field("version", "core:recordVersion", "integer")),
+              assertion_kind="core:Inferred",
+              links=(("asset_id", "vuln:onAsset", "asset"), ("component_id", "vuln:affectsComponent", "component"),
+                     ("vulnerability", "vuln:referencesVulnerability", "vulnerability")),
+              note="A finding is the matcher's inference. It is exported as inferred whatever its status."),
+    EntityMap("evidence", "ev:Evidence", "evidence",
+              """SELECT id, uri, sha256, collected_at, classification, valid_until, description, size_bytes,
+                        provenance->>'source' AS source, created_at, updated_at, version
+                 FROM evidence ORDER BY id LIMIT :lim""",
+              (Field("uri", "ev:locator"), Field("sha256", "ev:sha256"), Field("collected_at", "ev:collectedAt", "dateTime"),
+               Field("classification", "core:classification"), Field("valid_until", "ev:validUntil", "dateTime"),
+               Field("description", "core:description"), Field("size_bytes", "ev:sizeBytes", "integer"), *COMMON),
+              note="The custody trail and the content are not exported."),
+    EntityMap("control", "ctl:SecurityControl", "controls",
+              """SELECT id, framework, framework_version, control_ref, title, description, source_url, owner, data_label,
+                        provenance->>'source' AS source, created_at, updated_at, version
+                 FROM controls ORDER BY id LIMIT :lim""",
+              (Field("framework", "ctl:framework"), Field("framework_version", "ctl:frameworkVersion"),
+               Field("control_ref", "ctl:controlRef"), Field("title", "core:name"), Field("description", "core:description"),
+               Field("source_url", "ctl:sourceUrl", "anyURI"), Field("owner", "core:ownerName"), DATA_LABEL, *COMMON),
+              note="The evidence status is derived when the export is made and added as ctl:statusAtExport; it is not a column."),
+)
+
+RELATIONS: tuple[RelationMap, ...] = (
+    RelationMap("hosts", "asset:hosts", "asset", "component", "core:ImportedClaim", "software_components",
+                f"""SELECT c.asset_id AS src, c.id AS dst, c.provenance->>'source' AS basis, c.updated_at AS observed_at
+                    FROM software_components c WHERE {LIVE_COMPONENT} ORDER BY c.id LIMIT :lim""",
+                note="Stated by an inventory or SBOM import; the platform did not inspect the asset."),
+    RelationMap("supports", "svc:supports", "asset", "service", "core:Declared", "asset_services",
+                "SELECT asset_id AS src, service_id AS dst, 'asset_services' AS basis FROM asset_services ORDER BY id LIMIT :lim"),
+    RelationMap("depends_on", "svc:dependsOn", "service", "service", "core:Declared", "service_dependencies",
+                """SELECT service_id AS src, depends_on_id AS dst, confidence, 'service_dependencies' AS basis,
+                          dependency_type, redundant FROM service_dependencies ORDER BY id LIMIT :lim""",
+                (Field("dependency_type", "svc:dependencyType"), Field("redundant", "svc:redundant", "boolean")),
+                note="Confidence is the value given with the declaration."),
+    RelationMap("applies_to", "ctl:appliesTo", "control", "asset", "core:Declared", "control_assets",
+                "SELECT control_id AS src, asset_id AS dst, 'control_assets' AS basis FROM control_assets ORDER BY id LIMIT :lim",
+                note="Scope, not deployment."),
+    RelationMap("evidence_supports", "ctl:supports", "evidence", "control", "core:Declared", "control_evidence",
+                """SELECT evidence_id AS src, control_id AS dst, 'control_evidence' AS basis, reviewed_at AS observed_at, review_status
+                   FROM control_evidence WHERE review_status = 'accepted' AND result = 'pass' ORDER BY id LIMIT :lim""",
+                note="Only links a second person accepted. Accepted evidence is not proof that the control works."),
+    RelationMap("evidence_contradicts", "ctl:contradicts", "evidence", "control", "core:Declared", "control_evidence",
+                """SELECT evidence_id AS src, control_id AS dst, 'control_evidence' AS basis, reviewed_at AS observed_at, review_status
+                   FROM control_evidence WHERE review_status = 'accepted' AND result = 'fail' ORDER BY id LIMIT :lim""",
+                note="Only links a second person accepted."),
+)
+
+ENTITY_BY_KIND = {e.kind: e for e in ENTITIES}
+STATUS_CONCEPTS = {"not_assessed": "ctl:NotAssessed", "unknown": "ctl:Unknown", "pass": "ctl:Pass", "fail": "ctl:Fail",
+                   "exception": "ctl:Exception", "expired": "ctl:Expired"}
+_XSD = {"string": XSD.string, "integer": XSD.integer, "decimal": XSD.decimal, "boolean": XSD.boolean,
+        "dateTime": XSD.dateTime, "date": XSD.date, "anyURI": XSD.anyURI}
+
+
+def _literal(value: Any, datatype: str) -> Literal:
+    if datatype == "dateTime":
+        dt = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+        return Literal(dt.astimezone(UTC).isoformat(timespec="microseconds"), datatype=XSD.dateTime)
+    if datatype == "date":
+        return Literal(value.isoformat() if isinstance(value, date) else str(value), datatype=XSD.date)
+    if datatype == "decimal":
+        return Literal(format(Decimal(str(value)).normalize(), "f"), datatype=XSD.decimal)
+    if datatype == "boolean":
+        return Literal("true" if value else "false", datatype=XSD.boolean)
+    if datatype == "integer":
+        return Literal(str(int(value)), datatype=XSD.integer)
+    # A plain literal is an xsd:string in RDF 1.1; writing it plain keeps SPARQL string matches simple.
+    return Literal(str(value)) if datatype == "string" else Literal(str(value), datatype=_XSD[datatype])
+
+
+def field_triples(subject: URIRef, f: Field, value: Any) -> list[tuple[URIRef, URIRef, Any]]:
+    """Triples for one column value. A missing value produces nothing: absence stays absence."""
+    if value is None or value == "" or value == []:
+        return []
+    p = iri(f.prop)
+    if f.datatype == "strings":
+        return [(subject, p, Literal(str(v))) for v in sorted({str(v) for v in value})]
+    if f.datatype == "concept":
+        concept = dict(f.concepts).get(str(value))
+        if concept is None:
+            raise ValueError(f"{f.column}={value!r} has no concept in mapping {MAPPING_VERSION}")
+        return [(subject, p, iri(concept))]
+    return [(subject, p, _literal(value, f.datatype))]
+
+
+def subject_for(tenant_id: Any, m: EntityMap, row: dict[str, Any]) -> URIRef:
+    return reference_iri(m.kind, row[m.key]) if m.scope == "reference" else entity_iri(tenant_id, m.kind, row[m.key])
+
+
+def target_for(tenant_id: Any, kind: str, value: Any) -> URIRef:
+    m = ENTITY_BY_KIND[kind]
+    return reference_iri(kind, str(value)) if m.scope == "reference" else entity_iri(tenant_id, kind, value)
+
+
+def entity_triples(tenant_id: Any, m: EntityMap, row: dict[str, Any]) -> list[tuple[URIRef, URIRef, Any]]:
+    s = subject_for(tenant_id, m, row)
+    out: list[tuple[URIRef, URIRef, Any]] = [(s, RDF.type, iri(m.cls)),
+                                             (s, iri("core:identifier"), Literal(str(row[m.key])))]
+    if m.scope == "tenant":
+        out.append((s, iri("core:inTenant"), tenant_iri(tenant_id)))
+    if m.assertion_kind:
+        out.append((s, iri("core:assertionKind"), iri(m.assertion_kind)))
+    for f in m.fields:
+        out += field_triples(s, f, row.get(f.column))
+    for column, prop, kind in m.links:
+        out.append((s, iri(prop), target_for(tenant_id, kind, row[column])))
+    return out
+
+
+def relation_triples(tenant_id: Any, r: RelationMap, row: dict[str, Any]) -> list[tuple[URIRef, URIRef, Any]]:
+    s, o, p = target_for(tenant_id, r.src_kind, row["src"]), target_for(tenant_id, r.dst_kind, row["dst"]), iri(r.predicate)
+    a = assertion_iri(tenant_id, s, p, o)
+    out: list[tuple[URIRef, URIRef, Any]] = [
+        (s, p, o), (a, RDF.type, iri("core:Assertion")), (a, RDF.subject, s), (a, RDF.predicate, p), (a, RDF.object, o),
+        (a, iri("core:assertionKind"), iri(r.assertion_kind)), (a, iri("core:inTenant"), tenant_iri(tenant_id))]
+    for column, prop, dt in (("confidence", "core:confidence", "decimal"), ("basis", "core:basis", "string"),
+                             ("observed_at", "core:observedAt", "dateTime"), ("review_status", "core:reviewStatus", "string")):
+        out += field_triples(a, Field(column, prop, dt), row.get(column))
+    for f in r.qualifiers:
+        out += field_triples(a, f, row.get(f.column))
+    return out
+
+
+def record_from_graph(g: Graph, m: EntityMap, subject: URIRef) -> dict[str, Any]:
+    """The inverse of ``entity_triples`` for the mapped columns: what the graph says about one record,
+    in the stored representation. Used to test that the mapping loses and invents nothing."""
+    out: dict[str, Any] = {m.key: str(g.value(subject, iri("core:identifier")))}
+    for f in m.fields:
+        values = sorted(g.objects(subject, iri(f.prop)), key=str)
+        if f.datatype == "strings":
+            out[f.column] = [str(v) for v in values]
+        elif not values:
+            out[f.column] = None
+        elif f.datatype == "concept":
+            out[f.column] = {iri(c): stored for stored, c in f.concepts}[values[0]]
+        else:
+            out[f.column] = values[0].toPython()
+    for column, prop, _ in m.links:
+        out[column] = str(g.value(subject, iri(prop))).rsplit(":", 1)[-1]
+    return out
+
+
+def describe() -> dict[str, Any]:
+    """The mapping as data, for the API, the console and the mapping guide."""
+    return {
+        "version": MAPPING_VERSION,
+        "instance_iri_patterns": {"tenant": f"{INSTANCE_BASE}{{tenant}}", "tenant_entity": f"{INSTANCE_BASE}{{tenant}}:{{kind}}:{{id}}",
+                                  "reference_entity": f"{REFERENCE_BASE}{{kind}}:{{published identifier}}",
+                                  "assertion": f"{INSTANCE_BASE}{{tenant}}:assertion:{{hash of subject, predicate, object}}"},
+        "entities": [{"kind": m.kind, "class": m.cls, "table": m.table, "scope": m.scope, "assertion_kind": m.assertion_kind,
+                      "note": m.note,
+                      "fields": [{"column": f.column, "property": f.prop, "datatype": f.datatype,
+                                  "concepts": dict(f.concepts) or None} for f in m.fields],
+                      "links": [{"column": c, "property": p, "target": k} for c, p, k in m.links]} for m in ENTITIES],
+        "relationships": [{"name": r.name, "predicate": r.predicate, "from": r.src_kind, "to": r.dst_kind, "table": r.table,
+                           "assertion_kind": r.assertion_kind, "note": r.note,
+                           "qualifiers": [{"column": f.column, "property": f.prop} for f in r.qualifiers]} for r in RELATIONS],
+        "not_mapped": ["identities", "events", "alerts", "incidents", "action plans", "obligations", "techniques", "countermeasures",
+                       "risk assessments", "agent runs"],
+    }

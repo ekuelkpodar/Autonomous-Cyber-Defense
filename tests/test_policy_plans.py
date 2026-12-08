@@ -258,7 +258,7 @@ def test_api_contract_errors_pagination_and_catalogs(tenant_a):
     assert len(tenant_a.get("/events", params={"event_class": "authentication", "outcome": "failure"}).json()["items"]) == 6
     caps = tenant_a.get("/capabilities").json()["items"]
     assert len(caps) == 100 and {c["status"] for c in caps} == {"planned", "fixture-only"}
-    assert sum(c["status"] != "planned" for c in caps) == 20
+    assert sum(c["status"] != "planned" for c in caps) == 21
     assert all(c["implementation"] and c["acceptance_tests"] for c in caps if c["status"] != "planned")
     tools = tenant_a.get("/tools").json()["items"]
     assert len(tools) == 100 and [t["name"] for t in tools if t["integration_status"] != "planned"] == ["Known Exploited Vulnerabilities (KEV)", "MITRE ATT&CK", "MITRE D3FEND", "Neo4j", "NIST National Vulnerability Database"]

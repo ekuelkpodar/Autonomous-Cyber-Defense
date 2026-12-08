@@ -1,0 +1,25 @@
+# Competency questions
+
+A competency question is something the ontology must be able to answer. Each one below is a SPARQL
+query in `ontologies/competency_questions.yaml` with the answer expected on the example data in
+`ontologies/examples/valid.ttl`. `make ontology-validate` runs them all; a test also runs several on
+a seeded tenant. The API runs none of them and accepts no SPARQL.
+
+| ID | Module | Question |
+|---|---|---|
+| CQ-01 | asset | Which assets does the tenant have, and what is each one's safety class? |
+| CQ-02 | vulnerability | Which open findings refer to a vulnerability listed as known exploited, and on which asset? |
+| CQ-03 | vulnerability | Is any finding recorded as anything other than an inference? (must be none) |
+| CQ-04 | service | Which business services does an asset support, directly or through declared dependencies? |
+| CQ-05 | service | Which declared dependencies have no stated alternative? |
+| CQ-06 | control | Which controls in scope for an asset do not have a pass status? |
+| CQ-07 | evidence | Which evidence items support or contradict which control, and with what digest? |
+| CQ-08 | core | How many relationships of each kind of claim does the export contain? |
+| CQ-09 | core | Does every tenant record belong to the one tenant of the export? (violations must be none) |
+| CQ-10 | asset | Which operational-technology or safety-critical assets have an open finding? |
+
+Not answerable yet, because the records are not mapped: questions about incidents, alerts, events,
+identities and access, obligations, techniques and countermeasures, risk and simulation.
+
+CQ-04 follows `svc:dependsOn` transitively in the query. The ontology does not declare the property
+transitive: a path is something computed, not something the tenant declared.

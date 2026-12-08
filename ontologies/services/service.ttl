@@ -1,0 +1,44 @@
+@prefix svc: <urn:acip:ont:service#> .
+@prefix asset: <urn:acip:ont:asset#> .
+@prefix core: <urn:acip:ont:core#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+
+<urn:acip:ont:service> a owl:Ontology ;
+    owl:versionIRI <urn:acip:ont:service:1.0.0> ;
+    owl:versionInfo "1.0.0" ;
+    owl:imports <urn:acip:ont:core> , <urn:acip:ont:asset> ;
+    dcterms:title "ACIP business service ontology"@en ;
+    dcterms:description "Business services, the assets that support them and the dependencies between services. All of it is declared by the tenant; none of it is observed."@en ;
+    dcterms:source "Tables business_services, asset_services and service_dependencies."@en .
+
+svc:BusinessService a owl:Class ;
+    rdfs:subClassOf core:TenantEntity ;
+    rdfs:label "Business service"@en ;
+    rdfs:comment "Something the organisation provides or relies on, as named by the tenant."@en .
+
+svc:supports a owl:ObjectProperty ;
+    rdfs:domain asset:Asset ; rdfs:range svc:BusinessService ;
+    rdfs:label "supports"@en ; rdfs:comment "The tenant declares that the asset supports the service."@en .
+
+svc:dependsOn a owl:ObjectProperty ;
+    rdfs:domain svc:BusinessService ; rdfs:range svc:BusinessService ;
+    rdfs:label "depends on"@en ; rdfs:comment "The tenant declares that the first service needs the second. Direction: dependent to dependency. Not transitive in this ontology; paths are computed, not asserted."@en .
+
+svc:rtoMinutes a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain svc:BusinessService ; rdfs:range xsd:integer ;
+    rdfs:label "recovery time objective (minutes)"@en ; rdfs:comment "The tenant's target, not a measured recovery time."@en .
+
+svc:rpoMinutes a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain svc:BusinessService ; rdfs:range xsd:integer ;
+    rdfs:label "recovery point objective (minutes)"@en ; rdfs:comment "The tenant's target, not a measured value."@en .
+
+svc:dependencyType a owl:DatatypeProperty ;
+    rdfs:domain core:Assertion ; rdfs:range xsd:string ;
+    rdfs:label "dependency type"@en ; rdfs:comment "Type of a declared dependency, for example runtime. Stated on the assertion about a dependsOn relationship."@en .
+
+svc:redundant a owl:DatatypeProperty ;
+    rdfs:domain core:Assertion ; rdfs:range xsd:boolean ;
+    rdfs:label "redundant"@en ; rdfs:comment "The tenant declares that an alternative exists for this dependency. Stated on the assertion; not tested by the platform."@en .

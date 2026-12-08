@@ -1,0 +1,132 @@
+"""Tenant-scoped RDF export and SHACL validation.
+
+The graph is built from the caller's tenant connection on every call and kept nowhere. Its
+content hash is taken over sorted N-Triples, so it is the same for every serialisation of the
+same data. Validation never repairs anything: it reports.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime
+from typing import Any
+
+from pyshacl import validate as shacl_validate
+from rdflib import RDF, Graph, URIRef
+from sqlalchemy import Connection
+
+from packages.compliance.service import list_controls
+from packages.core.db import rows
+from packages.semantic import mapping as mp
+from packages.semantic.registry import STANDARD_PREFIXES, curie, ontology_graph, prefixes, shapes_graph
+
+FORMATS = {"turtle": "text/turtle", "json-ld": "application/ld+json", "nt": "application/n-triples"}
+# Limits for a request, from one measurement (docs/performance.md): a 10,000-asset tenant is about
+# 480,000 triples, takes 16 s to build, 4 minutes and 1.2 GB to validate. scripts/rdf_export.py has no limit.
+MAX_ENTITIES_PER_KIND = 2_000
+MAX_VALIDATE_TRIPLES = 20_000
+MAX_REPORTED_RESULTS = 200
+SH = STANDARD_PREFIXES["sh"]
+NOTE = ("The export is a view of this tenant's records at one moment. It contains only what the mapping covers, "
+        "keeps every relationship's kind of claim, and is not a statement that the records are correct.")
+
+
+class ExportTooLarge(Exception):
+    def __init__(self, kind: str, limit: int):
+        super().__init__(f"more than {limit} {kind} records")
+        self.kind, self.limit = kind, limit
+
+
+def build_graph(conn: Connection, tenant: dict[str, Any], now: datetime | None = None,
+                max_per_kind: int | None = MAX_ENTITIES_PER_KIND) -> tuple[Graph, dict[str, Any]]:
+    """Every mapped record of the connection's tenant as one RDF graph, with counts per kind."""
+    tid = str(tenant["id"])
+    lim = (max_per_kind + 1) if max_per_kind else 2_000_000_000
+    g = Graph()
+    for p, ns in {**prefixes(), **STANDARD_PREFIXES}.items():
+        g.bind(p, ns)
+    t = mp.tenant_iri(tid)
+    g.add((t, RDF.type, mp.iri("core:Tenant")))
+    for triple in mp.field_triples(t, mp.Field("id", "core:identifier"), tid) + mp.field_triples(
+            t, mp.Field("slug", "core:externalIdentifier"), tenant.get("slug")) + mp.field_triples(
+            t, mp.Field("name", "core:name"), tenant.get("name")):
+        g.add(triple)
+    counts: dict[str, int] = {}
+    for m in mp.ENTITIES:
+        found = rows(conn, m.sql, lim=lim)
+        if max_per_kind and len(found) > max_per_kind:
+            raise ExportTooLarge(m.kind, max_per_kind)
+        counts[m.kind] = len(found)
+        for row in found:
+            for triple in mp.entity_triples(tid, m, row):
+                g.add(triple)
+    # Control status is derived here, as everywhere else, and never read from a column.
+    for c in list_controls(conn, now):
+        s = mp.entity_iri(tid, "control", c["id"])
+        g.add((s, mp.iri("ctl:statusAtExport"), mp.iri(mp.STATUS_CONCEPTS[c["status"]])))
+        for triple in mp.field_triples(s, mp.Field("rules_version", "ctl:statusRulesVersion"), c["rules_version"]):
+            g.add(triple)
+    relations: dict[str, int] = {}
+    for r in mp.RELATIONS:
+        found = rows(conn, r.sql, lim=lim)
+        if max_per_kind and len(found) > max_per_kind:
+            raise ExportTooLarge(r.name, max_per_kind)
+        relations[r.name] = len(found)
+        for row in found:
+            for triple in mp.relation_triples(tid, r, row):
+                g.add(triple)
+    stats = {"tenant_id": tid, "mapping_version": mp.MAPPING_VERSION, "entities": counts, "relationships": relations,
+             "triples": len(g), "content_sha256": content_hash(g)}
+    return g, stats
+
+
+def ntriples(g: Graph) -> str:
+    lines = sorted(ln for ln in g.serialize(format="nt").splitlines() if ln.strip())
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+def content_hash(g: Graph) -> str:
+    return hashlib.sha256(ntriples(g).encode()).hexdigest()
+
+
+def serialize(g: Graph, fmt: str) -> str:
+    """Deterministic text for a graph: the same graph always gives the same bytes."""
+    if fmt == "nt":
+        return ntriples(g)
+    if fmt == "turtle":
+        return g.serialize(format="turtle")
+    if fmt == "json-ld":
+        context = {**prefixes(), **{k: STANDARD_PREFIXES[k] for k in ("rdf", "xsd")}}
+        doc = json.loads(g.serialize(format="json-ld", context=context, auto_compact=True))
+        if "@graph" in doc:
+            doc["@graph"] = sorted(doc["@graph"], key=lambda n: n.get("@id", ""))
+        return json.dumps(doc, indent=1, sort_keys=True, ensure_ascii=False) + "\n"
+    raise ValueError(f"unknown format {fmt!r}")
+
+
+def validate_graph(g: Graph) -> dict[str, Any]:
+    """Check a data graph against every shipped shape. ``conforms`` is None when nothing was checked."""
+    out: dict[str, Any] = {"validated": False, "conforms": None, "triples": len(g), "results": [], "result_count": 0,
+                           "by_shape": {}, "shapes": len(set(shapes_graph().subjects(RDF.type, URIRef(SH + "NodeShape"))))}
+    if len(g) > MAX_VALIDATE_TRIPLES:
+        return out | {"reason": "too_large", "limit": MAX_VALIDATE_TRIPLES}
+    conforms, report, _ = shacl_validate(g, shacl_graph=shapes_graph(), ont_graph=ontology_graph(), inference="none",
+                                         advanced=False, meta_shacl=False, allow_warnings=False)
+    results = []
+    for r in sorted(report.subjects(RDF.type, URIRef(SH + "ValidationResult")),
+                    key=lambda r: (str(report.value(r, URIRef(SH + "focusNode"))), str(report.value(r, URIRef(SH + "sourceShape"))),
+                                   str(report.value(r, URIRef(SH + "resultPath"))), str(report.value(r, URIRef(SH + "resultMessage"))))):
+        shape = report.value(r, URIRef(SH + "sourceShape"))
+        # A property shape is a blank node; name the node shape that owns it.
+        owner = next(iter(shapes_graph().subjects(URIRef(SH + "property"), shape)), shape) if shape is not None else None
+        path = report.value(r, URIRef(SH + "resultPath"))
+        results.append({"focus": str(report.value(r, URIRef(SH + "focusNode"))),
+                        "shape": curie(str(owner)) if isinstance(owner, URIRef) else None,
+                        "path": curie(str(path)) if isinstance(path, URIRef) else None,
+                        "message": str(report.value(r, URIRef(SH + "resultMessage")) or ""),
+                        "severity": str(report.value(r, URIRef(SH + "resultSeverity"))).rsplit("#", 1)[-1]})
+    by_shape: dict[str, int] = {}
+    for r in results:
+        by_shape[r["shape"] or "unknown"] = by_shape.get(r["shape"] or "unknown", 0) + 1
+    return out | {"validated": True, "conforms": bool(conforms), "result_count": len(results),
+                  "results": results[:MAX_REPORTED_RESULTS], "by_shape": dict(sorted(by_shape.items()))}

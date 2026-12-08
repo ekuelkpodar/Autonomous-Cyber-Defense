@@ -4,7 +4,7 @@
 PY ?= .venv/bin/python
 COMPOSE ?= docker compose -f infra/docker-compose.yml
 
-.PHONY: bootstrap up down migrate seed-demo reset-demo demo api worker web-build test test-security test-e2e lint catalog perf restore-drill neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages retention demo-test load-test
+.PHONY: bootstrap up down migrate seed-demo reset-demo demo api worker web-build test test-security test-e2e lint catalog perf restore-drill neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages retention demo-test load-test ontology-validate ontology-export
 
 bootstrap:            ## Create venv, install locked Python deps, install and build the web app
 	python3 -m venv .venv
@@ -93,3 +93,9 @@ load-test:            ## Concurrent load test over HTTP against the SCRATCH data
 
 demo-test:            ## Build the image, start Compose, seed, run the browser test against the container, tear down
 	./scripts/compose_e2e.sh
+
+ontology-validate:    ## Check the ontology files, SHACL shapes, examples and competency questions (no database needed)
+	$(PY) scripts/rdf_export.py --ontology
+
+ontology-export:      ## One tenant's records as RDF: make ontology-export TENANT=demo-a (add ARGS="--format json-ld -o out.jsonld" or ARGS=--validate)
+	$(PY) scripts/rdf_export.py --tenant $(TENANT) $(ARGS)

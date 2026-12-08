@@ -1,0 +1,32 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix core: <urn:acip:ont:core#> .
+@prefix asset: <urn:acip:ont:asset#> .
+@prefix vuln: <urn:acip:ont:vulnerability#> .
+@prefix svc: <urn:acip:ont:service#> .
+@prefix ev: <urn:acip:ont:evidence#> .
+@prefix ctl: <urn:acip:ont:control#> .
+@prefix shp: <urn:acip:ont:shapes#> .
+
+shp:SecurityControlShape a sh:NodeShape ;
+    sh:targetClass ctl:SecurityControl ;
+    sh:property [ sh:path ctl:framework ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ctl:frameworkVersion ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ctl:controlRef ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path core:name ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ctl:statusAtExport ; sh:minCount 1 ; sh:maxCount 1 ;
+                  sh:in ( ctl:NotAssessed ctl:Unknown ctl:Pass ctl:Fail ctl:Exception ctl:Expired ) ;
+                  sh:message "A control carries exactly one derived evidence status; a missing status is not a pass." ] ;
+    sh:property [ sh:path ctl:statusRulesVersion ; sh:minCount 1 ; sh:maxCount 1 ;
+                  sh:message "A derived status names the rules version that produced it." ] ;
+    sh:property [ sh:path ctl:appliesTo ; sh:class asset:Asset ; sh:message "A control applies to assets only." ] ;
+    sh:property [ sh:path [ sh:inversePath ctl:supports ] ; sh:class ev:Evidence ; sh:message "Only evidence supports a control." ] ;
+    sh:property [ sh:path [ sh:inversePath ctl:contradicts ] ; sh:class ev:Evidence ; sh:message "Only evidence contradicts a control." ] .
+
+# Pass needs supporting evidence in the export. The reverse does not hold: supporting evidence can have expired.
+shp:PassNeedsEvidenceShape a sh:NodeShape ;
+    sh:targetClass ctl:SecurityControl ;
+    sh:sparql [ sh:message "A control whose status is pass has at least one accepted supporting evidence item in the export." ;
+        sh:select """SELECT $this WHERE { $this <urn:acip:ont:control#statusAtExport> <urn:acip:ont:control#Pass> .
+                     FILTER NOT EXISTS { ?e <urn:acip:ont:control#supports> $this } }""" ] .

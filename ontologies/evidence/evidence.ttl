@@ -1,0 +1,40 @@
+@prefix ev: <urn:acip:ont:evidence#> .
+@prefix core: <urn:acip:ont:core#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+
+<urn:acip:ont:evidence> a owl:Ontology ;
+    owl:versionIRI <urn:acip:ont:evidence:1.0.0> ;
+    owl:versionInfo "1.0.0" ;
+    owl:imports <urn:acip:ont:core> ;
+    dcterms:title "ACIP evidence ontology"@en ;
+    dcterms:description "Registered evidence items: where they are, their digest and when they were collected. The custody trail and the content are not part of the semantic export."@en ;
+    dcterms:source "Table evidence."@en .
+
+ev:Evidence a owl:Class ;
+    rdfs:subClassOf core:TenantEntity , prov:Entity ;
+    rdfs:label "Evidence"@en ;
+    rdfs:comment "A registered item of evidence. Registration records a digest; it does not show that the content is true."@en .
+
+ev:locator a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ev:Evidence ; rdfs:range xsd:string ;
+    rdfs:label "locator"@en ; rdfs:comment "Where the item is kept, as registered. Not necessarily resolvable."@en .
+
+ev:sha256 a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ev:Evidence ; rdfs:range xsd:string ;
+    rdfs:label "SHA-256"@en ; rdfs:comment "Digest stated at registration, 64 lower-case hexadecimal characters."@en .
+
+ev:collectedAt a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ev:Evidence ; rdfs:range xsd:dateTime ;
+    rdfs:label "collected at"@en ; rdfs:comment "When the item was collected, as registered."@en .
+
+ev:validUntil a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ev:Evidence ; rdfs:range xsd:dateTime ;
+    rdfs:label "valid until"@en ; rdfs:comment "After this time the item no longer counts towards a control's status."@en .
+
+ev:sizeBytes a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ev:Evidence ; rdfs:range xsd:integer ;
+    rdfs:label "size (bytes)"@en ; rdfs:comment "Size of the stored content, when the platform holds it."@en .

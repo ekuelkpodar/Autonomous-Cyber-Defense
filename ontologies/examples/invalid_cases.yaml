@@ -1,0 +1,80 @@
+# Each case changes ontologies/examples/valid.ttl with one SPARQL update and names the shape that must
+# then report a violation. Together they show that the shapes reject what they are meant to reject.
+prefixes: |
+  PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+  PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+  PREFIX core: <urn:acip:ont:core#>
+  PREFIX asset: <urn:acip:ont:asset#>
+  PREFIX vuln: <urn:acip:ont:vulnerability#>
+  PREFIX svc: <urn:acip:ont:service#>
+  PREFIX ev: <urn:acip:ont:evidence#>
+  PREFIX ctl: <urn:acip:ont:control#>
+cases:
+  - id: finding-promoted-to-observed
+    why: An inferred finding must not be re-labelled as an observed fact.
+    update: "DELETE { ?f core:assertionKind core:Inferred } INSERT { ?f core:assertionKind core:Observed } WHERE { ?f a vuln:VulnerabilityFinding }"
+    shape: shp:FindingShape
+  - id: dependency-promoted-to-verified
+    why: A declared dependency must not be exported as verified.
+    update: "DELETE { ?x core:assertionKind core:Declared } INSERT { ?x core:assertionKind core:Verified } WHERE { ?x rdf:predicate svc:dependsOn }"
+    shape: shp:DeclaredRelationshipShape
+  - id: asset-without-tenant
+    why: A tenant record without a tenant could leak into another tenant's export unnoticed.
+    update: "DELETE { ?a core:inTenant ?t } WHERE { ?a a asset:Asset ; core:inTenant ?t }"
+    shape: shp:TenantScopeShape
+  - id: asset-in-two-tenants
+    why: A record belongs to exactly one tenant.
+    update: "INSERT { ?a core:inTenant <urn:acip:tenant:22222222-2222-4222-8222-222222222222> . <urn:acip:tenant:22222222-2222-4222-8222-222222222222> a core:Tenant ; core:identifier \"22222222-2222-4222-8222-222222222222\" } WHERE { ?a a asset:Asset }"
+    shape: shp:TenantScopeShape
+  - id: criticality-out-of-range
+    why: Criticality is 1 to 5.
+    update: "DELETE { ?a core:criticality ?c } INSERT { ?a core:criticality 9 } WHERE { ?a a asset:Asset ; core:criticality ?c }"
+    shape: shp:TenantScopeShape
+  - id: asset-without-safety-class
+    why: Safety class decides whether an asset is observation-only; it must be stated.
+    update: "DELETE { ?a asset:safetyClass ?c } WHERE { ?a asset:safetyClass ?c }"
+    shape: shp:AssetShape
+  - id: component-without-asset
+    why: A component is recorded on exactly one asset.
+    update: "DELETE { ?a asset:hosts ?c } WHERE { ?a asset:hosts ?c }"
+    shape: shp:SoftwareComponentShape
+  - id: vulnerability-in-a-tenant
+    why: Reference data belongs to no tenant.
+    update: "INSERT { ?v core:inTenant ?t } WHERE { ?v a vuln:Vulnerability . ?t a core:Tenant }"
+    shape: shp:VulnerabilityShape
+  - id: epss-above-one
+    why: An EPSS score is a value from 0 to 1.
+    update: "DELETE { ?v vuln:epssScore ?e } INSERT { ?v vuln:epssScore 42.0 } WHERE { ?v vuln:epssScore ?e }"
+    shape: shp:VulnerabilityShape
+  - id: finding-without-vulnerability-record
+    why: A finding must refer to a vulnerability record that is in the export.
+    update: "DELETE { ?v ?p ?o } WHERE { ?v a vuln:Vulnerability ; ?p ?o }"
+    shape: shp:FindingShape
+  - id: confidence-above-one
+    why: Confidence is 0 to 1.
+    update: "DELETE { ?f core:confidence ?c } INSERT { ?f core:confidence 1.5 } WHERE { ?f a vuln:VulnerabilityFinding ; core:confidence ?c }"
+    shape: shp:FindingShape
+  - id: service-depends-on-itself
+    why: A self-dependency is a data error.
+    update: "INSERT { ?s svc:dependsOn ?s } WHERE { ?s a svc:BusinessService ; core:externalIdentifier \"svc-portal\" }"
+    shape: shp:NoSelfDependencyShape
+  - id: service-depends-on-asset
+    why: Services depend on services; assets support services.
+    update: "INSERT { ?s svc:dependsOn ?a } WHERE { ?s a svc:BusinessService ; core:externalIdentifier \"svc-portal\" . ?a a asset:Asset ; core:externalIdentifier \"ex-web-01\" }"
+    shape: shp:BusinessServiceShape
+  - id: evidence-with-bad-digest
+    why: A digest is 64 lower-case hexadecimal characters.
+    update: "DELETE { ?e ev:sha256 ?h } INSERT { ?e ev:sha256 \"not-a-digest\" } WHERE { ?e ev:sha256 ?h }"
+    shape: shp:EvidenceShape
+  - id: control-without-status
+    why: A missing status must not read as a pass.
+    update: "DELETE { ?c ctl:statusAtExport ?s } WHERE { ?c ctl:statusAtExport ?s }"
+    shape: shp:SecurityControlShape
+  - id: pass-without-evidence
+    why: A pass needs accepted supporting evidence.
+    update: "DELETE { ?e ctl:supports ?c } WHERE { ?e ctl:supports ?c }"
+    shape: shp:PassNeedsEvidenceShape
+  - id: assertion-without-kind
+    why: Every relationship states what kind of claim it is.
+    update: "DELETE { ?x core:assertionKind ?k } WHERE { ?x a core:Assertion ; core:assertionKind ?k }"
+    shape: shp:AssertionShape

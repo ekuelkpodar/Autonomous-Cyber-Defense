@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: 2026-12-07 (fourth pass: Phase 2 started with controls, obligations and evidence states) · Gate reached: **P1 (working MVP)**; Phase 2 in progress, with the open items listed below
+Last updated: 2026-12-08 (fifth pass: evolution programme started; first semantic slice, see [docs/evolution/progress.md](docs/evolution/progress.md)) · Gate reached: **P1 (working MVP)**; Phase 2 in progress, with the open items listed below
 
 Status vocabulary (from the specification): `planned` · `fixture-only` · `integrated read-only` ·
 `validated` · `operationally approved`. Nothing in this repository is above **fixture-only**.
@@ -8,8 +8,8 @@ Status vocabulary (from the specification): `planned` · `fixture-only` · `inte
 ## 1. Summary
 
 - Phase 0 and the Phase 1 vertical slice are implemented and tested, and Phase 2 has started with
-  controls, obligations and evidence states: 20 of the 100 capability areas are
-  `fixture-only`, 80 are `planned` (see [docs/capability-matrix.md](docs/capability-matrix.md)).
+  controls, obligations and evidence states: 21 of the 100 capability areas are
+  `fixture-only`, 79 are `planned` (see [docs/capability-matrix.md](docs/capability-matrix.md)).
 - The platform is read-only towards external systems. No connector can write anywhere and the plan
   state machine has no execution state.
 - All 20 release-gate tests in the specification now have an implementation and pass (section 2).
@@ -25,24 +25,25 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **226 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **31 passed** (121 deselected) |
+| Python tests | `make test` | **237 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **36 passed** (201 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |
-| Browser e2e | `make test-e2e` | **passed** (import → alerts → graph → incident → summary → export → denied plan → simulated plan → approval by a second user → control catalog import → evidence submitted → accepted by a second user → audit → second tenant sees nothing → 100-row registry) |
+| Browser e2e | `make test-e2e` | **passed** (import → alerts → graph → incident → summary → export → denied plan → simulated plan → approval by a second user → control catalog import → evidence submitted → accepted by a second user → ontology explorer with validation and an RDF download → audit → second tenant sees nothing → 100-row registry) |
 | Migrations from blank | inside the pytest session fixture | downgrade to base and upgrade to head succeed |
 | Demo seed / reset | `make seed-demo`, `make reset-demo` | succeeded; idempotent on re-run |
 | Export verification | `scripts/verify_export.py` on the e2e bundle | manifest hashes and signature verified |
 | Docker Compose demo | `make demo-test` (`scripts/compose_e2e.sh`) | **passed** locally on 2026-12-07 in 57 s: the image builds, migrations and seed run in the container, the demo tenant answers on the published port, the graph is rebuilt in the container, and the full browser test passes against it. Also a CI job. The first run of this script found two concurrency bugs (two workers projecting one tenant; a retry colliding with a re-queued message), both fixed and covered by `test_concurrent_projection_and_requeue_during_failure`. Locally the build host sits behind a TLS-inspecting proxy, so a Compose override passes the proxy CA as a build secret (runbook) |
-| Licence gate | `make licenses` | **passed**: 174 packages, 170 permissive, 4 weak copyleft (psycopg and psycopg-binary LGPL-3.0, certifi and hypothesis MPL-2.0), none denied or undeclared. Based on declared metadata only |
-| SBOM | `make sbom` | CycloneDX 1.5, 176 components (58 shipped, 118 build-only) including the 2 base images by digest, deterministic; the platform's own SBOM importer accepts all of it. With the OS package list of a built image (`make image-packages`) it adds those: tried locally on the base image (87 Debian packages); the list for the built image is produced in CI |
+| Licence gate | `make licenses` | **passed**: 181 packages, 177 permissive (owlrl under the W3C Software Licence, reviewed by hand), 4 weak copyleft (psycopg and psycopg-binary LGPL-3.0, certifi and hypothesis MPL-2.0), none denied or undeclared. Based on declared metadata only |
+| SBOM | `make sbom` | CycloneDX 1.5, 183 components (65 shipped, 118 build-only) including the 2 base images by digest, deterministic; the platform's own SBOM importer accepts all of it. With the OS package list of a built image (`make image-packages`) it adds those: tried locally on the base image (87 Debian packages); the list for the built image is produced in CI |
 | Image scan | CI job `supply-chain` (grype 0.115.0) | runs in CI on the built image; fails on a high or critical finding that has a fix; **not run locally** |
 | Image digests | `tests/test_supply_chain.py` | **passed**: every image in the Dockerfile, Compose files, CI services and Makefile is pinned by digest, one digest per image |
 | Stale pins | `python scripts/check_image_digests.py` | **run locally against the registries: all 5 pins current** on the day of the run; logic for stale and unresolved tags tested with a stubbed registry. Weekly workflow `image-digests` is written but **has never run on schedule** (scheduled workflows run from the default branch only) |
 | Service image scans | CI job `supply-chain` | PostgreSQL, Neo4j and collector images scanned by pinned digest, **report only**; the summariser is unit-tested on handcrafted reports; **not run locally**. First CI run (commit `c756358`, distinct findings, critical / high / of those with a fix): collector 0.115.1: 14 / 76 / 87 fixable; PostgreSQL 16: 4 / 141 / 62 fixable; Neo4j 5.26: 0 / 87 / 27 fixable. **None of these has been triaged or acted on**, and all three pins were current for their tag, so only a newer tag or an upstream rebuild changes them |
 | Secret scan | CI job `supply-chain` (gitleaks 8.21.2) | runs in CI over the full history; **not run locally** |
 | Backup / restore drill | `scripts/restore_drill.py` | **passed** on the test database (in the test suite) and on the 191,000-row performance database |
+| Ontology self-check | `make ontology-validate` | **passed**: 29 checks (modules parse and are versioned, the example conforms, each of 17 invalid cases fails the shape it targets, 10 competency questions give the expected answers) |
 | Performance baseline | `scripts/perf_baseline.py` | measured once; see [docs/performance.md](docs/performance.md) |
 | Concurrent load test | `scripts/load_test.py` (`make load-test`) | run once on 2026-12-07 with 1 and 4 API processes at 1, 8 and 32 clients: 0 failed requests; the read target is missed at 32 clients with one process, and the worker falls behind sustained writes (docs/performance.md) |
 | Dependency audit | `pip-audit -r requirements.lock`, `npm audit` | no known vulnerabilities (after upgrading Vite 5 → 7 to clear two development-server advisories) |
@@ -280,6 +281,17 @@ Operations
 16. The agent path has only a deterministic template; no model has been evaluated.
 17. The live NVD path has never contacted the real API from this code (one manual `curl` per CVE built
     the snapshot). Expect to tune paging and rate limits on first real use.
+
+21. The semantic layer is a first slice. Six draft ontology modules, written for this repository and
+    tested on synthetic tenants only; not reviewed by an ontologist, not aligned with UCO, STIX, D3FEND
+    or OSCAL, and the namespace is a placeholder. Seven record kinds and six relationships are mapped;
+    events, alerts, incidents, identities, obligations, techniques, plans and risk records are not. There
+    is no reasoner and no triple store. The RDF view is rebuilt on every request, so the API refuses an
+    export above 2,000 records of a kind and reports "not validated" above 20,000 triples; one
+    measurement at 10,000 assets took four minutes and 1.2 GB to validate.
+22. The evolution programme in `docs/evolution/` covers far more than is built: milestones M2 to M9
+    (telemetry adapters, simulation records, retrieval, agents beyond the mock, sector models) are
+    planned only. The roadmap there says which.
 
 ## 6. Next prioritized backlog
 

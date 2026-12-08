@@ -4280,6 +4280,65 @@
     ]
    }
   },
+  "/api/v1/ontologies": {
+   "get": {
+    "operationId": "ontologies_api_v1_ontologies_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Ontologies",
+    "tags": [
+     "semantic"
+    ]
+   }
+  },
+  "/api/v1/ontologies/{module_id}": {
+   "get": {
+    "operationId": "ontology_api_v1_ontologies__module_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "module_id",
+      "required": true,
+      "schema": {
+       "title": "Module Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Ontology",
+    "tags": [
+     "semantic"
+    ]
+   }
+  },
   "/api/v1/overview": {
    "get": {
     "description": "Real counts from the tenant's records. Nothing here is hard-coded.",
@@ -5011,6 +5070,106 @@
     "summary": "Rule Proposal Withdraw",
     "tags": [
      "intelligence"
+    ]
+   }
+  },
+  "/api/v1/semantic/export": {
+   "get": {
+    "description": "This tenant's records as RDF. The content hash is over sorted N-Triples, so it is the same for every format.",
+    "operationId": "export_api_v1_semantic_export_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "format",
+      "required": false,
+      "schema": {
+       "default": "turtle",
+       "title": "Format",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Export",
+    "tags": [
+     "semantic"
+    ]
+   }
+  },
+  "/api/v1/semantic/mappings": {
+   "get": {
+    "operationId": "mappings_api_v1_semantic_mappings_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Mappings",
+    "tags": [
+     "semantic"
+    ]
+   }
+  },
+  "/api/v1/semantic/summary": {
+   "get": {
+    "operationId": "summary_api_v1_semantic_summary_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Summary",
+    "tags": [
+     "semantic"
+    ]
+   }
+  },
+  "/api/v1/semantic/validate": {
+   "get": {
+    "description": "Build this tenant's RDF view and check it against the shipped shapes. Not validated is not conforming.",
+    "operationId": "validate_api_v1_semantic_validate_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Validate",
+    "tags": [
+     "semantic"
     ]
    }
   },

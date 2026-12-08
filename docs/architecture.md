@@ -61,6 +61,7 @@ verify (`workflows/plans.py`). "Execute" does not exist.
 | Identity | Seeded dev identity; OIDC in deployment | Dev identity only; production refuses it | ADR 0004 |
 | Runtime | Docker Compose | Written, untested here; local PostgreSQL path verified | No Docker daemon |
 | Observability | OpenTelemetry, metrics | Structured request logs and health endpoints only | Deferred; listed as a gap |
+| Semantics | RDF, OWL, SHACL | Draft Turtle modules in `ontologies/`, read with RDFLib and checked with pySHACL in process; PostgreSQL rows are mapped to RDF on request by `packages/semantic`. No triple store, no SPARQL endpoint | [ontology-architecture.md](ontology/ontology-architecture.md) |
 | AI | Provider-neutral, disabled by default, mock | Mock provider only | No approved provider |
 
 ## 4. Data model
@@ -155,4 +156,6 @@ re-run and must match, giving `VERIFIED_SIMULATION`. No execution state exists i
   them (about 3 s per change at 10,000 assets; see [performance.md](performance.md)).
 - `match_findings` indexes advisories by product but re-reads every component of the tenant on each run.
 - The inline worker shares the API process in development; run `make worker` separately otherwise.
+- The RDF view is built in memory per request and is not stored: an export is refused above 2,000 records
+  of any kind and validation above 20,000 triples; larger tenants use `scripts/rdf_export.py`.
 - Rate limiting is in-process memory and does not coordinate across replicas.

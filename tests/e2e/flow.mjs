@@ -248,6 +248,22 @@ try {
   await page.getByRole("button", { name: "Release legal hold" }).click();
   await page.getByText("Legal hold released. The retention periods apply again.").waitFor();
 
+  step("ontology explorer shows the vocabulary and validates this tenant's records");
+  await signIn(cfg.a, "analyst");
+  await nav("Ontology explorer");
+  await page.getByRole("heading", { name: "Ontology explorer" }).waitFor();
+  await page.getByText("ACIP vulnerability ontology").waitFor();
+  await page.getByTestId("semantic-validation").getByText(/All \d+ triples conform to the \d+ shapes/).waitFor();
+  await page.getByText("ACIP asset ontology").click();
+  await page.getByRole("cell", { name: "asset:SoftwareComponent" }).first().waitFor();
+  await page.getByLabel("View").selectOption("mapping");
+  await page.getByRole("cell", { name: "core:Inferred" }).first().waitFor();          // a finding stays an inference
+  await page.getByRole("cell", { name: "svc:dependsOn" }).first().waitFor();
+  const rdfDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Turtle" }).click();
+  if (!(await rdfDownload).suggestedFilename().endsWith(".ttl")) throw new Error("RDF download has the wrong name");
+  await shot("07b-ontology");
+
   step("audit chain verifies");
   await signIn(cfg.a, "auditor");
   await nav("Audit");

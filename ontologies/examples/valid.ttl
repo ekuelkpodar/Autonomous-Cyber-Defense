@@ -1,0 +1,223 @@
+# Example instances for the ACIP ontology modules. Everything here is fictional.
+# Generated once with the mapping functions in packages/semantic/mapping.py (mapping semantic-mapping-1.0);
+# a test checks that it conforms to every shape and answers the competency questions.
+
+@prefix asset: <urn:acip:ont:asset#> .
+@prefix core: <urn:acip:ont:core#> .
+@prefix ctl: <urn:acip:ont:control#> .
+@prefix ev: <urn:acip:ont:evidence#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix svc: <urn:acip:ont:service#> .
+@prefix vuln: <urn:acip:ont:vulnerability#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:049b5e3390773313da2716c93616c84e> a core:Assertion ;
+    rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:component:00000000-0000-4000-8000-000000000010> ;
+    rdf:predicate asset:hosts ;
+    rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000001> ;
+    core:assertionKind core:ImportedClaim ;
+    core:basis "example" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:observedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:1037a1ff668e88d7c3026ab4e0a33fe5> a core:Assertion ;
+    rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000001> ;
+    rdf:predicate ctl:appliesTo ;
+    rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:control:00000000-0000-4000-8000-000000000050> ;
+    core:assertionKind core:Declared ;
+    core:basis "control_assets" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:18e70beb774f13199338f164fd9479ab> a core:Assertion ;
+    rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:control:00000000-0000-4000-8000-000000000050> ;
+    rdf:predicate ctl:supports ;
+    rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:evidence:00000000-0000-4000-8000-000000000040> ;
+    core:assertionKind core:Declared ;
+    core:basis "control_evidence" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:observedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:reviewStatus "accepted" .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:33932d5c2bffcec36d7c1da108311455> a core:Assertion ;
+    rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:service:00000000-0000-4000-8000-000000000020> ;
+    rdf:predicate svc:dependsOn ;
+    rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:service:00000000-0000-4000-8000-000000000021> ;
+    core:assertionKind core:Declared ;
+    core:basis "service_dependencies" ;
+    core:confidence 1.0 ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    svc:dependencyType "runtime" ;
+    svc:redundant false .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:81662e79f4f8f19b28c183782ce11c8e> a core:Assertion ;
+    rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000002> ;
+    rdf:predicate ctl:appliesTo ;
+    rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:control:00000000-0000-4000-8000-000000000051> ;
+    core:assertionKind core:Declared ;
+    core:basis "control_assets" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:8e3782a70ee5590a822bca740d8588c8> a core:Assertion ;
+    rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:service:00000000-0000-4000-8000-000000000020> ;
+    rdf:predicate svc:supports ;
+    rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000001> ;
+    core:assertionKind core:Declared ;
+    core:basis "asset_services" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:finding:00000000-0000-4000-8000-000000000030> a vuln:VulnerabilityFinding ;
+    core:assertionKind core:Inferred ;
+    core:basis "purl+semver_range" ;
+    core:confidence 0.9 ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:identifier "00000000-0000-4000-8000-000000000030" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:recordVersion 1 ;
+    vuln:affectsComponent <urn:acip:tenant:11111111-1111-4111-8111-111111111111:component:00000000-0000-4000-8000-000000000010> ;
+    vuln:findingStatus vuln:Open ;
+    vuln:firstSeen "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    vuln:lastSeen "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    vuln:onAsset <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000001> ;
+    vuln:referencesVulnerability <urn:acip:ref:vulnerability:EXAMPLE-VULN-0001> .
+
+<urn:acip:ref:vulnerability:EXAMPLE-VULN-0001> a vuln:Vulnerability ;
+    core:dataLabel core:Synthetic ;
+    core:identifier "EXAMPLE-VULN-0001" ;
+    core:name "Example vulnerability (fictional)" ;
+    vuln:cvssScore 9.8 ;
+    vuln:epssDate "2026-01-15"^^xsd:date ;
+    vuln:epssScore 0.42 ;
+    vuln:knownExploited true .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:control:00000000-0000-4000-8000-000000000051> a ctl:SecurityControl ;
+    ctl:appliesTo <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000002> ;
+    ctl:controlRef "EX-2" ;
+    ctl:framework "Example catalogue (fictional)" ;
+    ctl:frameworkVersion "1" ;
+    ctl:statusAtExport ctl:NotAssessed ;
+    ctl:statusRulesVersion "control-status-1.0" ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:dataLabel core:Synthetic ;
+    core:identifier "00000000-0000-4000-8000-000000000051" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:name "Example access control" ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:evidence:00000000-0000-4000-8000-000000000040> a ev:Evidence ;
+    ctl:supports <urn:acip:tenant:11111111-1111-4111-8111-111111111111:control:00000000-0000-4000-8000-000000000050> ;
+    core:classification "internal" ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:description "Example patch report (fictional)" ;
+    core:identifier "00000000-0000-4000-8000-000000000040" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" ;
+    ev:collectedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    ev:locator "example://evidence/patch-report" ;
+    ev:sha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ;
+    ev:validUntil "2027-01-15T12:00:00+00:00"^^xsd:dateTime .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:service:00000000-0000-4000-8000-000000000021> a svc:BusinessService ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:criticality 5 ;
+    core:dataLabel core:Synthetic ;
+    core:externalIdentifier "svc-portal" ;
+    core:identifier "00000000-0000-4000-8000-000000000021" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:name "Example patient portal" ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" ;
+    svc:dependsOn <urn:acip:tenant:11111111-1111-4111-8111-111111111111:service:00000000-0000-4000-8000-000000000020> ;
+    svc:rpoMinutes 15 ;
+    svc:rtoMinutes 60 .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000002> a asset:Asset ;
+    asset:assetType "controller" ;
+    asset:environment "production" ;
+    asset:lifecycle "active" ;
+    asset:safetyClass asset:OperationalTechnology ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:criticality 5 ;
+    core:dataLabel core:Synthetic ;
+    core:externalIdentifier "ex-pump-01" ;
+    core:identifier "00000000-0000-4000-8000-000000000002" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:name "Example pump controller" ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:component:00000000-0000-4000-8000-000000000010> a asset:SoftwareComponent ;
+    asset:componentVersion "1.2.3" ;
+    asset:product "examplehttpd" ;
+    asset:purl "pkg:generic/examplehttpd@1.2.3" ;
+    asset:vendor "examplevendor" ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:identifier "00000000-0000-4000-8000-000000000010" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:name "examplehttpd" ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:control:00000000-0000-4000-8000-000000000050> a ctl:SecurityControl ;
+    ctl:appliesTo <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000001> ;
+    ctl:controlRef "EX-1" ;
+    ctl:framework "Example catalogue (fictional)" ;
+    ctl:frameworkVersion "1" ;
+    ctl:statusAtExport ctl:Pass ;
+    ctl:statusRulesVersion "control-status-1.0" ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:dataLabel core:Synthetic ;
+    core:identifier "00000000-0000-4000-8000-000000000050" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:name "Example patching control" ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:service:00000000-0000-4000-8000-000000000020> a svc:BusinessService ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:criticality 3 ;
+    core:dataLabel core:Synthetic ;
+    core:externalIdentifier "svc-hosting" ;
+    core:identifier "00000000-0000-4000-8000-000000000020" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:name "Example web hosting" ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" ;
+    svc:rpoMinutes 60 ;
+    svc:rtoMinutes 240 .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000001> a asset:Asset ;
+    asset:assetType "server" ;
+    asset:environment "production" ;
+    asset:hosts <urn:acip:tenant:11111111-1111-4111-8111-111111111111:component:00000000-0000-4000-8000-000000000010> ;
+    asset:internetExposed true ;
+    asset:lifecycle "active" ;
+    asset:safetyClass asset:Standard ;
+    asset:tag "web" ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:criticality 4 ;
+    core:dataLabel core:Synthetic ;
+    core:externalIdentifier "ex-web-01" ;
+    core:identifier "00000000-0000-4000-8000-000000000001" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:name "Example web server" ;
+    core:ownerName "Example platform team" ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" ;
+    svc:supports <urn:acip:tenant:11111111-1111-4111-8111-111111111111:service:00000000-0000-4000-8000-000000000020> .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111> a core:Tenant ;
+    core:externalIdentifier "example-org" ;
+    core:identifier "11111111-1111-4111-8111-111111111111" ;
+    core:name "Example Organisation (fictional)" .
+

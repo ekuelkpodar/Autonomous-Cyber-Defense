@@ -1,0 +1,26 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix core: <urn:acip:ont:core#> .
+@prefix asset: <urn:acip:ont:asset#> .
+@prefix vuln: <urn:acip:ont:vulnerability#> .
+@prefix svc: <urn:acip:ont:service#> .
+@prefix ev: <urn:acip:ont:evidence#> .
+@prefix ctl: <urn:acip:ont:control#> .
+@prefix shp: <urn:acip:ont:shapes#> .
+
+shp:BusinessServiceShape a sh:NodeShape ;
+    sh:targetClass svc:BusinessService ;
+    sh:property [ sh:path core:externalIdentifier ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path core:name ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ; sh:minLength 1 ] ;
+    sh:property [ sh:path svc:rtoMinutes ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 0 ] ;
+    sh:property [ sh:path svc:rpoMinutes ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 0 ] ;
+    sh:property [ sh:path svc:dependsOn ; sh:class svc:BusinessService ;
+                  sh:message "A service depends on services only." ] ;
+    sh:property [ sh:path [ sh:inversePath svc:supports ] ; sh:class asset:Asset ;
+                  sh:message "Only assets support a service." ] .
+
+shp:NoSelfDependencyShape a sh:NodeShape ;
+    sh:targetSubjectsOf svc:dependsOn ;
+    sh:sparql [ sh:message "A service does not depend on itself." ;
+        sh:select "SELECT $this WHERE { $this <urn:acip:ont:service#dependsOn> $this }" ] .

@@ -1,0 +1,10 @@
+# Ontology modules shipped with the platform. packages/semantic/registry.py reads this file.
+# Namespace base "urn:acip:ont:" is a placeholder that claims no domain; see docs/ontology/namespace-registry.md.
+# status: draft = written and tested here, not reviewed by an ontologist or used by another system.
+modules:
+  - {id: core, file: core/core.ttl, shapes: shapes/core.shapes.ttl, prefix: core, namespace: "urn:acip:ont:core#", status: draft}
+  - {id: asset, file: assets/asset.ttl, shapes: shapes/asset.shapes.ttl, prefix: asset, namespace: "urn:acip:ont:asset#", status: draft}
+  - {id: vulnerability, file: vulnerabilities/vulnerability.ttl, shapes: shapes/vulnerability.shapes.ttl, prefix: vuln, namespace: "urn:acip:ont:vulnerability#", status: draft}
+  - {id: service, file: services/service.ttl, shapes: shapes/service.shapes.ttl, prefix: svc, namespace: "urn:acip:ont:service#", status: draft}
+  - {id: evidence, file: evidence/evidence.ttl, shapes: shapes/evidence.shapes.ttl, prefix: ev, namespace: "urn:acip:ont:evidence#", status: draft}
+  - {id: control, file: controls/control.ttl, shapes: shapes/control.shapes.ttl, prefix: ctl, namespace: "urn:acip:ont:control#", status: draft}

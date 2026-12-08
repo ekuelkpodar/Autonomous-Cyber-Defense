@@ -1,0 +1,69 @@
+# Implementation roadmap
+
+This extends the repository's P0, P1 and P2 phases; it does not replace them. P0 and P1 are done
+(fixture-only). The milestones below are the directive's M0 to M9. Status words: **done** (tested
+here on synthetic data), **started**, **not started**, **blocked** (needs a decision or access).
+
+## Dependency order
+
+```mermaid
+flowchart TD
+  M0[M0 discovery and baseline] --> M1[M1 semantic foundation]
+  M1 --> M3[M3 network science]
+  M1 --> M5[M5 regulatory and compliance]
+  M0 --> M2[M2 expanded intelligence]
+  M3 --> M4[M4 complex systems and simulation]
+  M2 --> M6[M6 agentic intelligence]
+  M1 --> M6
+  M4 --> M7[M7 governed decisions]
+  M6 --> M7
+  M5 --> M7
+  M7 --> M9[M9 sectors and ecosystem]
+  M8[M8 hardening, in parallel with all] -.-> M7
+```
+
+M3 can start now: it reads the dependency rows that already exist and needs nothing from M2.
+
+## Milestones
+
+| Milestone | Status | Done so far | Next work item | Acceptance |
+|---|---|---|---|---|
+| M0 | **done** | audit, gap analysis, invariants, traceability, baseline results | keep `progress.md` current | documents exist and cite real results |
+| M1 | **started** | M1.1: six modules, shapes, mapping, RDF and JSON-LD export, validation, API, explorer, tests | M1.2 alignment review; M1.3 map incidents, alerts, events, identities, obligations; M1.4 durable validation job | existing assets, vulnerabilities, services, controls and evidence map to a validated representation without changing existing APIs: **met for M1.1** on synthetic tenants |
+| M2 | not started | (earlier work: feed subsets, offline importers) | three offline parsers for telemetry formats; source dashboard | approved intelligence ingested with provenance and correlated with synthetic assets |
+| M3 | not started | | `packages/network_science`: graph from PostgreSQL rows, degree, betweenness, components, cycles, articulation points, redundancy, each with a declaration and known-answer tests | reproducible, mathematically checked results on known and synthetic graphs |
+| M4 | not started | one deterministic what-if exists | recorded simulation runs with seed, limits and provenance; Monte Carlo over dependency failure; digital-twin snapshot identifiers | strategies compared with stated uncertainty; nothing external changes |
+| M5 | not started | tenant-entered obligations, review, derived status | obligation module in the ontology; import of one public machine-readable catalogue (blocked, D-1); change comparison | obligation traced through reviewed mappings to scoped assets and accepted evidence |
+| M6 | not started | gateway and mock provider | retrieval over PostgreSQL full text plus graph templates; citation check; abstention; evaluation set | structured, evidence-linked answers that abstain and cannot bypass policy |
+| M7 | not started | plan workflow, policy, signed export | recommendation records linked to simulation runs; decision comparison | recommendation-to-verification workflow on synthetic data with no execution path |
+| M8 | started (earlier work) | fail-closed settings, audit anchors, retention, supply-chain gates | OIDC (blocked, D-2); isolation decision (D-3); image findings triage (D-4) | readiness gates pass; not "production-approved" without an independent review |
+| M9 | not started | | sector contract and three synthetic extensions; integration contracts (related repositories not inspected yet) | sector demos on synthetic data; contracts tested against real interfaces or marked mock |
+
+## Decisions needed from the owner
+
+| ID | Decision | Blocks |
+|---|---|---|
+| D-1 | May real public datasets be fetched (NIST CSF and SP 800-53 in OSCAL, full ATT&CK and D3FEND, NVD window, OSV archives)? Which ones? | M2, M5 |
+| D-2 | Which identity provider for OIDC? | M8 |
+| D-3 | Isolation target: per-tenant database roles, databases, Neo4j edition | M8 |
+| D-4 | Which newer image tags to adopt after the first scan (critical findings in two service images) | M8 |
+| D-5 | A resolvable base IRI for the ontology namespace, and the licence the ontology files are published under | M1.2, M9 |
+| D-6 | Access to the other Applied Insight repositories (only this repository is in scope for this session) | M5, M9 |
+| D-7 | Whether a real model provider may be configured, and which | M6 |
+| D-8 | Whether to open a pull request for this branch | none |
+
+## Backlog in order (each with its acceptance test)
+
+1. **M3.1 network-science core.** Accept: known-answer tests (path, star, ring, two components,
+   cycle), tenant isolation test, declaration per algorithm, size limit refused not truncated.
+2. **M1.3 map the remaining graph entities** (incident, alert, event, identity, obligation,
+   technique). Accept: round-trip and shape tests per kind; "resembles" stays a claim.
+3. **M1.4 validation as a durable job** for tenants over the request limit. Accept: job record with
+   content hash, result survives restart, "not validated" still never reads as a pass.
+4. **M4.1 recorded simulation runs.** Accept: same seed gives the same result; limits enforced; run
+   stores model version, assumptions and graph snapshot hash.
+5. **M2.1 three offline telemetry parsers** against synthetic files in each tool's documented format.
+6. **M6.1 retrieval with checked citations and abstention**, mock provider only.
+7. **M1.2 alignment review** of UCO, STIX, D3FEND and OSCAL terms (needs D-1 or operator files).
+8. Research backlog (experimental, not scheduled): temporal and multilayer networks, hypergraphs,
+   embeddings, link prediction, graph neural networks, percolation, controllability.
