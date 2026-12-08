@@ -1,0 +1,78 @@
+"""Recorded what-if simulations over the tenant's declared dependency network.
+
+A run reads the tenant's own rows, computes, and stores its inputs and result. It reaches no other system.
+"""
+import uuid
+
+from fastapi import APIRouter, Depends, Query
+
+from apps.api.deps import ApiError, Ctx, get_ctx, paginate
+from packages.core.audit import audit
+from packages.core.db import jdump, one
+from packages.domain.contracts import OutageSimulationCreate
+from packages.network_science import snapshot
+from packages.simulation import outage
+
+router = APIRouter(tags=["simulation"])
+
+
+def _snapshot(ctx: Ctx) -> snapshot.Snapshot:
+    try:
+        return snapshot.load(ctx.conn, max_nodes=snapshot.MAX_NODES, max_edges=snapshot.MAX_EDGES)
+    except snapshot.SnapshotTooLarge as e:
+        raise ApiError(413, "network_too_large",
+                       f"This tenant's dependency network has more than {e.limit} {e.what}, which is over the limit for a "
+                       "request. Nothing was computed.", {"what": e.what, "limit": e.limit}) from e
+
+
+@router.post("/simulations/outage", status_code=201)
+def run_outage(body: OutageSimulationCreate, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("risk.simulate")
+    snap = _snapshot(ctx)
+    if not snap.nodes:
+        raise ApiError(409, "no_network", "No dependencies are declared for this tenant, so there is nothing to simulate.")
+    if [f for f in body.fixed_failure_ids if f not in snap.nodes]:
+        raise ApiError(404, "not_found", "One or more of the fixed failures are not in this tenant's dependency network.")
+    try:
+        result = outage.run(snap, trials=body.trials, seed=body.seed, asset_failure_probability=body.asset_failure_probability,
+                            fixed_failures=body.fixed_failure_ids, honor_redundancy=body.honor_redundancy,
+                            max_node_trials=outage.MAX_NODE_TRIALS)
+    except outage.RunTooLarge as e:
+        raise ApiError(413, "simulation_too_large",
+                       f"{e.node_trials} asset-trials is over the limit of {outage.MAX_NODE_TRIALS} for a request. Use fewer trials. "
+                       "Nothing was computed.", {"asset_trials": e.node_trials, "limit": outage.MAX_NODE_TRIALS}) from e
+    row = one(ctx.conn, """INSERT INTO risk_scenarios (tenant_id, name, request, result, model_version, actor_id)
+                           VALUES (:t, :n, CAST(:rq AS jsonb), CAST(:rs AS jsonb), :mv, :a) RETURNING id, created_at""",
+              t=ctx.tenant_id, n=body.name, rq=jdump(body.model_dump()), rs=jdump(result), mv=outage.MODEL_VERSION, a=ctx.user_id)
+    audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="simulation.run", object_type="risk_scenario",
+          object_id=str(row["id"]), reason=f"{outage.MODEL_VERSION} seed={body.seed} trials={body.trials}", correlation_id=ctx.request_id)
+    return {"id": row["id"], "name": body.name, "created_at": row["created_at"], **result}
+
+
+@router.get("/simulations")
+def list_runs(limit: int = Query(50, ge=1, le=200), cursor: str | None = None, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Every recorded run, of either model, newest first. The result itself is on the detail endpoint."""
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, """SELECT id, name, model_version, created_at, actor_id, request,
+                                        result->'snapshot'->>'sha256' AS snapshot_sha256 FROM risk_scenarios WHERE true""",
+                    {}, limit, cursor)
+
+
+@router.get("/simulations/{run_id}")
+def get_run(run_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("tenant.read")
+    try:
+        rid = str(uuid.UUID(run_id))
+    except ValueError:
+        raise ApiError(404, "not_found", "Simulation run not found.") from None
+    row = one(ctx.conn, "SELECT id, name, model_version, created_at, actor_id, request, result FROM risk_scenarios WHERE id = CAST(:i AS uuid)", i=rid)
+    if row is None:
+        raise ApiError(404, "not_found", "Simulation run not found.")
+    recorded = (row["result"].get("snapshot") or {}).get("sha256")
+    current = None
+    if recorded:                                     # derived on read: has the network changed since the run?
+        try:
+            current = snapshot.load(ctx.conn, max_nodes=snapshot.MAX_NODES, max_edges=snapshot.MAX_EDGES).sha256()
+        except snapshot.SnapshotTooLarge:
+            current = None
+    return {**row, "network_unchanged": None if not recorded or current is None else recorded == current}

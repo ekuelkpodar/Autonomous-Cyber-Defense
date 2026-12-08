@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from apps.api.deps import ApiError
-from apps.api.routes import auth, compliance, intel, inventory, network, operations, semantic
+from apps.api.routes import auth, compliance, intel, inventory, network, operations, semantic, simulation
 from apps.api.settings import get_settings
 from packages.core import telemetry
 from packages.core.cases import CaseError
@@ -142,7 +142,7 @@ def create_app() -> FastAPI:
         log.exception("unhandled error request_id=%s", getattr(request.state, "request_id", None))
         return JSONResponse(error_body(request, "internal_error", "An internal error occurred."), 500)
 
-    for r in (auth.router, inventory.router, operations.router, compliance.router, intel.router, semantic.router, network.router):
+    for r in (auth.router, inventory.router, operations.router, compliance.router, intel.router, semantic.router, network.router, simulation.router):
         app.include_router(r, prefix=API_PREFIX)
 
     if WEB_DIST.is_dir():

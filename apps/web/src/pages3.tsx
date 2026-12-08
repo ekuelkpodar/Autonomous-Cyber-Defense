@@ -2,6 +2,7 @@ import cytoscape from "cytoscape";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { Me } from "./App";
 import { api, qs } from "./api";
+import { OutageSimulation } from "./pages5";
 import { Async, KV, Label, Page, State, Table, num, short, useAction, useFetch, useSession, when } from "./ui";
 
 type P = { me: Me; arg?: string };
@@ -189,6 +190,7 @@ export function Risk({ me }: P) {
           <ul className="small muted">{result.with_redundancy.assumptions.map((a: string) => <li key={a}>{a}</li>)}</ul>
         </div>
       )}
+      <OutageSimulation me={me} />
     </Page>
   );
 }

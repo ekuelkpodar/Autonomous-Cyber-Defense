@@ -2,6 +2,31 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
+## 2026-12-08 (later still): M4.1 recorded simulation runs
+
+**Done**
+
+- `packages/simulation/outage.py`: a seeded random-outage what-if over the dependency snapshot, with
+  down and degraded states, a Wilson interval per service and the distribution of services down.
+- API `POST /simulations/outage`, `GET /simulations`, `GET /simulations/{id}`; runs are stored in the
+  existing `risk_scenarios` table (no migration) with seed, model version, assumptions and snapshot
+  digest, and audited. Reading a run reports whether the network has changed since.
+- Console: form, result and recorded runs on "Risk and simulation". `docs/science/simulation.md`.
+
+**Verified (actual results)**
+
+- `make lint` passed. `make test`: 251 passed (5 new). `make test-security`: 39 passed.
+  `make test-e2e` passed with the new step.
+- Same seed and snapshot give an identical result; with two assets at 0.2 the estimate's interval
+  contains the exact 0.36 for both seeds tried; limits refuse.
+
+**Next session, in order**
+
+1. M1.3 map the remaining graph entities into the ontology.
+2. M1.4 validation as a durable job.
+3. M4.2 compare runs and mitigation options.
+4. M2.1 offline telemetry parsers; M6.1 retrieval with checked citations (mock provider).
+
 ## 2026-12-08 (later): M3.1 network-science core
 
 **Done**

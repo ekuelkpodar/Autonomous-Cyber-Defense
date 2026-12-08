@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { FormEvent, useState } from "react";
 import type { Me } from "./App";
-import { download } from "./api";
-import { Async, ErrorBox, KV, Page, State, Table, short, useFetch, useSession, when } from "./ui";
+import { api, download } from "./api";
+import { Async, ErrorBox, KV, Page, State, Table, num, short, useAction, useFetch, useSession, when } from "./ui";
 
 type P = { me: Me; arg?: string };
 const CAN_EXPORT = ["analyst", "auditor", "tenant_admin"];
@@ -144,5 +144,61 @@ export function Network(_: P) {
         );
       }}</Async>
     </Page>
+  );
+}
+
+const pct = (v: number) => `${num(v * 100, 1)}%`;
+
+export function OutageSimulation({ me }: { me: Me }) {
+  const runs = useFetch("/simulations?limit=10");
+  const [result, setResult] = useState<any>(null);
+  const act = useAction();
+  const run = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget);
+    act.run(async () => {
+      setResult(await api("/simulations/outage", { method: "POST", body: {
+        name: fd.get("name"), asset_failure_probability: Number(fd.get("p")) / 100, trials: Number(fd.get("trials")), seed: Number(fd.get("seed")) } }));
+      runs.reload();
+    });
+  };
+  const open = (r: any) => act.run(async () => { const d = await api(`/simulations/${r.id}`); setResult(d.result.services ? { ...d.result, name: d.name, network_unchanged: d.network_unchanged } : null); });
+  return (
+    <>
+      <h2>Random outage what-if</h2>
+      <p className="muted small">Each trial takes every asset down independently with the chance you enter, then follows the declared dependencies. The chance is your assumption, not an estimate.</p>
+      {["analyst", "tenant_admin"].includes(me.user.role) ? (
+        <form className="card form" onSubmit={run}>
+          <label>Run name<input name="name" required minLength={3} defaultValue="Random asset outage what-if" /></label>
+          <label>Chance that an asset is down (%)<input name="p" type="number" min={0} max={100} step={0.1} defaultValue={5} required /></label>
+          <label>Trials<input name="trials" type="number" min={1} max={10000} defaultValue={1000} required /></label>
+          <label>Seed<input name="seed" type="number" min={0} defaultValue={1} required /></label>
+          <button className="primary" disabled={act.busy}>Run what-if</button>
+        </form>
+      ) : <p className="muted">Your role cannot run simulations.</p>}
+      {act.status}
+      {result && (
+        <div className="card" aria-live="polite" data-testid="outage-result">
+          <h3>{result.name}</h3>
+          <p className="small">{result.disclaimer} {result.trials} trials, seed {result.seed}, model {result.model_version}, network snapshot <code title={result.snapshot.sha256}>{short(result.snapshot.sha256, 12)}</code>
+            {result.network_unchanged === false && <> <span className="tag st st-stale">the network has changed since this run</span></>}.</p>
+          <p>Services down per trial: mean {num(result.services_down.mean, 2)}, median {result.services_down.p50}, 95th percentile {result.services_down.p95}, most {result.services_down.max}; none down in {result.services_down.trials_with_none_down} of {result.trials} trials.</p>
+          <Table caption="Services in the what-if" rows={result.services} cols={[
+            { h: "Service", r: (s: any) => s.name }, { h: "Criticality", r: (s: any) => s.criticality ?? "—" },
+            { h: "Down in trials", r: (s: any) => `${pct(s.p_down)} (${pct(s.p_down_interval[0])} to ${pct(s.p_down_interval[1])})` },
+            { h: "Degraded in trials", r: (s: any) => pct(s.p_degraded) }]} />
+          <p className="small muted">{result.interval}.</p>
+          <ul className="small muted">{result.assumptions.map((a: string) => <li key={a}>{a}</li>)}</ul>
+        </div>
+      )}
+      <h3>Recorded runs</h3>
+      <Async q={runs} empty="No simulation has been run yet.">{(d) => (
+        <Table caption="Recorded simulation runs" rows={d.items} onRow={open} cols={[
+          { h: "Name", r: (r: any) => r.name }, { h: "Model", r: (r: any) => <code>{r.model_version}</code> },
+          { h: "Seed", r: (r: any) => r.request.seed ?? "—" }, { h: "Trials", r: (r: any) => r.request.trials ?? "—" },
+          { h: "Network snapshot", r: (r: any) => (r.snapshot_sha256 ? <code title={r.snapshot_sha256}>{short(r.snapshot_sha256, 12)}</code> : "—") },
+          { h: "Run", r: (r: any) => when(r.created_at) }]} />
+      )}</Async>
+    </>
   );
 }

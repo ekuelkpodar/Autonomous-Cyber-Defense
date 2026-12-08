@@ -74,6 +74,10 @@
   with constant queries, never from Neo4j. Every measure carries a declaration and is exact; above a limit
   it is refused or reported as not computed, never sampled silently. A measure is not a risk score: do not
   feed one into scoring, alerts or plans without an owner decision.
+- Simulation (`packages/simulation`): a run is a seeded what-if over the snapshot, stored with its seed, model
+  version, assumptions and snapshot digest. Keep it reproducible (sorted order, one generator), keep the
+  requester's probability worded as an assumption, never call a result a prediction, and never let a run
+  change a score, an alert, a plan or anything outside the platform.
 - Semantic layer (`packages/semantic`, `ontologies/`): the RDF view is built from PostgreSQL on request and
   never stored; mapping queries are constants run on the tenant connection. Never parse RDF, shapes or
   SPARQL supplied by a caller, and add no SPARQL endpoint. Every relationship carries one assertion kind:

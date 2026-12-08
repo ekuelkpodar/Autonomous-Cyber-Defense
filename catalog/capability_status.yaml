@@ -46,9 +46,9 @@ overrides:
   "075": {status: fixture-only, policy_class: R2, inputs: [incident], outputs: [evidence bundle with manifest and signature],
           implementation: [packages/core/cases.py, scripts/verify_export.py], tests: [T16],
           limitations: "Machine-readable JSON bundle; no formatted human report yet. HMAC signature with a shared key."}
-  "080": {status: fixture-only, policy_class: R2, inputs: [service dependency graph], outputs: [scenario comparison with/without redundancy],
-          implementation: [packages/risk/scenario.py], tests: [T14],
-          limitations: "Delivered early (spec phase P2) because plan simulation needs it."}
+  "080": {status: fixture-only, policy_class: R2, inputs: [service dependency graph], outputs: [scenario comparison with/without redundancy, recorded seeded random-outage runs],
+          implementation: [packages/risk/scenario.py, packages/simulation/outage.py, apps/api/routes/simulation.py], tests: [T14, tests/test_simulation.py],
+          limitations: "Delivered early (spec phase P2) because plan simulation needs it. The random-outage model takes one failure chance from the requester and treats assets as independent and identical: its output is conditional on that assumption, is not calibrated against any real outage and is not a forecast. No time, recovery or cost is modelled (docs/science/simulation.md)."}
   "081": {status: fixture-only, policy_class: R2, inputs: [control catalog import], outputs: [versioned obligations with source link, citation, kind and applicability review],
           implementation: [packages/compliance/service.py, apps/api/routes/compliance.py], tests: [T15, tests/test_compliance.py],
           limitations: "Only a synthetic demonstration catalog is bundled; no published framework, law or contract is loaded. Nothing monitors sources for change: a new version exists only when someone imports it. Applicability is a recorded human decision."}

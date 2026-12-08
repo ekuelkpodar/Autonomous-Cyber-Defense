@@ -438,6 +438,12 @@ dependencies a tenant declared between services and assets. It answers 413 above
 relationships and stores nothing. What each number means and does not mean is in
 [science/network-science.md](science/network-science.md).
 
+## Simulations
+
+`POST /api/v1/simulations/outage` (console: Risk and simulation) runs the seeded random-outage what-if
+and records it; `GET /api/v1/simulations` lists recorded runs. The model, its assumptions and limits are
+in [science/simulation.md](science/simulation.md). A run reads and writes this tenant's rows only.
+
 ## Not covered yet
 
 Production deployment, TLS, secret management, monitoring and alerting, capacity planning, scheduling of

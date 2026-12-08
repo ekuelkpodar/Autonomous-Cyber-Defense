@@ -273,6 +273,19 @@ try {
   await page.getByTestId("network-declaration").getByText(/Brandes.*networkx.*unweighted, exact/).waitFor();
   await shot("07c-network");
 
+  step("a seeded outage what-if is run, shown with its assumptions and recorded");
+  await nav("Risk and simulation");
+  await page.getByRole("heading", { name: "Random outage what-if" }).waitFor();
+  await page.getByLabel("Chance that an asset is down (%)").fill("10");
+  await page.getByLabel("Trials").fill("200");
+  await page.getByRole("button", { name: "Run what-if" }).click();
+  const outage = page.getByTestId("outage-result");
+  await outage.getByText(/200 trials, seed 1, model dependency-outage-montecarlo-1\.0/).waitFor();
+  await outage.getByText(/Not a prediction/).waitFor();
+  await outage.getByRole("cell", { name: "Customer Portal (synthetic)" }).waitFor();
+  await page.getByRole("table", { name: "Recorded simulation runs" }).getByRole("cell", { name: "Random asset outage what-if" }).waitFor();
+  await shot("07d-outage");
+
   step("audit chain verifies");
   await signIn(cfg.a, "auditor");
   await nav("Audit");

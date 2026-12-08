@@ -189,6 +189,16 @@ class ScenarioCreate(Strict):
     seed: int = 0
 
 
+class OutageSimulationCreate(Strict):
+    """A random-outage what-if over the declared dependency network. Every number here is the requester's assumption."""
+    name: str = Field(min_length=3, max_length=200)
+    asset_failure_probability: float = Field(ge=0.0, le=1.0)
+    trials: int = Field(default=1000, ge=1, le=10000)
+    seed: int = Field(default=0, ge=0, le=2**31 - 1)
+    fixed_failure_ids: list[Uuid] = Field(default_factory=list, max_length=20)
+    honor_redundancy: bool = True
+
+
 class RuleReplay(Strict):
     """A candidate configuration to replay stored events against. It is never applied."""
     threshold: int = Field(ge=2, le=10000)
