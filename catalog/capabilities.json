@@ -924,7 +924,8 @@
    "outputs": [
     "dry-run report",
     "deletions",
-    "audit entry"
+    "audit entry",
+    "legal hold"
    ],
    "dependencies": [],
    "acceptance_criterion": "Retention, classification, access and redaction tests",
@@ -933,9 +934,10 @@
    ],
    "implementation": [
     "packages/core/retention.py",
-    "scripts/retention.py"
+    "scripts/retention.py",
+    "workers/outbox.py"
    ],
-   "limitations": "Only retention exists: per-tenant periods for events, exports and resolved quarantine records, off until set, applied by an operator-scheduled job. No redaction, no enforcement by data classification, no legal hold and no deletion from backups, so the area as a whole stays planned."
+   "limitations": "Only retention exists: per-tenant periods for events, exports and resolved quarantine records, off until set, applied by an operator-scheduled job or, when enabled, daily by the worker; a per-tenant legal hold stops it. No redaction, no enforcement by data classification, no second person for the hold and no deletion from backups, so the area as a whole stays planned."
   },
   {
    "id": "051",

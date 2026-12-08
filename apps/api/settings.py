@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     dev_auth_enabled: bool = True
     inline_worker: bool = True
     artifacts_dir: str = "./var/artifacts"
+    # "daily": the worker applies each tenant's retention periods once a day. "off": only
+    # scripts/retention.py --apply deletes anything.
+    retention_schedule: Literal["off", "daily"] = "off"
     agent_provider: Literal["mock", "disabled"] = "mock"
     token_ttl_minutes: int = 480
     cors_origins: str = "http://localhost:5173"

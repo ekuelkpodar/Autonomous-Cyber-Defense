@@ -221,19 +221,34 @@ Nothing is deleted by default. A tenant administrator sets periods under Setting
 and compliance exports (minimum 30) and quarantine records a person marked resolved (minimum 7). An
 empty period means keep. "Preview what is due" shows what a run would remove now.
 
-Deletion happens only when an operator runs the job:
+Deletion happens only in the retention job, never in a request. There are two ways to run it:
 
 ```
 make retention                 # dry run: what is due, per tenant
 make retention ARGS=--apply    # delete it
 ```
 
-Schedule the second form once a day (cron or a CronJob); the platform does not schedule it. One run
+- Schedule the second form yourself (cron or a CronJob), or
+- set `ACIP_RETENTION_SCHEDULE=daily` for the worker (or for the API when it runs the inline worker).
+  The worker then queues one run per tenant every 24 hours, for tenants that have a period set and
+  are not under legal hold. The default is `off`. Settings, Data retention shows which of the two
+  applies and when the last run happened. The daily run starts 24 hours after the previous one was
+  queued, not at a fixed time of day; if more than 100,000 rows of a kind are due, the rest waits for
+  the next day.
+
+**Legal hold.** A tenant administrator can place the tenant under legal hold (Settings, Data
+retention, or `PUT /api/v1/admin/retention/legal-hold` with `active` and a `reason`). While it is in
+place the job deletes nothing for that tenant, however it is started; the periods are kept and apply
+again when the hold is released. Placing and releasing both need a reason and are recorded in the
+audit log. A demo reset of a tenant under hold is refused. The hold does not cover backups, files an
+operator removes by hand, or rows deleted directly in the database, and one administrator can both
+place and release it.
+
+One run
 removes at most 100,000 rows per kind and per tenant and says when more remain. Each run that deletes
 something adds an audit entry with the counts. Never deleted by this job: events an alert was built
 on, unresolved quarantine records, the audit log, alerts, incidents, evidence, findings, inventory.
-It does not remove anything from backups, and there is no legal hold: to stop deletion for a tenant,
-clear its periods. Which periods are right is a legal and operational decision for each tenant.
+It does not remove anything from backups. Which periods are right is a legal and operational decision for each tenant.
 
 ## Container images
 

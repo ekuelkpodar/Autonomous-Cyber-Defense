@@ -39,7 +39,7 @@ async def lifespan(app: FastAPI):
         telemetry.use_database(get_engine(settings.database_url))
         log.info("telemetry: OTLP export on")
     if settings.inline_worker:
-        threading.Thread(target=run_forever, args=(get_engine(settings.database_url), stop, 0.5),
+        threading.Thread(target=run_forever, args=(get_engine(settings.database_url), stop, 0.5, settings.retention_schedule == "daily"),
                          daemon=True, name="inline-outbox-worker").start()
     yield
     stop.set()

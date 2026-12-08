@@ -9,7 +9,7 @@ from apps.api.settings import Settings, get_settings
 from packages.core import retention
 from packages.core.audit import audit
 from packages.core.db import execute, get_engine, one, rows
-from packages.domain.contracts import RetentionSettings
+from packages.domain.contracts import LegalHold, RetentionSettings
 
 router = APIRouter(tags=["auth"])
 
@@ -81,14 +81,33 @@ class EmergencyStop(BaseModel):
     active: bool
 
 
-RETENTION_NOTE = ("Nothing is deleted until a period is set, and then only by the operator's scheduled retention job. "
-                  "Events an alert was built on, unresolved quarantine records and the audit log are never deleted by it.")
+RETENTION_NOTE = ("Nothing is deleted until a period is set, and then only by the retention job, never by a request. "
+                  "Events an alert was built on, unresolved quarantine records and the audit log are never deleted by it. "
+                  "While a legal hold is in place nothing is deleted at all.")
+SCHEDULE_NOTE = {"daily": "The worker applies the periods once a day.",
+                 "off": "The platform does not schedule the job: the operator runs scripts/retention.py --apply."}
+
+
+def _retention_view(ctx: Ctx, settings: dict) -> dict:
+    return {**settings, "minimum_days": retention.MIN_DAYS, "note": RETENTION_NOTE,
+            "schedule": ctx.settings.retention_schedule, "schedule_note": SCHEDULE_NOTE[ctx.settings.retention_schedule]}
 
 
 @router.get("/admin/retention")
 def retention_get(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
-    return {**retention.get_settings(ctx.conn), "minimum_days": retention.MIN_DAYS, "note": RETENTION_NOTE}
+    return _retention_view(ctx, retention.get_settings(ctx.conn))
+
+
+@router.put("/admin/retention/legal-hold")
+def retention_legal_hold(body: LegalHold, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Place or release the tenant's legal hold. While it is in place the retention job deletes nothing."""
+    ctx.require("tenant.admin")
+    try:
+        after = retention.set_legal_hold(ctx.conn, ctx.tenant_id, ctx.user_id, body.active, body.reason)
+    except ValueError as e:
+        raise ApiError(409, "conflict", str(e)) from None
+    return _retention_view(ctx, after)
 
 
 @router.put("/admin/retention")
@@ -99,7 +118,7 @@ def retention_put(body: RetentionSettings, ctx: Ctx = Depends(get_ctx, scope="fu
     audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="retention.settings", object_type="tenant",
           object_id=ctx.tenant_id, before={k: before[k] for k in retention.FIELDS},
           after={k: after[k] for k in retention.FIELDS}, correlation_id=ctx.request_id)
-    return {**after, "minimum_days": retention.MIN_DAYS, "note": RETENTION_NOTE}
+    return _retention_view(ctx, after)
 
 
 @router.get("/admin/retention/preview")

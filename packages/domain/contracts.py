@@ -205,6 +205,12 @@ class RetentionSettings(Strict):
     quarantine_resolved_days: int | None = Field(default=None, ge=7, le=3650)
 
 
+class LegalHold(Strict):
+    """Place (active) or release a legal hold. The reason is recorded in the audit log either way."""
+    active: bool
+    reason: str = Field(min_length=10, max_length=500)
+
+
 class ExportCreate(Strict):
     incident_id: Uuid
 

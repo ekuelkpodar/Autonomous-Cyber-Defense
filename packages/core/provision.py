@@ -45,6 +45,8 @@ def reset_demo_tenant(admin: Engine, slug: str) -> bool:
         if not t["is_demo"]:
             raise RuntimeError(f"tenant {slug} is not a demo tenant; refusing to reset")
         scalar(conn, "SELECT set_config('app.tenant_id', :t, true)", t=str(t["id"]))
+        if scalar(conn, "SELECT legal_hold FROM retention_settings WHERE tenant_id = :t", t=t["id"]):
+            raise RuntimeError(f"tenant {slug} is under legal hold; release the hold before resetting it")
         for table in TENANT_DATA_TABLES:
             conn.exec_driver_sql(f"DELETE FROM {table} WHERE tenant_id = %s", (t["id"],))  # noqa: S608
     # The Neo4j projection is derived data: remove it once the source rows are gone.

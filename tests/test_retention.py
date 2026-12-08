@@ -144,3 +144,97 @@ def test_cli_is_a_dry_run_unless_told_to_apply(tenant_a, tenant_b, capsys):
     lines = [json.loads(x) for x in capsys.readouterr().out.strip().splitlines()]
     mine = next(x for x in lines if x["tenant"] == tenant_b.slug)
     assert mine["kinds"]["events"]["enabled"] is False
+
+
+def test_legal_hold_stops_every_deletion(tenant_a, tenant_b, engines):
+    from packages.core.provision import reset_demo_tenant
+    tenant_a.seed()
+    _age(tenant_a, 4000)
+    periods = {"events_days": 30, "exports_days": 30, "quarantine_resolved_days": 7}
+    assert tenant_a.client.put("/api/v1/admin/retention", headers=tenant_a.h("tenant_admin"), json=periods).status_code == 200
+    before = _counts(tenant_a)
+    hold = lambda body, role="tenant_admin", t=tenant_a: t.client.put(  # noqa: E731
+        "/api/v1/admin/retention/legal-hold", headers=t.h(role), json=body)
+    place = {"active": True, "reason": "Synthetic matter 2026-001: preserve everything."}
+    assert hold(place, role="analyst").status_code == 403
+    assert hold({"active": True, "reason": "short"}).status_code == 422                    # a reason is required
+    assert hold({"active": False, "reason": "Nothing to release here."}).status_code == 409
+    r = hold(place)
+    assert r.status_code == 200 and r.json()["legal_hold"] is True and r.json()["legal_hold_reason"] == place["reason"]
+    assert r.json()["events_days"] == 30                                                   # the periods are kept for later
+    assert hold(place).status_code == 409                                                  # already in place
+    assert tenant_b.get("/admin/retention").json()["legal_hold"] is False                  # per tenant
+    preview = tenant_a.get("/admin/retention/preview", role="tenant_admin").json()
+    assert preview["legal_hold"] is True and preview["kinds"]["events"]["due"] > 0 and "nothing will be deleted" in preview["note"]
+    with tenant_a.conn() as c:
+        report = run_retention(c, tenant_a.id, apply=True)                                 # asked to delete: refuses
+    assert report["applied"] is False and report["note"] == "legal hold: nothing was deleted" and report["files"] == []
+    assert all(k["deleted"] == 0 for k in report["kinds"].values())
+    after = _counts(tenant_a)
+    assert {k: after[k] for k in after if k != "audit_log"} == {k: before[k] for k in before if k != "audit_log"}
+    # The scheduler does not queue a held tenant, and a message queued earlier deletes nothing either.
+    from workers.outbox import schedule_retention, scheduled_retention
+    schedule_retention(engines[1])
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM outbox WHERE topic = 'retention.run'") == 0
+        assert callable(scheduled_retention(c, tenant_a.id))
+        assert scalar(c, "SELECT last_run_at FROM retention_settings") is None
+    assert _counts(tenant_a)["events"] == before["events"]
+    # A demo reset is a deletion too.
+    with pytest.raises(RuntimeError, match="legal hold"):
+        reset_demo_tenant(engines[0], tenant_a.slug)
+    assert _counts(tenant_a)["events"] == before["events"]
+    # Releasing needs a reason as well, and is audited; after that the periods apply again.
+    assert hold({"active": False, "reason": "no"}).status_code == 422
+    released = hold({"active": False, "reason": "Synthetic matter 2026-001 closed."}).json()
+    assert released["legal_hold"] is False and released["legal_hold_reason"] is None
+    with tenant_a.conn() as c:
+        log = rows(c, "SELECT reason FROM audit_log WHERE action = 'retention.legal_hold' ORDER BY seq")
+        assert [x["reason"] for x in log] == [place["reason"], "Synthetic matter 2026-001 closed."]
+        report = run_retention(c, tenant_a.id, apply=True)
+    assert report["applied"] is True and report["legal_hold"] is False and report["kinds"]["events"]["deleted"] > 0
+    with pytest.raises(DBAPIError):                                                        # the database refuses a hold without a reason
+        with tenant_a.conn() as c:
+            execute(c, "UPDATE retention_settings SET legal_hold = true, legal_hold_reason = NULL")
+
+
+def test_worker_schedules_retention_once_a_day_per_tenant(tenant_a, tenant_b, engines):
+    from workers.outbox import run_once, schedule_retention
+    tenant_a.seed()
+    tenant_b.seed()
+    alert_ids = [a["id"] for a in tenant_a.get("/alerts").json()["items"]]
+    inc = tenant_a.post("/incidents", {"title": "scheduled retention", "severity": "low", "alert_ids": alert_ids}).json()
+    export = tenant_a.post("/exports", {"incident_id": inc["id"]}).json()
+    with tenant_a.conn() as c:
+        path = Path(scalar(c, "SELECT path FROM exports WHERE id = CAST(:i AS uuid)", i=export["id"]))
+    tenant_a.drain()
+    _age(tenant_a, 4000)
+    _age(tenant_b, 4000)
+    before, other = _counts(tenant_a), _counts(tenant_b)
+
+    def pending(t):
+        with t.conn() as c:
+            return scalar(c, "SELECT count(*) FROM outbox WHERE topic = 'retention.run' AND status = 'pending'")
+
+    schedule_retention(engines[1])
+    assert pending(tenant_a) == 0 and pending(tenant_b) == 0                               # no period: nothing to schedule
+    with tenant_a.conn() as c:
+        set_settings(c, tenant_a.id, None, {"events_days": 30, "exports_days": 30, "quarantine_resolved_days": None})
+    assert schedule_retention(engines[1]) >= 1
+    assert pending(tenant_a) == 1 and pending(tenant_b) == 0
+    schedule_retention(engines[1])                                                         # another worker, a moment later
+    assert pending(tenant_a) == 1
+    assert path.is_file()
+    while run_once(engines[1]):
+        pass
+    after = _counts(tenant_a)
+    assert after["events"] == before["alert_events"] < before["events"] and after["exports"] == 0
+    assert not path.exists()                                                               # removed after the commit
+    assert _counts(tenant_b) == other
+    view = tenant_a.get("/admin/retention").json()
+    assert view["last_run_at"] and view["last_run"]["deleted"]["events"] == before["events"] - before["alert_events"]
+    assert view["last_run"]["deleted"]["exports"] == 1 and view["schedule"] == "off" and "does not schedule" in view["schedule_note"]
+    schedule_retention(engines[1])                                                         # same day: not again
+    assert pending(tenant_a) == 0
+    assert schedule_retention(engines[1], interval_seconds=0) >= 1 and pending(tenant_a) == 1      # the interval has passed
+    assert get_settings().retention_schedule == "off"                                      # the worker schedules nothing unless told to

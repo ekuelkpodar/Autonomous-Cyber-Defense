@@ -567,6 +567,28 @@
     "title": "IncidentPatch",
     "type": "object"
    },
+   "LegalHold": {
+    "additionalProperties": false,
+    "description": "Place (active) or release a legal hold. The reason is recorded in the audit log either way.",
+    "properties": {
+     "active": {
+      "title": "Active",
+      "type": "boolean"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 10,
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "active",
+     "reason"
+    ],
+    "title": "LegalHold",
+    "type": "object"
+   },
    "ObligationIn": {
     "additionalProperties": false,
     "properties": {
@@ -1272,6 +1294,46 @@
      }
     },
     "summary": "Retention Put",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/admin/retention/legal-hold": {
+   "put": {
+    "description": "Place or release the tenant's legal hold. While it is in place the retention job deletes nothing.",
+    "operationId": "retention_legal_hold_api_v1_admin_retention_legal_hold_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LegalHold"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Retention Legal Hold",
     "tags": [
      "auth"
     ]

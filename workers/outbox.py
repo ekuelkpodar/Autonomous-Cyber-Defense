@@ -19,6 +19,7 @@ from packages.connectors.ingest import match_findings
 from packages.core import telemetry
 from packages.core.db import execute, rows, scalar, tenant_conn
 from packages.core.outbox import enqueue
+from packages.core.retention import SCHEDULE_INTERVAL_SECONDS, remove_files, run_retention
 from packages.detection.engine import detect_events, detect_findings
 from packages.graph.projection import project_tenant
 from packages.risk.service import recompute
@@ -34,6 +35,26 @@ def rematch(conn: Connection, tenant_id: str) -> None:
         enqueue(conn, tenant_id, topic, dedup_key=topic)
 
 
+def scheduled_retention(conn: Connection, tenant_id: str) -> Callable[[], Any]:
+    """Apply the tenant's retention periods (nothing under legal hold). The export files of deleted
+    rows are removed by the returned step, which the worker calls only after the deletion has committed."""
+    from apps.api.settings import get_settings
+    report = run_retention(conn, tenant_id, apply=True)
+    return lambda: remove_files(report, get_settings().artifacts_dir, tenant_id)
+
+
+def schedule_retention(engine: Engine, interval_seconds: int = SCHEDULE_INTERVAL_SECONDS) -> int:
+    """Queue one retention run for every tenant that has a period set, is not under legal hold and
+    was not scheduled within the interval. The claim is one statement, so two workers do not both
+    queue the same tenant. Returns the number of tenants queued."""
+    with engine.begin() as conn:
+        due = [str(r["tenant_id"]) for r in rows(conn, "SELECT claim_retention_due(:s) AS tenant_id", s=interval_seconds)]
+    for tenant_id in due:
+        with tenant_conn(engine, tenant_id) as conn:
+            enqueue(conn, tenant_id, "retention.run", dedup_key="retention.run")
+    return len(due)
+
+
 Handler = Callable[[Connection, str, dict[str, Any]], Any]
 HANDLERS: dict[str, Handler] = {
     "detect.events": lambda c, t, p: detect_events(c, t, p["import_job_id"]),
@@ -41,6 +62,7 @@ HANDLERS: dict[str, Handler] = {
     "risk.recompute": lambda c, t, p: recompute(c, t, p.get("asset_ids")),
     "graph.project": lambda c, t, p: project_tenant(c, t, asset_ids=p.get("asset_ids")),
     "findings.match": lambda c, t, p: rematch(c, t),
+    "retention.run": lambda c, t, p: scheduled_retention(c, t),
 }
 
 
@@ -88,11 +110,16 @@ def run_once(engine: Engine, worker_id: str | None = None, limit: int = 20,
                 handler = handlers.get(topic)
                 if handler is None:
                     raise KeyError(f"no handler for topic {topic}")
-                handler(conn, tenant_id, msg["payload"])
+                after_commit = handler(conn, tenant_id, msg["payload"])
                 lag = scalar(conn, "UPDATE outbox SET status = 'done', processed_at = now(), lease_owner = NULL, "
                                    "lease_until = NULL, updated_at = now() WHERE id = :i "
                                    "RETURNING extract(epoch FROM now() - created_at)", i=msg["id"])
             done += 1
+            if callable(after_commit):
+                try:                      # the work is committed; a failure here must not replay it
+                    after_commit()
+                except Exception as e:  # noqa: BLE001
+                    log.warning("outbox message %s: step after commit failed: %s", msg["id"], type(e).__name__)
             telemetry.count("acip.outbox.messages", topic=label, outcome="done")
             if lag is not None:
                 telemetry.record("acip.outbox.lag", float(lag), topic=label)
@@ -115,9 +142,18 @@ def drain(engine: Engine, max_rounds: int = 50) -> int:
     return total
 
 
-def run_forever(engine: Engine, stop: threading.Event, interval: float = 1.0) -> None:
+RETENTION_POLL_SECONDS = 300
+
+
+def run_forever(engine: Engine, stop: threading.Event, interval: float = 1.0, retention: bool = False) -> None:
+    """Process messages until stopped. With ``retention`` the worker also queues each tenant's daily
+    retention run; without it (the default) deletion happens only when the operator runs the script."""
+    next_retention = time.monotonic()
     while not stop.is_set():
         try:
+            if retention and time.monotonic() >= next_retention:
+                next_retention = time.monotonic() + RETENTION_POLL_SECONDS
+                schedule_retention(engine)
             if run_once(engine) == 0:
                 stop.wait(interval)
         except Exception:  # noqa: BLE001
@@ -136,7 +172,7 @@ if __name__ == "__main__":
         telemetry.use_database(get_engine(s.database_url))
     ev = threading.Event()
     try:
-        run_forever(get_engine(s.database_url), ev)
+        run_forever(get_engine(s.database_url), ev, retention=s.retention_schedule == "daily")
     except KeyboardInterrupt:
         ev.set()
         time.sleep(0.1)

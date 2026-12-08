@@ -135,5 +135,7 @@ collector on the same host or private network), and span attributes include the 
   `app.tenant_id` freely. RLS protects against application bugs, not against a stolen app credential.
   Sensitive deployments need per-tenant databases or credentials.
 - Database backup and restore are exercised by a drill (`test_t18_backup_restore_drill`); the artifacts
-  directory and point-in-time recovery are still documented only as intent. Retention is a per-tenant setting applied by an
-  operator-run job (off until a period is set); it does not reach backups and there is no legal hold.
+  directory and point-in-time recovery are still documented only as intent. Retention is a per-tenant setting applied by a
+  job the operator runs or lets the worker run daily (off until a period is set and, for the worker, until
+  enabled); it does not reach backups. A per-tenant legal hold stops the job, but a single tenant
+  administrator can release it and it does not constrain the database owner.

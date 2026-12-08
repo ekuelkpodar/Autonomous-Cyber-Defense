@@ -21,7 +21,7 @@ tmp = Path(tempfile.mkdtemp(prefix="acip-e2e-"))
 for key in ("a", "b"):
     slug = f"e2e-{key}-{uuid.uuid4().hex[:6]}"
     tid = ensure_tenant(admin, slug, f"E2E tenant {key.upper()}", is_demo=True)
-    for local, role in (("analyst", "analyst"), ("approver", "approver"), ("auditor", "auditor")):
+    for local, role in (("analyst", "analyst"), ("approver", "approver"), ("auditor", "auditor"), ("tenant_admin", "tenant_admin")):
         ensure_user(admin, tid, f"{local}@{slug}.example", local, role)
     with tenant_conn(app, tid) as conn:
         sync_feed(conn, tid, SyntheticAdvisoryConnector())

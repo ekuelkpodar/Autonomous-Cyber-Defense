@@ -12,8 +12,16 @@ recent data. What a run may remove:
   Unresolved records are never removed.
 
 What it never touches: the audit log (a run adds an entry to it), alerts, incidents, evidence,
-findings, inventory and reference data. There is no legal-hold flag: to keep everything for a
-tenant, clear its periods. Backups are outside this job; deleted rows remain in older backups.
+findings, inventory and reference data. Backups are outside this job; deleted rows remain in
+older backups.
+
+Legal hold: a tenant administrator can place the tenant under legal hold, with a reason. While it
+is on, a run deletes nothing for that tenant, whatever its periods say and however it was started,
+and the scheduler does not queue one. The periods are kept, so releasing the hold resumes them.
+
+Who runs it: ``scripts/retention.py --apply`` from the operator's scheduler, or the worker once a
+day per tenant when the operator sets ``ACIP_RETENTION_SCHEDULE=daily`` (off by default). Never a
+request.
 """
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -23,9 +31,12 @@ from typing import Any
 from sqlalchemy import Connection
 
 from packages.core.audit import audit
-from packages.core.db import execute, one, rows, scalar
+from packages.core.db import execute, jdump, one, rows, scalar
 
-RETENTION_VERSION = "retention-1.0"
+RETENTION_VERSION = "retention-1.1"
+SCHEDULE_INTERVAL_SECONDS = 24 * 3600
+HOLD_REASON_MIN, HOLD_REASON_MAX = 10, 500
+_STATE = ("legal_hold", "legal_hold_reason", "legal_hold_by", "legal_hold_at", "last_run_at", "last_run")
 FIELDS = ("events_days", "exports_days", "quarantine_resolved_days")
 MIN_DAYS = {"events_days": 30, "exports_days": 30, "quarantine_resolved_days": 7}
 MAX_DAYS = 3650
@@ -34,8 +45,29 @@ MAX_ROWS_PER_RUN = 100_000
 
 
 def get_settings(conn: Connection) -> dict[str, Any]:
-    row = one(conn, "SELECT events_days, exports_days, quarantine_resolved_days, updated_at, version FROM retention_settings")
-    return row or {**dict.fromkeys(FIELDS), "updated_at": None, "version": 0}
+    row = one(conn, f"SELECT {', '.join((*FIELDS, *_STATE))}, updated_at, version FROM retention_settings")  # noqa: S608
+    return row or {**dict.fromkeys((*FIELDS, *_STATE)), "legal_hold": False, "updated_at": None, "version": 0}
+
+
+def set_legal_hold(conn: Connection, tenant_id: str, user_id: str | None, active: bool, reason: str) -> dict[str, Any]:
+    """Place or release the hold. The reason is required both ways and goes to the audit log; the
+    stored reason is the one given when the hold was placed. Periods are not touched."""
+    reason = (reason or "").strip()
+    if not HOLD_REASON_MIN <= len(reason) <= HOLD_REASON_MAX:
+        raise ValueError(f"a reason of {HOLD_REASON_MIN} to {HOLD_REASON_MAX} characters is required")
+    before = get_settings(conn)
+    if bool(before["legal_hold"]) == active:
+        raise ValueError("the legal hold is already " + ("in place" if active else "released"))
+    execute(conn, """INSERT INTO retention_settings (tenant_id, legal_hold, legal_hold_reason, legal_hold_by, legal_hold_at, updated_by)
+                     VALUES (:t, :h, :r, :u, now(), :u)
+                     ON CONFLICT (tenant_id) DO UPDATE SET legal_hold = EXCLUDED.legal_hold,
+                       legal_hold_reason = EXCLUDED.legal_hold_reason, legal_hold_by = EXCLUDED.legal_hold_by,
+                       legal_hold_at = now(), updated_by = EXCLUDED.updated_by, updated_at = now(),
+                       version = retention_settings.version + 1""",
+            t=tenant_id, h=active, r=reason if active else None, u=user_id)
+    audit(conn, tenant_id=tenant_id, actor_id=user_id, action="retention.legal_hold", object_type="tenant",
+          object_id=tenant_id, reason=reason, before={"legal_hold": bool(before["legal_hold"])}, after={"legal_hold": active})
+    return get_settings(conn)
 
 
 def set_settings(conn: Connection, tenant_id: str, user_id: str | None, values: dict[str, int | None]) -> dict[str, Any]:
@@ -68,8 +100,13 @@ def run_retention(conn: Connection, tenant_id: str, apply: bool = False, now: da
     pointing at a missing file."""
     now = now or datetime.now(UTC)
     s = get_settings(conn)
+    held = bool(s["legal_hold"])
+    requested, apply = apply, apply and not held          # under legal hold a run is always a dry run
     report: dict[str, Any] = {"retention_version": RETENTION_VERSION, "applied": apply, "as_of": now.isoformat(),
-                              "settings": {k: s[k] for k in FIELDS}, "kinds": {}, "files": []}
+                              "legal_hold": held, "settings": {k: s[k] for k in FIELDS}, "kinds": {}, "files": []}
+    if held:
+        report["note"] = ("legal hold: nothing was deleted" if requested else
+                          "legal hold: nothing will be deleted while it is in place; the counts show what the periods alone would remove")
 
     def kind(name: str, days: int | None, due_sql: str,
              extra: Callable[[datetime], dict[str, Any]] | None = None) -> dict[str, Any] | None:
@@ -115,6 +152,10 @@ def run_retention(conn: Connection, tenant_id: str, apply: bool = False, now: da
     if apply and any(deleted.values()):
         audit(conn, tenant_id=tenant_id, actor_id=None, action="retention.run", object_type="tenant", object_id=tenant_id,
               reason=f"{RETENTION_VERSION}: deleted {deleted}; periods {report['settings']}", after={"deleted": deleted})
+    if apply:
+        more = sorted(k for k, v in report["kinds"].items() if v.get("more_than_one_run"))
+        execute(conn, "UPDATE retention_settings SET last_run_at = :n, last_run = CAST(:r AS jsonb)", n=now,
+                r=jdump({"deleted": deleted, "more_remaining": more, "retention_version": RETENTION_VERSION}))
     return report
 
 

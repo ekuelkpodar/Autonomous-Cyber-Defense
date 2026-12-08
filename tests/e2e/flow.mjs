@@ -219,6 +219,19 @@ try {
   await page.getByRole("button", { name: "Remove alias for internal_billing_tool" }).click();
   await page.getByText("No aliases. Components are matched by the names in the inventory only.").waitFor();
 
+  step("legal hold: placed with a reason, shown, released");
+  await signIn(cfg.a, "tenant_admin");
+  await nav("Settings");
+  await page.getByText("The platform does not schedule the job").waitFor();
+  await page.getByLabel("Reason for a legal hold").fill("Synthetic matter E2E-1: preserve everything.");
+  await page.getByRole("button", { name: "Place legal hold" }).click();
+  await page.getByText("Legal hold in place").waitFor();
+  await page.getByText("Reason given: Synthetic matter E2E-1: preserve everything.").waitFor();
+  await shot("08e-legal-hold");
+  await page.getByLabel("Reason for releasing the legal hold").fill("Synthetic matter E2E-1 closed.");
+  await page.getByRole("button", { name: "Release legal hold" }).click();
+  await page.getByText("Legal hold released. The retention periods apply again.").waitFor();
+
   step("audit chain verifies");
   await signIn(cfg.a, "auditor");
   await nav("Audit");

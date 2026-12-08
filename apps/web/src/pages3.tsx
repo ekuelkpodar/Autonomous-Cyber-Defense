@@ -271,6 +271,12 @@ function Retention({ admin }: { admin: boolean }) {
   const act = useAction();
   const cur = useFetch("/admin/retention");
   const [preview, setPreview] = useState<any>(null);
+  const [holdReason, setHoldReason] = useState("");
+  const setHold = (active: boolean) => act.run(async () => {
+    await api("/admin/retention/legal-hold", { method: "PUT", body: { active, reason: holdReason } });
+    cur.reload(); setPreview(null); setHoldReason("");
+    return active ? "Legal hold placed. The retention job deletes nothing for this tenant until it is released." : "Legal hold released. The retention periods apply again.";
+  });
   const kinds: [string, string, string][] = [["events_days", "Events (days after import)", "events"], ["exports_days", "Evidence and compliance exports (days)", "exports"], ["quarantine_resolved_days", "Resolved quarantine records (days)", "quarantine"]];
   const save = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
@@ -282,8 +288,10 @@ function Retention({ admin }: { admin: boolean }) {
     <div className="card"><h2>Data retention</h2>
       <Async q={cur}>{(d) => (
         <>
-          <p className="small">{d.note}</p>
-          <KV items={kinds.map(([k, label]) => [label, d[k] === null ? "kept (no period set)" : `${d[k]} days`])} />
+          <p className="small">{d.note} {d.schedule_note}</p>
+          {d.legal_hold && <p role="status"><strong>Legal hold in place</strong> since {new Date(d.legal_hold_at).toLocaleString()}: nothing is deleted. Reason given: {d.legal_hold_reason}</p>}
+          <KV items={[...kinds.map(([k, label]): [string, string] => [label, d[k] === null ? "kept (no period set)" : `${d[k]} days${d.legal_hold ? " (suspended by the legal hold)" : ""}`]),
+            ["Last run that could delete", d.last_run_at ? `${new Date(d.last_run_at).toLocaleString()}: ${Object.entries(d.last_run?.deleted ?? {}).map(([k, v]) => `${v} ${k}`).join(", ")}${d.last_run?.more_remaining?.length ? "; more remained" : ""}` : "never"]]} />
           {admin && (
             <form className="inline" onSubmit={save} key={d.version}>
               {kinds.map(([k, label]) => <label key={k}>{label}<input name={k} type="number" min={d.minimum_days[k]} max={3650} defaultValue={d[k] ?? ""} placeholder="keep" /></label>)}
@@ -291,7 +299,14 @@ function Retention({ admin }: { admin: boolean }) {
               <button type="button" disabled={act.busy} onClick={() => act.run(async () => { setPreview(await api("/admin/retention/preview")); })}>Preview what is due</button>
             </form>
           )}
+          {admin && (
+            <form className="inline" onSubmit={(e) => { e.preventDefault(); setHold(!d.legal_hold); }}>
+              <label>{d.legal_hold ? "Reason for releasing the legal hold" : "Reason for a legal hold"}<input value={holdReason} onChange={(e) => setHoldReason(e.target.value)} minLength={10} maxLength={500} required placeholder="At least 10 characters; recorded in the audit log" /></label>
+              <button disabled={act.busy}>{d.legal_hold ? "Release legal hold" : "Place legal hold"}</button>
+            </form>
+          )}
           {act.status}
+          {preview?.note && <p className="small">{preview.note}</p>}
           {preview && <Table caption="Retention preview" rows={kinds.map(([, label, key]) => ({ id: key, label, ...preview.kinds[key] }))} cols={[
             { h: "Kind", r: (x: any) => x.label }, { h: "Period", r: (x: any) => (x.enabled ? `${x.days} days` : "kept") },
             { h: "Due for deletion now", r: (x: any) => (x.enabled ? `${x.due}${x.more_than_one_run ? " or more" : ""}` : "—") },

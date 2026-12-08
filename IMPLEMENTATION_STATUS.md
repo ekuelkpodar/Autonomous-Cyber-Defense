@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **211 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **213 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -234,12 +234,16 @@ Operations
     first scan failed on OpenSSL 3.5.9 in the pinned base image, which this fixed), so its OS packages
     depend on the build date; PostgreSQL, Neo4j and collector images are not scanned and change only
     when someone bumps their digest (docs/runbook.md); the scanners run in CI only, never locally.
-13a. Retention exists as a mechanism (`retention-1.0`): a tenant administrator sets how many days to
+13a. Retention exists as a mechanism (`retention-1.1`): a tenant administrator sets how many days to
     keep events, exports and resolved quarantine records; **no period is set by default, so nothing is
     deleted** until someone decides. `make retention` reports what is due and deletes only with
-    `ARGS=--apply`; it is not scheduled by the platform (use cron or a CronJob). Events an alert was
+    `ARGS=--apply`; the worker runs it once a day per tenant only when the operator sets
+    `ACIP_RETENTION_SCHEDULE=daily` (default off). A tenant administrator can place a **legal hold**
+    with a reason: while it is on, no run deletes anything for the tenant and a demo reset is refused. Events an alert was
     built on, unresolved quarantine records, the audit log, alerts, incidents, evidence, findings and
-    inventory are never deleted by it. Limits: no legal hold, no redaction, nothing is removed from
+    inventory are never deleted by it. Limits: the hold is placed and released by one person (audited, no second reviewer) and does
+    not protect against deletion in the database or of backups; the daily schedule was tested by calling
+    the scheduler, not by letting a worker run for a day; no redaction, nothing is removed from
     backups, export files are removed after the database commit (a crash between the two leaves an
     orphan file, never a dangling row), evidence files and import payloads have no period, and a rule
     replay only sees events that are still stored. Tested on synthetic data with back-dated rows; no
