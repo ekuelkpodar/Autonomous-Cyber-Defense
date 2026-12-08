@@ -22,7 +22,7 @@ from typing import Any
 from packages.connectors.cpe import parse_cpe23
 from packages.connectors.sbom import purl_base
 
-MATCHER_VERSION = "matcher-1.3"
+MATCHER_VERSION = "matcher-1.4"
 ALIAS_CONFIDENCE_CAP = 0.85
 ALIAS_TOKEN = re.compile(r"[a-z0-9][a-z0-9._+\-]{0,99}")
 _VER = re.compile(r"(\d+(?:\.\d+){0,5})([a-z])?")

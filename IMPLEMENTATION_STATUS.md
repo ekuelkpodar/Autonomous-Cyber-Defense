@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **194 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **195 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -150,8 +150,11 @@ Correctness and scale
     no findings is not a clean bill of health. Package-URL matching compares versions as dotted numbers
     only, so pre-releases, epochs and distribution revisions (Debian, RPM, Alpine) end as candidates;
     ecosystems without an unambiguous package URL type are skipped unless the record carries a package
-    URL; `ecosystem_specific` conditions are ignored; and the same vulnerability can appear twice, once
-    under its CVE id (NVD) and once under its OSV id, because aliases are not merged. SBOM signatures and hashes are not verified, so capability 066 (provenance
+    URL; `ecosystem_specific` conditions are ignored. When an OSV record lists as an alias a record
+    another source has loaded (its CVE), the finding is recorded once, against that record, with the
+    best of the matches (`matcher-1.4`); if the CVE is not loaded it stays on the OSV record, two OSV
+    records for one vulnerability are not merged with each other, and a disposition an analyst set on
+    the OSV-record finding does not carry over when the finding moves to the CVE. SBOM signatures and hashes are not verified, so capability 066 (provenance
     checks) remains planned.
 8c. Product aliases are tenant statements, not verified facts: a wrong alias produces wrong findings
     (marked `alias`, confidence capped at 0.85) until it is removed. No alias list is bundled.
@@ -252,7 +255,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 | 1 | Import a real public-domain catalog (NIST CSF 2.0) from its official machine-readable source with provenance | 081, 082 | Compliance is tested on a synthetic catalog only |
 | 2 | Run the live NVD window once with live feeds enabled; load every NVD year with the offline importer and schedule it; live EPSS | 006, 036, 040 | The importer exists and ran on one real year; coverage is still what an operator loads |
 | 3 | Full ATT&CK and D3FEND offline import; map more rules to techniques; link countermeasures to tenant controls | 006, 010, 096 | Subsets with one mapped rule exist; coverage is the gap |
-| 4 | Load real OSV data (operator download or an approved fetch) and schedule it; merge OSV aliases with CVE records; ecosystem version ordering (pre-releases, Debian/RPM); SBOM signature and hash verification | 066, 067 | Package-URL matching exists and is tested on synthetic records only |
+| 4 | Load real OSV data (operator download or an approved fetch) and schedule it; ecosystem version ordering (pre-releases, Debian/RPM); SBOM signature and hash verification | 066, 067 | Package-URL matching exists and is tested on synthetic records only |
 | 5 | Scope the projection for the remaining change types (incidents, plans, controls); load test from separate machines and for longer | 097, 010 | Whole-tenant projections remain for those changes; all load figures come from one shared machine |
 | 6 | Collect real dispositions and act on them: an approval workflow that records a replay with the rule change it justifies; per-tenant thresholds if wanted; evaluate the priority formula | 004 | Measurement and replay exist but have no real data behind them |
 | 7 | Sign the image and SBOM; publish the image; automate base-image digest updates; decide what to do with unfixed findings | 066, 067 | Image is scanned and inventoried in CI but not signed or published |

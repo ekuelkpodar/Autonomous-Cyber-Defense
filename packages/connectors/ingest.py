@@ -56,6 +56,26 @@ def _finish_job(conn: Connection, job_id: str, accepted: int, duplicates: int, q
     return job
 
 
+def _canonical_records(conn: Connection, advisories: list[dict[str, Any]]) -> dict[Any, Any]:
+    """advisory id -> id of the record that stands for the same vulnerability, for advisories that
+    list one as an alias. Only a record of the same namespace that another source holds counts
+    (never one OSV record for another), and a CVE id is preferred when several qualify."""
+    wanted = sorted({a for adv in advisories for a in adv["aliases"] or []})
+    if not wanted:
+        return {}
+    held = {r["external_id"]: r for r in rows(conn, """
+        SELECT v.id, v.external_id, v.namespace FROM vulnerabilities v
+        LEFT JOIN reference_datasets d ON d.id = v.dataset_id
+        WHERE v.external_id = ANY(:ids) AND coalesce(d.source_id, '') <> 'osv'""", ids=wanted)}
+    out: dict[Any, Any] = {}
+    for adv in advisories:
+        options = [held[a] for a in adv["aliases"] or [] if a in held and held[a]["namespace"] == adv["namespace"]
+                   and held[a]["id"] != adv["id"]]
+        if options:
+            out[adv["id"]] = min(options, key=lambda r: (not r["external_id"].startswith("CVE-"), r["external_id"]))["id"]
+    return out
+
+
 def match_findings(conn: Connection, tenant_id: str, asset_ids: list[str] | None = None) -> dict[str, int]:
     """(Re)match tenant components against advisories that declare affected products.
 
@@ -65,7 +85,11 @@ def match_findings(conn: Connection, tenant_id: str, asset_ids: list[str] | None
 
     Only advisories naming a product the tenant actually has are read (through the
     ``vulnerability_products`` index), so the cost follows the tenant's inventory, not the size of
-    the reference data. Tenant aliases are applied first; a match that relied on one says so."""
+    the reference data. Tenant aliases are applied first; a match that relied on one says so.
+
+    When an advisory lists, as an alias, a record that another source holds for the same
+    vulnerability (an OSV advisory naming its CVE), the finding is recorded against that record, so
+    one vulnerability on one component is one finding, and it carries the best of the matches."""
     aliases = rows(conn, "SELECT id, match_vendor, match_product, cpe_vendor, cpe_product FROM product_aliases")
     components = []
     scope = None if asset_ids is None else sorted({str(a) for a in asset_ids})
@@ -76,7 +100,7 @@ def match_findings(conn: Connection, tenant_id: str, asset_ids: list[str] | None
             comp = {**comp, "vendor": alias["cpe_vendor"], "product": alias["cpe_product"]}
         components.append((comp, alias))
     keys = sorted({k for comp, _ in components for k in component_keys(comp)})
-    advisories = rows(conn, """SELECT v.id, v.external_id, v.affected FROM vulnerabilities v
+    advisories = rows(conn, """SELECT v.id, v.external_id, v.affected, v.namespace, v.aliases FROM vulnerabilities v
                                WHERE v.id IN (SELECT vulnerability_id FROM vulnerability_products
                                               WHERE product = ANY(:keys))""", keys=keys) if keys else []
     # Index advisories by declared product so each component is only compared with plausible ones.
@@ -84,10 +108,13 @@ def match_findings(conn: Connection, tenant_id: str, asset_ids: list[str] | None
     for adv in advisories:
         for product in advisory_products(adv):
             by_product.setdefault(product, []).append(adv)
+    canonical = _canonical_records(conn, advisories)
+    canonical_name = {adv["id"]: adv["external_id"] for adv in advisories}
     counts = {"open": 0, "candidate": 0, "resolved": 0}
     matched: set[tuple[Any, Any]] = set()
     for comp, alias in components:
         seen: set[Any] = set()
+        best: dict[Any, tuple[dict[str, Any], dict[str, Any], set[str], str | None]] = {}
         for adv in (a for key in sorted(component_keys(comp)) for a in by_product.get(key, [])):
             if adv["id"] in seen:
                 continue
@@ -100,8 +127,20 @@ def match_findings(conn: Connection, tenant_id: str, asset_ids: list[str] | None
                 # The identity rests on a person's statement, not on the inventory record itself.
                 m = {**m, "match_basis": f"alias, {m['match_basis']}", "confidence": min(m["confidence"], ALIAS_CONFIDENCE_CAP)}
                 prov["alias_id"] = str(alias["id"])
+            target = canonical.get(adv["id"], adv["id"])
+            have = best.get(target)
+            via = (have[2] if have else set()) | {adv["external_id"]}
+            # Confirmed beats candidate, then confidence; on a tie the record's own match is the one shown.
+            rank = (m["status"] == "open", m["confidence"], adv["id"] == target)
+            if have is None or rank > (have[0]["status"] == "open", have[0]["confidence"], have[1]["advisory"] == have[3]):
+                best[target] = (m, prov, via, canonical_name.get(target))
+            else:
+                best[target] = (have[0], have[1], via, have[3])
+        for target, (m, prov, via, _own) in best.items():
+            if len(via) > 1:
+                prov["also_matched"] = sorted(via - {prov["advisory"]})
             counts[m["status"]] += 1
-            matched.add((comp["id"], adv["id"]))
+            matched.add((comp["id"], target))
             execute(conn, """
               INSERT INTO vulnerability_findings (tenant_id, asset_id, component_id, vulnerability_id,
                  match_basis, confidence, status, provenance)
@@ -115,8 +154,12 @@ def match_findings(conn: Connection, tenant_id: str, asset_ids: list[str] | None
                  provenance = CASE WHEN jsonb_exists(vulnerability_findings.provenance, 'resolved_by')
                                      OR (vulnerability_findings.provenance ->> 'alias_id')
                                         IS DISTINCT FROM (EXCLUDED.provenance ->> 'alias_id')
+                                     OR (vulnerability_findings.provenance ->> 'advisory')
+                                        IS DISTINCT FROM (EXCLUDED.provenance ->> 'advisory')
+                                     OR (vulnerability_findings.provenance -> 'also_matched')
+                                        IS DISTINCT FROM (EXCLUDED.provenance -> 'also_matched')
                                THEN EXCLUDED.provenance ELSE vulnerability_findings.provenance END""",
-                    t=tenant_id, a=comp["asset_id"], c=comp["id"], v=adv["id"], mb=m["match_basis"],
+                    t=tenant_id, a=comp["asset_id"], c=comp["id"], v=target, mb=m["match_basis"],
                     conf=m["confidence"], st=m["status"],
                     prov=jdump(prov))
     # A finding the current reference data no longer supports (e.g. the advisory's affected range

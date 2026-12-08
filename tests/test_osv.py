@@ -18,7 +18,7 @@ from packages.connectors.osv import (
     package_key,
 )
 from packages.connectors.sbom import purl_base
-from packages.core.db import one, scalar
+from packages.core.db import one, rows, scalar
 from packages.detection.matching import component_keys, match_component
 
 
@@ -227,3 +227,60 @@ def test_cli_loads_and_queues_rematch(tenant_a, tmp_path, capsys):
     found = [(f["status"], f["match_basis"]) for f in tenant_a.get("/findings").json()["items"] if f["vulnerability"] == f"TEST-{tag}"]
     assert found == [("open", "purl+version_range")]
     assert main([str(good)]) == 0 and json.loads(capsys.readouterr().out)["status"] == "unchanged"
+
+
+def test_alias_folds_an_osv_match_into_the_record_another_source_holds(tenant_a):
+    """One vulnerability on one component is one finding, recorded against the CVE when it is loaded."""
+    tag = "t" + uuid.uuid4().hex[:7]
+    n = uuid.uuid4().int % 10**8
+    name, ghsa, cve, missing = f"acip-test-{tag}", f"TEST-{tag}", f"CVE-2093-{n:08d}", f"CVE-2093-{(n + 1) % 10**8:08d}"
+    comps = [{"asset": "h1", "name": name, "version": "1.0.0", "purl": f"pkg:npm/{name}@1.0.0"},                      # package URL only
+             {"asset": "h1", "name": "both", "vendor": f"vend{tag}", "product": f"prod_{tag}", "version": "1.0.0",
+              "purl": f"pkg:npm/{name}@1.0.0"}]                                                                        # also a CPE-style identity
+    tenant_a.post("/imports/assets", {"assets": [{"external_id": "h1", "name": "h1", "asset_type": "server"}], "components": comps})
+
+    def findings():
+        with tenant_a.conn() as c:
+            return {(r["component"], r["external_id"], r["status"], r["match_basis"], r["advisory"], tuple(r["also"] or ())) for r in rows(c, """
+                SELECT sc.name AS component, v.external_id, f.status, f.match_basis, f.provenance->>'advisory' AS advisory,
+                       ARRAY(SELECT jsonb_array_elements_text(f.provenance->'also_matched')) AS also
+                FROM vulnerability_findings f JOIN vulnerabilities v ON v.id = f.vulnerability_id
+                JOIN software_components sc ON sc.id = f.component_id WHERE f.status <> 'resolved'""")}
+
+    def load_osv(filename, record, tmp=[]):  # noqa: B006
+        import tempfile
+        from pathlib import Path
+        d = Path(tmp[0]) if tmp else Path(tmp.append(tempfile.mkdtemp()) or tmp[0])
+        (d / filename).write_text(json.dumps(record))
+        with tenant_a.conn() as c:
+            import_path(c, d / filename)
+            return match_findings(c, tenant_a.id)
+
+    rec = osv(ghsa, name, [{"introduced": "0"}, {"fixed": "2.0.0"}], aliases=[cve, missing, "not an id", ghsa])
+    assert normalize_osv(rec, synthetic=False)["aliases"] == sorted([cve, missing])
+    # The CVE is not loaded yet: the finding stands on the OSV record.
+    load_osv("a.json", rec)
+    assert findings() == {(name, ghsa, "open", "purl+version_range", ghsa, ()), ("both", ghsa, "open", "purl+version_range", ghsa, ())}
+    # NVD loads the CVE (a range the second component is inside by vendor and product).
+    nvd_doc = json.dumps({"timestamp": "2026-01-01T00:00:00.000", "vulnerabilities": [{"cve": {
+        "id": cve, "lastModified": "2026-01-01T00:00:00.000", "descriptions": [{"lang": "en", "value": "test record"}],
+        "configurations": [{"nodes": [{"operator": "OR", "cpeMatch": [{"vulnerable": True, "versionEndExcluding": "2.0.0",
+            "criteria": f"cpe:2.3:a:vend{tag}:prod_{tag}:*:*:*:*:*:*:*:*"}]}]}]}}]}).encode()
+    with tenant_a.conn() as c:
+        sync_feed(c, tenant_a.id, NvdConnector(raw=nvd_doc))
+        counts = match_findings(c, tenant_a.id)
+    # Both findings now stand on the CVE; the ones on the OSV record were closed, not duplicated.
+    assert counts == {"open": 2, "candidate": 0, "resolved": 2}
+    assert findings() == {(name, cve, "open", "purl+version_range", ghsa, ()),
+                          ("both", cve, "open", "vendor_product+version_range", cve, (ghsa,))}
+    with tenant_a.conn() as c:
+        assert match_findings(c, tenant_a.id) == {"open": 2, "candidate": 0, "resolved": 0}       # stable on a second run
+    # The record is withdrawn: its aliases go with it, and only the CVE's own match remains.
+    load_osv("b.json", {**rec, "modified": "2026-06-01T00:00:00Z", "withdrawn": "2026-06-01T00:00:00Z"})
+    assert findings() == {("both", cve, "open", "vendor_product+version_range", cve, ())}
+    # One OSV record is never folded into another OSV record.
+    other = f"TEST-{tag}-b"
+    load_osv("c.json", osv(other, name, [{"introduced": "0"}], aliases=[ghsa]))
+    assert (name, other, "open", "purl+all_versions", other, ()) in findings()
+    with pytest.raises(RecordRejected):
+        normalize_osv({**rec, "aliases": "CVE-1"}, synthetic=False)

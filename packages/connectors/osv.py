@@ -26,6 +26,9 @@ pre-release, an epoch or a distribution revision is undecidable and yields a can
 confirmed finding; ``ecosystem_specific`` and ``database_specific`` conditions are ignored; a CVSS
 vector is kept but no score is computed from it; and a record whose id another source already
 holds (an OSV record published under a CVE id that NVD has loaded) is left to that source.
+
+``aliases`` are kept. When an alias names a record another source holds (usually the CVE), the
+matcher records the finding against that record, so one vulnerability gives one finding.
 """
 import hashlib
 import json
@@ -63,12 +66,13 @@ ECOSYSTEM_PURL_TYPE = {
 # record never replaces a newer one.
 UPSERT_SQL = """
 INSERT INTO vulnerabilities (external_id, namespace, title, description, cvss_vector, cvss_source,
-   affected, dataset_id, source_modified_at, record_hash)
+   affected, aliases, dataset_id, source_modified_at, record_hash)
 VALUES (:external_id, :namespace, :title, :description, :cvss_vector, :cvss_source,
-   CAST(:affected AS jsonb), :dataset_id, :source_modified_at, :record_hash)
+   CAST(:affected AS jsonb), CAST(:aliases AS text[]), :dataset_id, :source_modified_at, :record_hash)
 ON CONFLICT (external_id) DO UPDATE SET
    title = EXCLUDED.title, description = EXCLUDED.description, cvss_vector = EXCLUDED.cvss_vector,
-   cvss_source = EXCLUDED.cvss_source, affected = EXCLUDED.affected, dataset_id = EXCLUDED.dataset_id,
+   cvss_source = EXCLUDED.cvss_source, affected = EXCLUDED.affected, aliases = EXCLUDED.aliases,
+   dataset_id = EXCLUDED.dataset_id,
    source_modified_at = EXCLUDED.source_modified_at, record_hash = EXCLUDED.record_hash, updated_at = now()
 WHERE vulnerabilities.namespace = EXCLUDED.namespace
   AND vulnerabilities.dataset_id IN (SELECT id FROM reference_datasets WHERE source_id = 'osv')
@@ -177,11 +181,16 @@ def normalize_osv(record: Any, synthetic: bool) -> dict[str, Any]:
     text = {k: (str(record[k])[:20000] if record.get(k) else None) for k in ("summary", "details")}
     if any("\x00" in (v or "") for v in text.values()) or "\\u0000" in jdump(affected):
         raise RecordRejected("record contains a NUL character")
+    listed = record.get("aliases") or []
+    if not isinstance(listed, list):
+        raise RecordRejected("'aliases' must be a list")
+    # Identifiers the source says name the same vulnerability. A withdrawn record claims nothing.
+    aliases = [] if record.get("withdrawn") else sorted({a for a in listed if isinstance(a, str) and _ID.fullmatch(a) and a != ext})[:50]
     vector = next((str(s.get("score"))[:200] for s in record.get("severity") or []
                    if isinstance(s, dict) and str(s.get("type", "")).startswith("CVSS_V") and s.get("score")), None)
     return {"external_id": ext, "namespace": "synthetic" if synthetic else "public", "title": text["summary"],
             "description": text["details"], "cvss_vector": vector, "cvss_source": "osv" if vector else None,
-            "affected": affected, "source_modified_at": _ts(record.get("modified"))}
+            "affected": affected, "aliases": aliases, "source_modified_at": _ts(record.get("modified"))}
 
 
 class OsvConnector:
