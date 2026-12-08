@@ -35,7 +35,8 @@
   `scripts/retention.py --apply` or the worker's `retention.run` message, which is queued only when
   `ACIP_RETENTION_SCHEDULE=daily` (default off). Under a legal hold a run deletes nothing. It
   must never delete the audit log, an event an alert references, or an unresolved quarantine record.
-- Container images are pinned by digest everywhere (a test enforces one digest per image). To update one,
+- Container images are pinned by digest everywhere (a test enforces one digest per image). The stale-pin check
+  (`scripts/check_image_digests.py`) and the service image scans only report; never make them bump a digest. To update one,
   replace the digest in every file; see docs/runbook.md, Container images.
 - Alias suggestions are read-only and rule-based (`packages/detection/alias_suggest.py`); never create an
   alias without a person, and keep each suggestion explainable by one named rule.

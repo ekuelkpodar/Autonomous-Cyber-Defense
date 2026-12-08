@@ -1,0 +1,24 @@
+name: image-digests
+# Weekly: does any pinned image digest lag behind its tag? A stale pin fails this run so that someone
+# bumps the digest in a reviewed change; the workflow itself changes nothing and opens nothing.
+# GitHub runs scheduled workflows from the default branch only.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stale-pins:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      # Exit 1: a pin is behind its tag. Exit 2: a tag could not be resolved, so nothing is known about it.
+      - run: python scripts/check_image_digests.py --json image-digests.json --summary "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: image-digests, path: image-digests.json, if-no-files-found: warn}

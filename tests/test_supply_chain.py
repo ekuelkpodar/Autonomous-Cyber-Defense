@@ -113,12 +113,8 @@ def test_sbom_lists_os_packages_of_a_built_image_when_given_them(tmp_path, capsy
 
 def test_every_container_image_is_pinned_by_digest():
     """A tag can be repointed; a digest cannot. Covers the Dockerfile, Compose files, CI services and the Makefile."""
-    import re
-    root = Path(__file__).resolve().parents[1]
-    files = [root / "infra/Dockerfile", root / "Makefile", *sorted((root / "infra").glob("*.yml")),
-             *sorted((root / ".github/workflows").glob("*.yml"))]
-    ref = re.compile(r"(?:^\s*FROM\s+(?:--platform=\S+\s+)?|^\s*image:\s*|docker run .*?\s)((?:[a-z0-9.\-]+/)*[a-z0-9.\-]+:[A-Za-z0-9._\-]+(?:@sha256:[0-9a-f]{64})?)(?:\s+AS\s+\S+)?\s*$", re.M | re.I)
-    found = [(f.name, m.group(1)) for f in files for m in ref.finditer(f.read_text())]
+    from scripts import check_image_digests as cid
+    found = cid.collect()
     assert len(found) >= 8, found                       # two build stages, three Compose services, two CI services, one make target
     unpinned = [x for x in found if "@sha256:" not in x[1]]
     assert unpinned == [], unpinned
@@ -127,3 +123,91 @@ def test_every_container_image_is_pinned_by_digest():
     for _, r in found:
         by_image.setdefault(r.split("@")[0], set()).add(r.split("@")[1])
     assert all(len(d) == 1 for d in by_image.values()), by_image
+
+
+def test_stale_pin_check_reports_moved_tags_and_never_calls_an_unresolved_tag_current(tmp_path, capsys):
+    from scripts import check_image_digests as cid
+    pinned = cid.pins(cid.collect())
+    assert {"postgres:16", "neo4j:5.26-community", "python:3.13-slim", "node:22-slim"} <= set(pinned)
+    assert pinned["python:3.13-slim"]["base"] and not pinned["postgres:16"]["base"]
+    assert len(pinned["postgres:16"]["files"]) >= 2                      # Compose and CI share the pin
+
+    moved = "sha256:" + "a" * 64
+
+    def resolver(tag):
+        if tag == "postgres:16":
+            return moved
+        if tag == "neo4j:5.26-community":
+            raise RuntimeError("registry unreachable")
+        if tag == "node:22-slim":
+            return "latest"                                              # not a digest
+        return pinned[tag]["digest"]
+
+    rows = {r["image"]: r for r in cid.check(pinned, resolver)}
+    assert rows["postgres:16"]["status"] == "stale" and rows["postgres:16"]["upstream"] == moved
+    assert rows["neo4j:5.26-community"]["status"] == "unresolved" and "unreachable" in rows["neo4j:5.26-community"]["reason"]
+    assert rows["node:22-slim"]["status"] == "unresolved" and rows["node:22-slim"]["upstream"] is None
+    assert rows["python:3.13-slim"]["status"] == "current"
+    assert cid.exit_code(list(rows.values())) == 1                       # stale wins
+    assert cid.exit_code([r for r in rows.values() if r["status"] != "stale"]) == 2
+    assert cid.exit_code([rows["python:3.13-slim"]]) == 0
+    text = cid.markdown(list(rows.values()))
+    assert "1 of 5 pins are behind their tag: postgres:16." in text
+    assert "says nothing about vulnerabilities" in text
+
+    # --list needs no network: build stages are left out of the list of images scanned on their own.
+    assert cid.main(["--list", "--services"]) == 0
+    listed = capsys.readouterr().out.split()
+    assert f"postgres@{pinned['postgres:16']['digest']}" in listed
+    assert not any(x.startswith(("python@", "node@")) for x in listed) and len(listed) == 3
+
+
+def test_scan_summary_counts_distinct_findings_and_reports_a_missing_scan_as_not_scanned(tmp_path, capsys):
+    from scripts import scan_summary as ss
+
+    def match(vid, sev, pkg, state):
+        return {"vulnerability": {"id": vid, "severity": sev, "fix": {"state": state, "versions": []}},
+                "artifact": {"name": pkg, "version": "1.0"}}
+
+    report = {"matches": [match("CVE-TEST-0001", "Critical", "libexample", "fixed"),
+                          match("CVE-TEST-0001", "Critical", "libexample", "fixed"),     # same finding, second location
+                          match("CVE-TEST-0002", "High", "libexample", "not-fixed"),
+                          match("CVE-TEST-0003", "High", "libother", "fixed"),
+                          match("CVE-TEST-0004", "Weird", "libother", "unknown")],
+              "source": {"type": "image", "target": {"userInput": "registry:example@sha256:" + "0" * 64}},
+              "descriptor": {"db": {"built": "2026-01-01T00:00:00Z"}}}
+    (tmp_path / "scan-a.json").write_text(json.dumps(report))
+    (tmp_path / "scan-clean.json").write_text(json.dumps({"matches": []}))
+    (tmp_path / "scan-broken.json").write_text("{not json")
+    one = ss.load(tmp_path / "scan-a.json")
+    assert one["findings"] == 4 and one["by_severity"]["critical"] == 1 and one["by_severity"]["high"] == 2
+    assert one["by_severity"]["unknown"] == 1 and one["fixable_by_severity"] == {**dict.fromkeys(ss.SEVERITIES, 0), "critical": 1, "high": 1}
+    assert one["target"].startswith("registry:example@") and one["db_built"] == "2026-01-01T00:00:00Z"
+    assert ss.load(tmp_path / "scan-clean.json")["findings"] == 0
+
+    out = tmp_path / "all.json"
+    rc = ss.main([str(tmp_path / "scan-a.json"), str(tmp_path / "scan-broken.json"), str(tmp_path / "scan-missing.json"),
+                  "--json", str(out), "--summary", str(tmp_path / "summary.md")])
+    assert rc == 2                                                       # something was not scanned
+    rows = json.loads(out.read_text())
+    assert [r["scanned"] for r in rows] == [True, False, False]
+    text = (tmp_path / "summary.md").read_text()
+    assert "not scanned" in text and "Report only" in text and "not that the image is free of them" in text
+    assert ss.main([str(tmp_path / "scan-a.json"), str(tmp_path / "scan-clean.json")]) == 0
+    capsys.readouterr()
+
+
+def test_ci_scans_service_images_without_gating_and_the_weekly_check_only_reports():
+    import yaml
+    root = Path(__file__).resolve().parents[1]
+    ci = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
+    steps = {s.get("name"): s for s in ci["jobs"]["supply-chain"]["steps"] if s.get("name")}
+    scan = steps["Scan the images run as published (report only)"]
+    assert scan["continue-on-error"] is True and "--fail-on" not in scan["run"] and "--list --services" in scan["run"]
+    assert steps["Pinned digests against their tags (report only)"]["continue-on-error"] is True
+    assert "--fail-on high" in steps["Image vulnerability scan (grype)"]["run"]          # the built image still gates
+    weekly = yaml.safe_load((root / ".github/workflows/image-digests.yml").read_text())
+    assert weekly["permissions"] == {"contents": "read"}                 # it cannot push, open a PR or file an issue
+    assert "schedule" in weekly[True] and "workflow_dispatch" in weekly[True]            # YAML reads the key `on` as True
+    runs = [s.get("run", "") for s in weekly["jobs"]["stale-pins"]["steps"]]
+    assert any("check_image_digests.py" in r for r in runs) and not any("git push" in r or "gh " in r for r in runs)

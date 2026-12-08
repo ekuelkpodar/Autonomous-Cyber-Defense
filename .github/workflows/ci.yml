@@ -78,9 +78,26 @@ jobs:
           echo "${GRYPE_SHA256}  /tmp/grype.tgz" | sha256sum -c -
           tar -xzf /tmp/grype.tgz -C /tmp grype
           /tmp/grype docker:acip:ci --only-fixed --fail-on high -o table -o json=image-scan.json
+      # The images run as published (PostgreSQL, Neo4j, the collector) are scanned by their pinned digest.
+      # Report only: a finding there is fixed upstream, so the remedy is a newer pin, not a change here.
+      - name: Scan the images run as published (report only)
+        if: always()
+        continue-on-error: true
+        run: |
+          test -x /tmp/grype
+          for ref in $(python scripts/check_image_digests.py --list --services); do
+            name=$(echo "${ref%%@*}" | tr '/' '-')
+            /tmp/grype "registry:${ref}" -o json="scan-${name}.json" -q || echo "scan of ${ref} failed"
+          done
+          python scripts/scan_summary.py scan-*.json --summary "$GITHUB_STEP_SUMMARY" --json service-image-scans.json
+      # Informational here; the weekly image-digests workflow is the one that fails on a stale pin.
+      - name: Pinned digests against their tags (report only)
+        if: always()
+        continue-on-error: true
+        run: python scripts/check_image_digests.py --json image-digests.json --summary "$GITHUB_STEP_SUMMARY"
       - if: always()
         uses: actions/upload-artifact@v4
-        with: {name: supply-chain, path: "sbom.cdx.json\nlicences.json\nos-packages.tsv\nimage-scan.json", if-no-files-found: warn}
+        with: {name: supply-chain, path: "sbom.cdx.json\nlicences.json\nos-packages.tsv\nimage-scan.json\nscan-*.json\nservice-image-scans.json\nimage-digests.json", if-no-files-found: warn}
 
   compose:
     runs-on: ubuntu-latest

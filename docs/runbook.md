@@ -292,10 +292,26 @@ docker inspect --format '{{index .RepoDigests 0}}' python:3.13-slim
 Replace the old digest everywhere it appears (`grep -rn <old digest> .`); a test fails if any image is
 unpinned or pinned to two different digests. Then run `make test` and let CI rebuild and scan.
 
+To see which pins are behind their tag, run `python scripts/check_image_digests.py` (needs `docker
+buildx` and registry access; it reads manifests and pulls nothing). It prints `current`, `stale` or
+`unresolved` per image and exits 1 when a pin is stale, 2 when a tag could not be resolved; an
+unresolved tag is never reported as current. The workflow `image-digests` runs the same check every
+Monday and fails on a stale pin. It has read-only permissions and changes nothing: the bump is still
+a person's commit. GitHub runs scheduled workflows from the default branch only, so it does nothing
+until this work is on that branch; until then start it by hand (Actions, image-digests, Run workflow)
+or read the same table in the summary of the `supply-chain` job, where it is informational. "Current"
+means only that the tag has not moved. A tag such as `otel/opentelemetry-collector:0.115.1` names one
+release and will normally never move, so for that image the check cannot tell you that a newer
+release exists; that needs a person to choose a new tag.
+
 CI (`supply-chain` job) builds the image, writes `sbom.cdx.json` including the OS packages installed
 in it, and scans it with grype. A high or critical finding that has a fix fails the job; the usual
 remedy is a newer base digest or a dependency bump. Findings without a fix do not fail the job; read
-them in the `image-scan.json` artifact. Locally, `make sbom` writes the SBOM without OS packages, and
+them in the `image-scan.json` artifact. The same job scans the PostgreSQL, Neo4j and collector images
+by their pinned digest and puts a severity table in the job summary (`scan-*.json` and
+`service-image-scans.json` in the artifact). Those scans are reports and never fail the job: a
+finding there is fixed upstream, so the only remedy here is a newer pin, and whether to move is a
+person's decision. An image whose scan did not run is listed as "not scanned", not as clean. Locally, `make sbom` writes the SBOM without OS packages, and
 `make -s image-packages IMAGE=<image> > os-packages.tsv` followed by
 `python scripts/build_sbom.py --os-packages os-packages.tsv` adds them. Nothing is signed.
 

@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **216 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **219 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -39,6 +39,8 @@ Chromium via Playwright.
 | SBOM | `make sbom` | CycloneDX 1.5, 176 components (58 shipped, 118 build-only) including the 2 base images by digest, deterministic; the platform's own SBOM importer accepts all of it. With the OS package list of a built image (`make image-packages`) it adds those: tried locally on the base image (87 Debian packages); the list for the built image is produced in CI |
 | Image scan | CI job `supply-chain` (grype 0.115.0) | runs in CI on the built image; fails on a high or critical finding that has a fix; **not run locally** |
 | Image digests | `tests/test_supply_chain.py` | **passed**: every image in the Dockerfile, Compose files, CI services and Makefile is pinned by digest, one digest per image |
+| Stale pins | `python scripts/check_image_digests.py` | **run locally against the registries: all 5 pins current** on the day of the run; logic for stale and unresolved tags tested with a stubbed registry. Weekly workflow `image-digests` is written but **has never run on schedule** (scheduled workflows run from the default branch only) |
+| Service image scans | CI job `supply-chain` | PostgreSQL, Neo4j and collector images scanned by pinned digest, **report only**; the summariser is unit-tested on handcrafted reports; **not run locally** |
 | Secret scan | CI job `supply-chain` (gitleaks 8.21.2) | runs in CI over the full history; **not run locally** |
 | Backup / restore drill | `scripts/restore_drill.py` | **passed** on the test database (in the test suite) and on the 191,000-row performance database |
 | Performance baseline | `scripts/perf_baseline.py` | measured once; see [docs/performance.md](docs/performance.md) |
@@ -244,8 +246,12 @@ Operations
     package declares; findings without a fix, and medium or lower ones, do not fail the build and are
     only in the scan report; the application image applies Debian security updates at build time (the
     first scan failed on OpenSSL 3.5.9 in the pinned base image, which this fixed), so its OS packages
-    depend on the build date; PostgreSQL, Neo4j and collector images are not scanned and change only
-    when someone bumps their digest (docs/runbook.md); the scanners run in CI only, never locally.
+    depend on the build date; PostgreSQL, Neo4j and collector images are scanned in CI by their pinned
+    digest as a report that never fails the build, and change only when someone bumps their digest
+    (docs/runbook.md); a script and a weekly workflow report pins whose tag has moved, but nothing
+    bumps a digest automatically, the weekly run only happens once the workflow is on the default
+    branch, and a version-specific tag (the collector) never moves, so a newer release of it goes
+    unnoticed; the scanners run in CI only, never locally.
 13a. Retention exists as a mechanism (`retention-1.1`): a tenant administrator sets how many days to
     keep events, exports and resolved quarantine records; **no period is set by default, so nothing is
     deleted** until someone decides. `make retention` reports what is due and deletes only with
@@ -287,7 +293,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 | 4 | Load real OSV data (operator download or an approved fetch) and schedule it; version ordering for Maven, RubyGems, NuGet, RPM and Alpine; SBOM signature verification; checking a component hash against the artifact | 066, 067 | Package-URL matching exists and is tested on synthetic records only |
 | 5 | Scope the projection for the remaining change types (incidents, plans, controls); load test from separate machines and for longer | 097, 010 | Whole-tenant projections remain for those changes; all load figures come from one shared machine |
 | 6 | Collect real dispositions and act on them: an approval workflow that records a replay with the rule change it justifies; per-tenant thresholds if wanted; evaluate the priority formula | 004 | Measurement and replay exist but have no real data behind them |
-| 7 | Sign the image and SBOM; publish the image; automate base-image digest updates; decide what to do with unfixed findings | 066, 067 | Image is scanned and inventoried in CI but not signed or published |
+| 7 | Sign the image and SBOM; publish the image; decide who acts on a stale-pin report and on findings in the PostgreSQL, Neo4j and collector images; decide what to do with unfixed findings | 066, 067 | Images are scanned and inventoried in CI and stale pins are reported, but nothing is signed, published or bumped automatically |
 | 8 | Dashboards and alert rules on a real metrics and tracing backend; database and Neo4j server metrics | — | Telemetry is emitted but nothing consumes it yet |
 | 9 | Decide on per-tenant graph databases; weigh impact by dependency type and service criticality; record observed (not only declared) access if an identity source is connected | 010, 097 | Path queries use declared inventory relationships only |
 | 10 | OIDC sign-in, tenant administration, asymmetric export signing, encrypted backups, artifacts restore | — | Phase 3 entry criteria |
