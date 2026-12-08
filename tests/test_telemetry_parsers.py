@@ -19,7 +19,7 @@ def read(name):
 
 @pytest.mark.parametrize("fmt,name,parsed,rejected,skipped", [
     ("suricata-eve", "suricata_eve.json", 3, 1, {"event_type flow": 1}),
-    ("zeek-notice", "zeek_notice.log", 2, 1, {}),
+    ("zeek-notice", "zeek_notice.json", 2, 1, {}),
     ("wazuh-alerts", "wazuh_alerts.json", 7, 1, {}),
 ])
 def test_each_format_yields_valid_events_and_accounts_for_every_line(fmt, name, parsed, rejected, skipped):
@@ -38,7 +38,7 @@ def test_mapping_choices_are_the_declared_ones():
     assert [e["severity"] for e in sur] == ["high", "medium", "low"]
     assert [e["attributes"]["tool_severity"] for e in sur] == [1, 2, 3]
     assert {e["event_class"] for e in sur} == {"network"} and sur[0]["outcome"] == "allowed"
-    zeek = tp.parse("zeek-notice", read("zeek_notice.log"), MAP).events
+    zeek = tp.parse("zeek-notice", read("zeek_notice.json"), MAP).events
     assert [e["observed_at"][:19] for e in zeek] == ["2026-11-10T09:00:00", "2026-11-10T09:10:23"]   # epoch and ISO
     assert {e["severity"] for e in zeek} == {"low"}
     wz = tp.parse("wazuh-alerts", read("wazuh_alerts.json"), MAP).events
@@ -73,7 +73,7 @@ def test_an_unmapped_or_malformed_record_is_rejected_with_its_line_and_reason():
 
 
 def test_a_line_repeated_in_one_file_is_one_event():
-    line = read("zeek_notice.log").splitlines()[0]
+    line = read("zeek_notice.json").splitlines()[0]
     out = tp.parse("zeek-notice", f"{line}\n{line}\n", MAP)
     assert len(out.events) == 1 and out.skipped == {"repeated in this file": 1}
 
@@ -104,7 +104,7 @@ def test_import_stores_events_runs_detection_and_replay_adds_nothing(tenant_a, t
 
 def test_a_mapped_asset_the_tenant_does_not_have_is_quarantined_by_the_import(tenant_a, tenant_b):
     tenant_a.seed(events=False)
-    r = tenant_b.post("/imports/telemetry", {"format": "zeek-notice", "content": read("zeek_notice.log"), "asset_map": MAP})
+    r = tenant_b.post("/imports/telemetry", {"format": "zeek-notice", "content": read("zeek_notice.json"), "asset_map": MAP})
     job = r.json()["import_job"]
     assert (job["accepted"], job["quarantined"]) == (0, 2)                  # tenant B has no such assets
     assert tenant_a.get("/events").json()["items"] == []
