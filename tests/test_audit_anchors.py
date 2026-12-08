@@ -17,7 +17,8 @@ def _entries(t, n, start=0):
 
 
 def _owner(t):
-    """The table owner, inside the tenant's scope: what someone with database access could do."""
+    """The table owner: what someone with database access could do. Where the owner is a superuser (CI)
+    row-level security does not apply to it, so every statement below names the tenant itself."""
     return tenant_conn(t.admin, t.id)
 
 
@@ -25,7 +26,7 @@ def _rewrite_from_first(t):
     """Change the first entry's reason and recompute every hash after it, so the chain verifies again."""
     with _owner(t) as c:
         prev = audit_mod.GENESIS
-        for r in rows(c, "SELECT * FROM audit_log ORDER BY seq"):
+        for r in rows(c, "SELECT * FROM audit_log WHERE tenant_id = :t ORDER BY seq", t=t.id):
             reason = "rewritten" if prev == audit_mod.GENESIS else r["reason"]
             body = {"tenant_id": str(r["tenant_id"]), "actor_id": str(r["actor_id"]) if r["actor_id"] else None,
                     "action": r["action"], "object_type": r["object_type"], "object_id": r["object_id"],
@@ -88,19 +89,19 @@ def test_a_shortened_log_and_a_removed_entry_fail_the_anchor_check(tenant_a, ten
         with t.conn() as c:
             write_anchor(c, t.id, tmp_path, KEY)
     with _owner(tenant_a) as c:                                            # cut the last two entries off
-        execute(c, "DELETE FROM audit_log WHERE seq IN (SELECT seq FROM audit_log ORDER BY seq DESC LIMIT 2)")
+        execute(c, "DELETE FROM audit_log WHERE seq IN (SELECT seq FROM audit_log WHERE tenant_id = :t ORDER BY seq DESC LIMIT 2)", t=tenant_a.id)
     with tenant_a.conn() as c:
         assert verify_chain(c)["ok"] is True
         out = verify_anchors(c, tenant_a.id, tmp_path, KEY)
     assert out["ok"] is False and [p["problem"] for p in out["problems"]] == ["entry_missing"]
 
     with _owner(tenant_b) as c:                                            # remove one from the middle
-        execute(c, "DELETE FROM audit_log WHERE seq = (SELECT seq FROM audit_log ORDER BY seq OFFSET 1 LIMIT 1)")
+        execute(c, "DELETE FROM audit_log WHERE seq = (SELECT seq FROM audit_log WHERE tenant_id = :t ORDER BY seq OFFSET 1 LIMIT 1)", t=tenant_b.id)
     with tenant_b.conn() as c:
         out = verify_anchors(c, tenant_b.id, tmp_path, KEY)
     with _owner(tenant_b) as c:
         # The restore drill checks every tenant's chain in this database; do not leave a broken one behind.
-        execute(c, "DELETE FROM audit_log")
+        execute(c, "DELETE FROM audit_log WHERE tenant_id = :t", t=tenant_b.id)
     assert out["ok"] is False and {p["problem"] for p in out["problems"]} == {"entries_before_differ", "chain_broken"}
 
 
@@ -196,6 +197,6 @@ def test_worker_writes_anchors_on_its_interval_and_the_script_reports_what_it_ch
     assert audit_anchor.main(["write", "--dir", str(tmp_path), "--tenant", tenant_a.slug]) == 0
     assert json.loads(capsys.readouterr().out)["written"] is True
     with _owner(tenant_a) as c:
-        execute(c, "DELETE FROM audit_log WHERE seq = (SELECT max(seq) FROM audit_log)")
+        execute(c, "DELETE FROM audit_log WHERE seq = (SELECT max(seq) FROM audit_log WHERE tenant_id = :t)", t=tenant_a.id)
     assert audit_anchor.main(["verify", "--dir", str(tmp_path), "--tenant", tenant_a.slug]) == 1
     assert "entry_missing" in capsys.readouterr().out
