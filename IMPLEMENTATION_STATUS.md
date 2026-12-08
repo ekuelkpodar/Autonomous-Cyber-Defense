@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **210 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **211 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -201,8 +201,10 @@ Correctness and scale
     target at 32 clients; four reach about 210 requests/s with every request type inside its target. Finding matching, risk recomputation
     and the graph projection follow the changed assets after inventory, SBOM, detection and alert
     changes (one asset: about 0.1 s instead of 2 s at 10,000 assets), and the worker nearly keeps up
-    with sustained event imports. Changes to services, identities, incidents, plans, controls and
-    evidence still project the whole tenant, and feed imports and alias changes still rematch it.
+    with sustained event imports. Changes to one case, plan, control, obligation or piece of evidence are
+    projected for that record only (tested for equality with a whole-tenant projection, not timed at
+    scale). Changes to services and identities and a control-catalogue import still project the whole
+    tenant, and feed imports and alias changes still rematch it.
     Matching no longer
     reads all reference data: with a real NVD year loaded (26,700 records), 504 components matched in
     0.04 s, measured once.

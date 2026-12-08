@@ -210,3 +210,82 @@ def test_changes_queue_a_projection_of_the_right_size(tenant_a):
     tenant_a.drain()
     with tenant_a.conn() as c:
         assert reconcile(c, tenant_a.id)["consistent"]
+
+
+def test_case_plan_and_control_changes_project_only_what_changed(tenant_a):
+    """Each of these changes queues a projection limited to the records it touched, and after the
+    worker has handled it the graph is exactly what a whole-tenant projection would produce."""
+    from packages.graph.projection import project_tenant, reconcile
+    tenant_a.seed()
+    catalog = {"framework": "acip-test-scoped", "framework_version": "1", "data_label": "synthetic", "controls": [
+        {"control_ref": "SC-1", "title": "Scoped control one"}, {"control_ref": "SC-2", "title": "Scoped control two"}],
+        "obligations": [{"obligation_ref": "SO-1", "obligation_version": "1", "title": "Scoped obligation", "kind": "contract",
+                         "requires": ["SC-1", "SC-2"]}]}
+    assert tenant_a.post("/imports/compliance", catalog, role="tenant_admin").status_code in (200, 201)
+    tenant_a.drain()
+    web, idp = tenant_a.asset_id("demo-web-01"), tenant_a.asset_id("demo-idp-01")
+
+    def queued():
+        with tenant_a.conn() as c:
+            return [r["payload"] for r in rows(c, "SELECT payload FROM outbox WHERE topic = 'graph.project' AND processed_at IS NULL")]
+
+    def settled(*owners):
+        """One scoped message naming at least ``owners``; handling it leaves nothing for a whole run to do."""
+        msgs = queued()
+        assert msgs and all(m.get("asset_ids") for m in msgs), msgs          # no whole-tenant message
+        assert {str(o) for o in owners} <= {i for m in msgs for i in m["asset_ids"]}, msgs
+        tenant_a.drain()
+        with tenant_a.conn() as c:
+            assert reconcile(c, tenant_a.id)["consistent"]
+            whole = project_tenant(c, tenant_a.id)
+        assert (whole["nodes_written"], whole["edges_written"], whole["nodes_deleted"], whole["edges_deleted"]) == (0, 0, 0, 0), whole
+
+    def edges(rel):
+        from packages.graph import store as gs
+        return {(r["src_key"], r["dst_key"]) for r in gs.get_store().read(tenant_a.id, gs.Q_EDGE_STATE) if r["rel"] == rel}
+
+    with tenant_a.conn() as c:
+        project_tenant(c, tenant_a.id)
+    alerts = tenant_a.get("/alerts").json()["items"]
+    assert alerts
+    # A case: its node, its links to the alerts, and the alerts it acknowledged.
+    inc = tenant_a.post("/incidents", {"title": "Scoped projection case", "severity": "high", "alert_ids": [alerts[0]["id"]]}).json()
+    settled(inc["id"], alerts[0]["asset_id"])
+    assert (f"Incident:{inc['id']}", f"Alert:{alerts[0]['id']}") in edges("CONTAINS")
+    assert tenant_a.patch(f"/incidents/{inc['id']}", {"status": "investigating"}).status_code == 200
+    settled(inc["id"])
+    # A plan: every state change projects the plan and its targets.
+    plan = tenant_a.post("/plans", {"action_type": "recommend_isolation_review", "target_asset_ids": [web], "rationale": "Scoped projection test plan.",
+                                    "expected_outcome": "Owner reviews the asset.", "rollback_description": "Nothing to roll back.",
+                                    "incident_id": inc["id"], "idempotency_key": "scoped-projection-1"}).json()
+    assert plan.get("id"), plan
+    settled(plan["id"], web)
+    assert (f"ActionPlan:{plan['id']}", f"Asset:{web}") in edges("TARGETS")
+    tenant_a.post(f"/plans/{plan['id']}/simulate")
+    settled(plan["id"])
+    # A control's scope: set, then changed (the asset that left it loses its relationship).
+    controls = {c["control_ref"]: c for c in tenant_a.get("/controls").json()["items"] if c["framework"] == "acip-test-scoped"}
+    sc1 = controls["SC-1"]["id"]
+    assert tenant_a.post(f"/controls/{sc1}/assets", {"asset_ids": [web, idp]}, role="tenant_admin").status_code == 200
+    settled(sc1, web, idp)
+    assert {(f"Control:{sc1}", f"Asset:{web}"), (f"Control:{sc1}", f"Asset:{idp}")} <= edges("APPLIES_TO")
+    assert tenant_a.post(f"/controls/{sc1}/assets", {"asset_ids": [idp]}, role="tenant_admin").status_code == 200
+    settled(sc1, web)
+    assert (f"Control:{sc1}", f"Asset:{web}") not in edges("APPLIES_TO")
+    # Evidence accepted for a control: the evidence node appears with its relationship.
+    ev = tenant_a.post("/evidence", {"description": "scoped projection evidence", "content_text": "synthetic", "classification": "synthetic",
+                                     "valid_until": "2099-01-01T00:00:00Z"}).json()
+    assert ev.get("id"), ev
+    link = tenant_a.post(f"/controls/{sc1}/evidence", {"evidence_id": ev["id"], "result": "pass"}).json()
+    assert tenant_a.post(f"/control-evidence/{link['id']}/review", {"decision": "accept"}, role="approver").status_code == 200
+    settled(sc1, ev["id"])
+    assert (f"Evidence:{ev['id']}", f"Control:{sc1}") in edges("SUPPORTS")
+    # An obligation review: the reviewed mapping appears, and disappears when it is withdrawn.
+    ob = next(o for o in tenant_a.get("/obligations").json()["items"] if o["obligation_ref"] == "SO-1")
+    review = {"applicability": "applicable", "rationale": "Synthetic contract applies.", "reviewed_control_ids": [sc1]}
+    assert tenant_a.post(f"/obligations/{ob['id']}/review", review, role="approver").status_code == 200
+    settled(ob["id"])
+    assert (f"Obligation:{ob['id']}", f"Control:{sc1}") in edges("REQUIRES")
+    assert tenant_a.post(f"/obligations/{ob['id']}/review", {**review, "reviewed_control_ids": []}, role="approver").status_code == 200
+    settled(ob["id"])
+    assert (f"Obligation:{ob['id']}", f"Control:{sc1}") not in edges("REQUIRES")

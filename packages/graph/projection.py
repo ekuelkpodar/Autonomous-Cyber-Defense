@@ -33,7 +33,7 @@ from packages.graph.store import (
     safe_name,
 )
 
-PROJECTION_VERSION = "projection-3.1"
+PROJECTION_VERSION = "projection-3.2"
 # Above this many assets a scoped projection is not worth it: project the whole tenant.
 MAX_SCOPED_ASSETS = 500
 # Reference nodes shared by many assets. They exist only while something points at them.
@@ -65,20 +65,20 @@ NODE_QUERIES: dict[str, str] = {
                 'evidence_ref', e.evidence_ref) AS props, e.asset_id AS owner
                 FROM events e WHERE e.id IN (SELECT event_id FROM alert_events)""",
     "Incident": """SELECT id, title AS name, 'imported' AS data_label, jsonb_build_object('status', status,
-                'severity', severity) AS props, NULL::uuid AS owner FROM incidents""",
+                'severity', severity) AS props, id AS owner FROM incidents""",
     "ActionPlan": """SELECT id, action_type || ' [' || state || ']' AS name, 'inferred' AS data_label,
-                jsonb_build_object('state', state, 'mode', 'simulation-only') AS props, NULL::uuid AS owner FROM action_plans""",
+                jsonb_build_object('state', state, 'mode', 'simulation-only') AS props, id AS owner FROM action_plans""",
     "Control": """SELECT id, control_ref || ' ' || title AS name, data_label, jsonb_build_object('framework',
                 framework, 'framework_version', framework_version, 'control_ref', control_ref, 'owner', owner)
-                AS props, NULL::uuid AS owner FROM controls""",
+                AS props, id AS owner FROM controls""",
     "Obligation": """SELECT id, obligation_ref || ' ' || title AS name, data_label, jsonb_build_object('kind', kind,
                 'obligation_version', obligation_version, 'jurisdiction', jurisdiction, 'applicability',
-                applicability) AS props, NULL::uuid AS owner FROM obligations""",
+                applicability) AS props, id AS owner FROM obligations""",
     # Only evidence a reviewer accepted for a control. Whether it still counts depends on the date:
     # valid_until is a property, the current control status is not stored in the graph.
     "Evidence": """SELECT e.id, coalesce(e.description, e.uri) AS name, e.classification AS data_label,
                 jsonb_build_object('sha256', e.sha256, 'collected_at', e.collected_at, 'valid_until', e.valid_until)
-                AS props, NULL::uuid AS owner FROM evidence e WHERE e.id IN
+                AS props, e.id AS owner FROM evidence e WHERE e.id IN
                 (SELECT evidence_id FROM control_evidence WHERE review_status = 'accepted')""",
 }
 
@@ -113,23 +113,23 @@ EDGE_QUERIES: list[tuple[str, str, str, str]] = [
      "rule_id || '@' || rule_version AS rule, asset_id AS owner FROM alerts"),
     ("CONTAINS", "Incident", "Alert",
      "SELECT ia.incident_id AS src, ia.alert_id AS dst, 1.0 AS confidence, true AS asserted, ia.created_at AS observed_at, "
-     "NULL AS rule, al.asset_id AS owner FROM incident_alerts ia JOIN alerts al ON al.id = ia.alert_id"),
+     "NULL AS rule, ia.incident_id AS owner FROM incident_alerts ia"),
     ("TARGETS", "ActionPlan", "Asset",
      "SELECT p.id AS src, (t.value)::uuid AS dst, 1.0 AS confidence, true AS asserted, p.created_at AS observed_at, "
-     "NULL AS rule, (t.value)::uuid AS owner FROM action_plans p, jsonb_array_elements_text(p.target_asset_ids) t "
+     "NULL AS rule, p.id AS owner FROM action_plans p, jsonb_array_elements_text(p.target_asset_ids) t "
      "WHERE (t.value)::uuid IN (SELECT id FROM assets)"),
     ("REQUIRES", "Obligation", "Control",
      "SELECT obligation_id AS src, control_id AS dst, 1.0 AS confidence, true AS asserted, reviewed_at AS observed_at, "
-     "NULL AS rule, NULL::uuid AS owner FROM obligation_controls WHERE mapping_status = 'reviewed'"),
+     "NULL AS rule, obligation_id AS owner FROM obligation_controls WHERE mapping_status = 'reviewed'"),
     ("APPLIES_TO", "Control", "Asset",
      "SELECT control_id AS src, asset_id AS dst, 1.0 AS confidence, true AS asserted, created_at AS observed_at, "
-     "NULL AS rule, asset_id AS owner FROM control_assets"),
+     "NULL AS rule, control_id AS owner FROM control_assets"),
     ("SUPPORTS", "Evidence", "Control",
      "SELECT evidence_id AS src, control_id AS dst, 1.0 AS confidence, true AS asserted, reviewed_at AS observed_at, "
-     "NULL AS rule, NULL::uuid AS owner FROM control_evidence WHERE review_status = 'accepted' AND result = 'pass'"),
+     "NULL AS rule, control_id AS owner FROM control_evidence WHERE review_status = 'accepted' AND result = 'pass'"),
     ("CONTRADICTS", "Evidence", "Control",
      "SELECT evidence_id AS src, control_id AS dst, 1.0 AS confidence, true AS asserted, reviewed_at AS observed_at, "
-     "NULL AS rule, NULL::uuid AS owner FROM control_evidence WHERE review_status = 'accepted' AND result = 'fail'"),
+     "NULL AS rule, control_id AS owner FROM control_evidence WHERE review_status = 'accepted' AND result = 'fail'"),
 ]
 
 
@@ -138,15 +138,19 @@ EDGE_TYPES = {rel for rel, *_ in EDGE_QUERIES} | {"REFERENCES", "INDICATES", "CO
 
 
 def _scoped(sql: str, owners: list[str] | None) -> str:
-    """Every source query returns an ``owner`` column: the asset a row belongs to, or NULL for rows
-    that belong to the tenant as a whole. Scoping is a filter on that column, nothing else."""
+    """Every source query returns an ``owner`` column: the id of the record a row belongs to, or
+    NULL for rows that belong to the tenant as a whole. The owner is an asset (the asset itself, its
+    components, findings, alerts and their events) or one case, plan, control, obligation or piece of
+    evidence (that record's node and the relationships its own table rows state). Scoping is a filter
+    on that column, nothing else."""
     return sql if owners is None else f"SELECT * FROM ({sql}) q WHERE q.owner = ANY(CAST(:owners AS uuid[]))"
 
 
 def _desired(conn: Connection, owners: list[str] | None = None, store: GraphStore | None = None,
              tenant_id: str | None = None) -> tuple[dict[str, dict[str, Any]], dict[tuple[str, str, str], dict[str, Any]]]:
-    """The nodes and edges the source tables imply. With ``owners`` (asset ids), only what those
-    assets own, plus the shared reference nodes their findings and alerts point at."""
+    """The nodes and edges the source tables imply. With ``owners`` (ids of assets and of other
+    owning records), only what those own, plus the shared reference nodes their findings and alerts
+    point at."""
     params: dict[str, Any] = {} if owners is None else {"owners": owners}
     asset_filter = "" if owners is None else " WHERE {col} = ANY(CAST(:owners AS uuid[]))"
     nodes: dict[str, dict[str, Any]] = {}
@@ -265,9 +269,11 @@ def project_tenant(conn: Connection, tenant_id: str, store: GraphStore | None = 
     crash on either side (Neo4j write, or the PostgreSQL commit that acknowledges the outbox
     message) is repaired by replaying it.
 
-    With ``asset_ids`` only what those assets own is read and compared, so the cost follows the
-    size of the change. That is only correct for changes to rows an asset owns (the asset, its
-    components, findings, alerts and their events); anything else needs the whole-tenant run."""
+    With ``asset_ids`` only what those records own is read and compared, so the cost follows the
+    size of the change. Despite the name the ids may be assets, incidents, plans, controls,
+    obligations or evidence: whatever a source query returns as ``owner``. That is only correct when
+    every changed row is owned by one of them; services, identities and their dependencies have no
+    owner and need the whole-tenant run."""
     store = store or get_store()
     # One projection per tenant at a time: two workers computing a difference against the same graph
     # at once would each write what the other already wrote. Held until this transaction ends.

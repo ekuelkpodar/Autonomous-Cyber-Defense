@@ -18,7 +18,7 @@ from packages.core.audit import audit
 from packages.core.cases import CaseError, write_bundle
 from packages.core.db import execute, jdump, one, rows, scalar
 from packages.core.hashing import sha256_bytes, sha256_json
-from packages.core.outbox import enqueue
+from packages.core.outbox import enqueue, enqueue_projection
 from packages.domain.contracts import (
     ComplianceImport,
     ControlEvidenceLink,
@@ -259,13 +259,15 @@ def set_control_assets(conn: Connection, tenant_id: str, actor_id: str, control_
                 t=tenant_id, c=c["id"], a=a, u=actor_id)
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="control.assets.set", object_type="control",
           object_id=str(c["id"]), before={"assets": before}, after={"assets": wanted})
-    _recompute(conn, tenant_id)
+    _recompute(conn, tenant_id, [c["id"], *before, *wanted])
     return control_detail(conn, str(c["id"])) or {}
 
 
-def _recompute(conn: Connection, tenant_id: str) -> None:
+def _recompute(conn: Connection, tenant_id: str, changed: list[Any]) -> None:
+    """Risk is recomputed for the tenant (a control's status reaches every asset it applies to); the
+    graph only for the records that changed."""
     enqueue(conn, tenant_id, "risk.recompute", dedup_key="risk.recompute")
-    enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
+    enqueue_projection(conn, tenant_id, changed)
 
 
 def link_evidence(conn: Connection, tenant_id: str, actor_id: str, control_id: str,
@@ -331,7 +333,7 @@ def review_link(conn: Connection, tenant_id: str, actor_id: str, link_id: str,
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="control_evidence.review",
           object_type="control_evidence", object_id=str(row["id"]), before={"review_status": "pending"},
           after={"review_status": status}, evidence_refs=[str(ev["id"])])
-    _recompute(conn, tenant_id)
+    _recompute(conn, tenant_id, [row["control_id"], ev["id"]])
     return out, status
 
 
@@ -363,7 +365,7 @@ def review_exception(conn: Connection, tenant_id: str, actor_id: str, exception_
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="control_exceptions.review",
           object_type="control_exceptions", object_id=str(row["id"]), before={"review_status": "pending"},
           after={"review_status": status})
-    _recompute(conn, tenant_id)
+    _recompute(conn, tenant_id, [row["control_id"]])
     return out, status
 
 
@@ -392,7 +394,7 @@ def review_obligation(conn: Connection, tenant_id: str, actor_id: str, obligatio
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="obligation.review", object_type="obligation",
           object_id=str(o["id"]), before={"applicability": o["applicability"]},
           after={"applicability": body.applicability, "reviewed_controls": sorted(wanted)})
-    enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
+    enqueue_projection(conn, tenant_id, [o["id"]])
     return obligation_detail(conn, str(o["id"])) or {}
 
 

@@ -37,10 +37,13 @@ def enqueue_for_assets(conn: Connection, tenant_id: str, topic: str, asset_ids: 
 
 
 def enqueue_projection(conn: Connection, tenant_id: str, asset_ids: Any = None) -> None:
-    """Queue a graph projection. Pass ``asset_ids`` only when everything that changed belongs to those
-    assets (the asset itself, its components, findings, alerts and their events): the projection then
-    reads just that. Anything else (services, identities, incidents, plans, controls, evidence)
-    needs the whole-tenant run, which is what you get without ``asset_ids``."""
+    """Queue a graph projection. Pass ``asset_ids`` only when everything that changed belongs to the
+    records named: an asset (the asset itself, its components, findings, alerts and their events) or,
+    by its own id, an incident, plan, control, obligation or piece of evidence (its node and the
+    relationships its rows state). The projection then reads just that. Name the assets at the other
+    end of a new relationship too, so the result does not depend on the order messages are handled in.
+    Services, identities and bulk imports need the whole-tenant run, which is what you get without
+    ``asset_ids``."""
     if asset_ids is None:
         enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
     else:

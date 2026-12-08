@@ -13,7 +13,7 @@ from sqlalchemy import Connection
 from packages.core.audit import audit
 from packages.core.db import execute, jdump, one, plain, rows, scalar
 from packages.core.hashing import sha256_bytes
-from packages.core.outbox import enqueue
+from packages.core.outbox import enqueue_projection
 from packages.domain.contracts import EvidenceCreate, IncidentCreate
 
 INCIDENT_TRANSITIONS = {
@@ -32,7 +32,7 @@ class CaseError(Exception):
 
 def create_incident(conn: Connection, tenant_id: str, actor_id: str, body: IncidentCreate) -> dict[str, Any]:
     alert_ids = sorted(set(body.alert_ids))
-    found = rows(conn, "SELECT id, title FROM alerts WHERE id = ANY(CAST(:i AS uuid[]))", i=alert_ids)
+    found = rows(conn, "SELECT id, title, asset_id FROM alerts WHERE id = ANY(CAST(:i AS uuid[]))", i=alert_ids)
     if len(found) != len(alert_ids):
         raise CaseError("not_found", "one or more alerts were not found", 404)
     inc = one(conn, """INSERT INTO incidents (tenant_id, title, severity, owner_id, summary)
@@ -47,7 +47,8 @@ def create_incident(conn: Connection, tenant_id: str, actor_id: str, body: Incid
                       "WHERE id = :a AND status = 'open'", a=a["id"])
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="incident.create", object_type="incident",
           object_id=str(inc["id"]), after={"title": body.title, "alerts": alert_ids}, evidence_refs=alert_ids)
-    enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
+    # The case and its links, and the alerts it acknowledged (an alert belongs to its asset).
+    enqueue_projection(conn, tenant_id, [inc["id"], *(a["asset_id"] for a in found)])
     return inc
 
 
@@ -66,7 +67,7 @@ def set_incident_status(conn: Connection, tenant_id: str, actor_id: str, inciden
             t=tenant_id, i=inc["id"], d=f"Status {inc['status']} -> {status}", a=actor_id)
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="incident.status", object_type="incident",
           object_id=str(inc["id"]), before={"status": inc["status"]}, after={"status": status})
-    enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
+    enqueue_projection(conn, tenant_id, [inc["id"]])
     return out
 
 

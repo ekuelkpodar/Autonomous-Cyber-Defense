@@ -44,9 +44,11 @@
   vendor and product names, because shared reference tables outlive a test.
 - Every foreign-key column needs an index that starts with it (a test enforces this). After a change that
   touches known assets, queue work with `enqueue_for_assets`, not a whole-tenant message.
-- Every graph source query returns an `owner` column (asset id or `NULL::uuid`). Call
-  `enqueue_projection(conn, tenant, asset_ids)` with assets only when every changed row is owned by them;
-  otherwise without, which projects the whole tenant.
+- Every graph source query returns an `owner` column: an asset id, the id of the incident, plan, control,
+  obligation or evidence whose row it is, or `NULL::uuid`. Call `enqueue_projection(conn, tenant, ids)`
+  with ids only when every changed row is owned by them (name the assets at the other end of a new
+  relationship too); otherwise without, which projects the whole tenant. Changing an owner needs a new
+  `PROJECTION_VERSION`.
 - `tenant_counters.events` is kept by triggers on `events`; never write it from application code, and do
   not go back to counting large tables in request paths.
 - Declare the request context as `Depends(get_ctx, scope="function")`, never bare: the transaction must

@@ -12,7 +12,7 @@ from packages.core import telemetry
 from packages.core.audit import audit
 from packages.core.db import execute, jdump, one, plain, rows, scalar
 from packages.core.hashing import sha256_json
-from packages.core.outbox import enqueue
+from packages.core.outbox import enqueue_projection
 from packages.domain.contracts import PlanCreate, PlanReview
 from packages.domain.states import assert_transition
 from packages.policy.engine import POLICY_VERSION, Decision, authorize, evaluate_plan
@@ -77,7 +77,7 @@ def _transition(conn: Connection, tenant_id: str, plan: dict[str, Any], new: str
                            ref_id, actor_id) VALUES (:t, :i, now(), 'plan', :d, 'action_plan', :r, :a)""",
                 t=tenant_id, i=plan["incident_id"], d=f"Plan {plan['action_type']} -> {new} (simulation only)",
                 r=str(plan["id"]), a=actor_id)
-    enqueue(conn, tenant_id, "graph.project", dedup_key="graph.project")
+    enqueue_projection(conn, tenant_id, [plan["id"], *(plan.get("target_asset_ids") or [])])
     return updated
 
 

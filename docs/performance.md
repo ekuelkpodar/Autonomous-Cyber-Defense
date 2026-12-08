@@ -89,6 +89,13 @@ About 0.05 s of the scoped run is a check that no node of the tenant was written
 projection version. A scoped run is only as correct as the caller's claim about what changed;
 `GET /graph/reconcile` still compares the whole graph with the source tables.
 
+Later (projection version 3.2) incidents, plans, controls, obligations and evidence became owners of
+their own node and of the relationships their rows state, so opening or moving a case, a plan's state
+changes, a control's asset scope, an evidence review and an obligation review each project only those
+records (plus the assets at the other end). **This was not measured at scale**: the test only shows
+that the result equals a whole-tenant projection. Services, identities and their dependencies, and the
+import of a control catalogue, still project the whole tenant.
+
 Two things found on the way:
 
 - Deleting a 12,000-asset tenant took more than five minutes because 34 foreign-key columns had no
@@ -147,8 +154,9 @@ What this says:
 
 - A realistic deployment: clients on other machines, several tenants competing, longer runs, or
   PostgreSQL and Neo4j on their own hosts. The load test is one tenant for 20 s per level.
-- Larger datasets. Changes to anything an asset does not own (services, identities, incidents, plans,
-  controls, evidence) still project the whole tenant, and a feed import still rematches it.
+- Larger datasets. Changes to services and identities and a control-catalogue import still project the
+  whole tenant, and a feed import still rematches it. Scoped projection of case, plan and control
+  changes has not been timed.
 - The full NVD. Matching was measured with 3 synthetic advisories; the product index should keep it
   proportional to the number of matching products, but that was not measured with a large advisory set.
 - Disk-bound behaviour: the dataset fits in memory.

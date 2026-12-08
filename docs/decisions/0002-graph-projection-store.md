@@ -60,6 +60,14 @@ projection version is always projected whole. The trade-off: a scoped run is cor
 names every asset whose rows changed, so callers pass assets only for asset-owned changes
 (`enqueue_projection`), and `reconcile` stays a full comparison.
 
+**Addendum, 2026-12-08: more owners.** From projection version 3.2 an owner is either an asset or one
+incident, plan, control, obligation or piece of evidence. Such a record owns its own node and the
+relationships its table rows state (a case's alerts, a plan's targets, a control's assets and accepted
+evidence, an obligation's reviewed controls). A relationship between two owners belongs to the record
+whose row it is, not to the asset, so an asset-only run never adds or removes it; callers therefore name
+the record and the assets at the other end, which keeps the result independent of the order messages are
+handled in. Services, identities and service dependencies still have no owner.
+
 **Addendum, 2026-12-07: redundancy and what a service rests on.** Projection version 3.1 adds `status`
 to nodes and `redundant` / `dependency_type` to dependency edges. `/graph/impact` runs its search twice,
 the second time refusing to cross a dependency declared redundant, and marks services reached only in
