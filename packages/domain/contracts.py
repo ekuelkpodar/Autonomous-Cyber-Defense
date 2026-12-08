@@ -190,6 +190,10 @@ class AgentRunCreate(Strict):
     alert_id: Uuid | None = None
 
 
+class QuestionIn(Strict):
+    question: str = Field(min_length=1, max_length=500)
+
+
 class ScenarioCreate(Strict):
     name: str = Field(min_length=3, max_length=200)
     disrupted_service_ids: list[Uuid] = Field(min_length=1, max_length=20)

@@ -76,6 +76,19 @@
    "title": "Model Policy",
    "type": "string"
   },
+  "question": {
+   "anyOf": [
+    {
+     "maxLength": 500,
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Question"
+  },
   "request_id": {
    "title": "Request Id",
    "type": "string"
@@ -83,7 +96,8 @@
   "task_type": {
    "enum": [
     "incident_summary",
-    "alert_triage"
+    "alert_triage",
+    "grounded_answer"
    ],
    "title": "Task Type",
    "type": "string"

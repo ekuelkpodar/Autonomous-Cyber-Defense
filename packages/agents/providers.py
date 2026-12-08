@@ -24,6 +24,8 @@ class MockProvider:
     model = "deterministic-template-1"
 
     def complete(self, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+        if payload["task_type"] == "grounded_answer":
+            return self._grounded(payload)
         ev = payload["evidence"]
         by_kind: dict[str, list[dict[str, Any]]] = {}
         for item in ev:
@@ -68,6 +70,30 @@ class MockProvider:
                            f"statements; hypotheses are unverified.",
                 "claims": claims, "hypotheses": hyps, "uncertainties": unc,
                 "recommendation_ids": sorted(set(recs)), "output_schema_version": OUTPUT_SCHEMA_VERSION}
+
+
+    GROUNDED = {
+        "asset": "Asset {external_id} is a {asset_type} in environment {environment}, criticality {criticality}, "
+                 "internet exposed: {internet_exposed}.",
+        "alert": "An alert from rule {rule_id} (version {rule_version}) on asset {asset} has severity {severity} "
+                 "and status {status}.",
+        "finding": "Finding {vulnerability} on asset {asset} is {status} (match basis: {match_basis}; listed in KEV: {kev_listed}).",
+        "incident": "An incident has status {status} and severity {severity}.",
+        "event": "An event from {source} of class {event_class} with outcome {outcome} was observed at {observed_at} "
+                 "on asset {asset}.",
+    }
+
+    def _grounded(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """One sentence per record, filled from structured fields only. The question is not read."""
+        class Blank(dict):
+            def __missing__(self, key: str) -> str:
+                return "not recorded"
+        claims = [{"text": self.GROUNDED[e["kind"]].format_map(Blank(e["data"])), "evidence_ids": [e["id"]]}
+                  for e in payload["evidence"] if e["kind"] in self.GROUNDED]
+        return {"summary": f"{len(claims)} matching record(s) restated.", "claims": claims, "hypotheses": [],
+                "uncertainties": ["Each sentence restates one record. Records that do not contain the question's words "
+                                  "were not read, so this is not a complete account."],
+                "recommendation_ids": [], "output_schema_version": OUTPUT_SCHEMA_VERSION}
 
 
 class DisabledProvider:

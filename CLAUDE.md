@@ -89,3 +89,7 @@
   sensor connection. Keep the field allow-list (never store payloads, raw log lines or user names), never
   guess an asset (the operator's map decides; unmapped is rejected with a reason), and keep every line
   accounted for as parsed, skipped or rejected. The bundled files are synthetic and must stay labelled so.
+- Retrieval (`packages/agents/retrieval.py`): source queries are constants run on the tenant connection and
+  bound only to term patterns and a limit; never store the question or answer, never send records outside the
+  gateway, and keep every non-answer an explicit abstention with its reason. A claim without a checked
+  citation is withheld. Do not call the lexical check verification of truth.

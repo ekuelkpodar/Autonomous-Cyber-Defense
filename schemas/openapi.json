@@ -1011,6 +1011,22 @@
     "title": "ProductAliasIn",
     "type": "object"
    },
+   "QuestionIn": {
+    "additionalProperties": false,
+    "properties": {
+     "question": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Question",
+      "type": "string"
+     }
+    },
+    "required": [
+     "question"
+    ],
+    "title": "QuestionIn",
+    "type": "object"
+   },
    "RetentionSettings": {
     "additionalProperties": false,
     "description": "Days to keep each kind of data. None keeps it for good. Lower bounds guard against typos.",
@@ -2062,6 +2078,46 @@
     "summary": "Get Asset",
     "tags": [
      "inventory and telemetry"
+    ]
+   }
+  },
+  "/api/v1/assistant/answers": {
+   "post": {
+    "description": "Answer a question from this tenant's records, with checked citations, or abstain. The question and the\nanswer are not stored; the audit entry holds counts only.",
+    "operationId": "ask_api_v1_assistant_answers_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/QuestionIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Ask",
+    "tags": [
+     "operations"
     ]
    }
   },

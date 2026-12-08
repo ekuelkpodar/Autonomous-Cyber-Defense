@@ -270,3 +270,44 @@ function BackgroundValidation({ me }: { me: Me }) {
     </div>
   );
 }
+
+export function Ask({ me }: P) {
+  const [out, setOut] = useState<any>(null);
+  const act = useAction();
+  const allowed = ["analyst", "tenant_admin"].includes(me.user.role);
+  const submit = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    const question = String(new FormData(ev.currentTarget).get("question") ?? "");
+    act.run(async () => setOut(await api("/assistant/answers", { method: "POST", body: { question } })));
+  };
+  const label = (id: string) => { const p = out.passages.find((x: any) => x.id === id); return p ? `${p.kind} ${p.data.external_id ?? p.data.rule_id ?? p.data.vulnerability ?? short(id.split(":")[1], 8)}` : id; };
+  return (
+    <Page title="Ask your records" sub="Finds records that contain the words in your question and restates them, each with its source. It abstains when nothing matches.">
+      <div className="banner" role="note">Matching is by words, not meaning. The answer step is a fixed template, not an AI model, and nothing leaves this platform. Your question is not stored.</div>
+      {allowed ? (
+        <form className="card form" onSubmit={submit}>
+          <label>Question<input name="question" required maxLength={500} placeholder="Which alerts are on demo-workstation-01?" /></label>
+          <button type="submit" disabled={act.busy}>Ask</button>
+        </form>
+      ) : <p className="state">Your role cannot ask questions here.</p>}
+      {act.status}
+      {out && (
+        <div data-testid="ask-result">
+          <h2>{out.status === "answered" ? "What the matching records say" : "No answer"}</h2>
+          {out.status === "abstained" && <div className="banner warn" role="status">{out.reason}{out.problems.length > 0 && ` (${out.problems.join("; ")})`}</div>}
+          {out.claims.length > 0 && (
+            <ul>{out.claims.map((c: any, i: number) => <li key={i}>{c.text} <span className="muted small">Source: {c.citations.map(label).join(", ")}</span></li>)}</ul>
+          )}
+          <p className="muted small">
+            Words searched: {out.retrieval.terms.join(", ") || "none"}.
+            {out.retrieval.unmatched_terms.length > 0 && ` Found in no record used: ${out.retrieval.unmatched_terms.join(", ")}.`}
+            {` ${out.retrieval.matching_records} matching record(s), ${out.retrieval.passages_used} used.`}
+            {out.retrieval.candidates_limited.length > 0 && ` Only the newest 50 were read for: ${out.retrieval.candidates_limited.join(", ")}.`}
+          </p>
+          {(out.uncertainties ?? []).map((u: string, i: number) => <p key={i} className="muted small">{u}</p>)}
+          <p className="muted small">{out.note}</p>
+        </div>
+      )}
+    </Page>
+  );
+}

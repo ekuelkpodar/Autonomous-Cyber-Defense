@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict
 
 from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
-from packages.agents import gateway
+from packages.agents import gateway, retrieval
 from packages.agents.contracts import AgentRequest, EvidenceItem
 from packages.agents.providers import DisabledProvider, MockProvider, Provider
 from packages.compliance.service import attach_linked_controls
@@ -25,6 +25,7 @@ from packages.domain.contracts import (
     IncidentCreate,
     PlanCreate,
     PlanReview,
+    QuestionIn,
 )
 from packages.policy.registry import ACTIONS, REGISTRY_VERSION
 from packages.workflows import plans as wf
@@ -202,6 +203,19 @@ def _agent_evidence(ctx: Ctx, body: AgentRunCreate) -> tuple[list[EvidenceItem],
                     "vulnerability": f["external_id"], "status": f["status"], "match_basis": f["match_basis"]}))
     unique = {i.id: i for i in items}
     return list(unique.values()), body.incident_id
+
+
+@router.post("/assistant/answers")
+def ask(body: QuestionIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Answer a question from this tenant's records, with checked citations, or abstain. The question and the
+    answer are not stored; the audit entry holds counts only."""
+    ctx.require("agent.run")
+    out = retrieval.answer(ctx.conn, ctx.tenant_id, ctx.user_id, body.question, provider_for(ctx.settings.agent_provider))
+    audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="agent.answer", object_type="question",
+          after={"status": out["status"], "terms": len(out["retrieval"]["terms"]), "passages": len(out["passages"]),
+                 "claims": len(out["claims"]), "provider": out["provider"], "retrieval": retrieval.RETRIEVAL_VERSION},
+          correlation_id=ctx.request_id)
+    return out
 
 
 @router.post("/agent-runs", status_code=201)

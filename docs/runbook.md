@@ -462,6 +462,12 @@ relationships and stores nothing. What each number means and does not mean is in
 and records it; `GET /api/v1/simulations` lists recorded runs. The model, its assumptions and limits are
 in [science/simulation.md](science/simulation.md). A run reads and writes this tenant's rows only.
 
+## Ask your records
+
+The *Ask your records* page restates records that contain the words of a question, with sources, or
+abstains. It uses the mock provider; set `ACIP_AGENT_PROVIDER=disabled` to turn the answer step off
+(the page then shows what was found and no answer). Details: [retrieval.md](retrieval.md).
+
 ## Not covered yet
 
 Production deployment, TLS, secret management, monitoring and alerting, capacity planning, scheduling of

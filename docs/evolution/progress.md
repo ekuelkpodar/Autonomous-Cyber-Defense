@@ -2,6 +2,32 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
+## Continuation record (state after the ninth entry)
+
+Verified on the last commit: `make lint` passed; `make test` 287 passed; `make test-security` 41 passed;
+`make test-e2e` passed; `make ontology-validate` 50 checks. 23 capabilities fixture-only, 77 planned.
+The five-item list from the previous report is finished. Next, in order:
+
+1. A detection rule over the new network and file events (none reads them today), with replay and
+   labelled evaluation like the burst rule. Needs an owner decision on the first rule.
+2. A console page for sensor-file import (the API and script exist).
+3. Retrieval sources beyond five record kinds: reference advisories, controls and evidence; an indexed
+   text column before any large tenant.
+4. M5 (optimization of mitigation choices over simulation runs) has not been started.
+5. Time background validation and retrieval on the 10,000-asset synthetic tenant.
+
+Open owner decisions D-1 to D-8 are unchanged (`implementation-roadmap.md`).
+
+## 2026-12-08 (ninth entry): M6.1 answers with checked citations
+
+**Done**: `packages/agents/retrieval.py` (`lexical-1`: word matching over assets, alerts, findings,
+incidents and events on the tenant connection; lexical citation check; explicit abstention), task type
+`grounded_answer` in the gateway and mock provider, `POST /assistant/answers`, console page *Ask your
+records*, `docs/retrieval.md`. Mock provider only; question and answer are not stored.
+
+**Not done**: no real model (decision D-7); no documents, graph paths or reference data as sources; no
+answer-quality measurement; text matching is unindexed and untimed at scale.
+
 ## 2026-12-08 (eighth entry): M2.1 offline telemetry parsers
 
 **Done**: `packages/connectors/telemetry.py` (`telemetry-parsers-1.0`: Suricata EVE alerts, Zeek notice.log

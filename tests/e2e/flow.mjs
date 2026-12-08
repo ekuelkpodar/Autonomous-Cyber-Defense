@@ -272,6 +272,16 @@ try {
   if (!(await rdfDownload).suggestedFilename().endsWith(".ttl")) throw new Error("RDF download has the wrong name");
   await shot("07b-ontology");
 
+  step("a question is answered from cited records, and an unmatched one gets no answer");
+  await nav("Ask your records");
+  await page.getByLabel("Question").fill("Tell me about demo-web-01");
+  await page.getByRole("button", { name: "Ask" }).click();
+  await page.getByTestId("ask-result").getByText(/Asset demo-web-01 is a server.*Source: asset demo-web-01/).waitFor();
+  await page.getByLabel("Question").fill("ransomware on the mainframe");
+  await page.getByRole("button", { name: "Ask" }).click();
+  await page.getByTestId("ask-result").getByText("No record of this tenant matches the words in the question.").waitFor();
+  await shot("07d-ask");
+
   step("dependency network shows declared structure with each measure's declaration");
   await nav("Dependency network");
   await page.getByRole("heading", { name: "Dependency network" }).waitFor();

@@ -999,12 +999,14 @@
    "acceptance_criterion": "Scope enforcement, denied unauthorized tool requests",
    "acceptance_tests": [
     "T09",
-    "T10"
+    "T10",
+    "tests/test_retrieval.py"
    ],
    "implementation": [
-    "packages/agents/gateway.py"
+    "packages/agents/gateway.py",
+    "packages/agents/retrieval.py"
    ],
-   "limitations": "Only a deterministic mock provider exists. The gateway exposes no tools."
+   "limitations": "Only a deterministic mock provider exists. The gateway exposes no tools. Questions are answered by word matching over the tenant's assets, alerts, findings, incidents and events; each sentence cites a retrieved record, citations are checked lexically, and the platform abstains otherwise. The check catches a wrong identifier, not a wrong reading; answer quality is unmeasured and no real model has been connected."
   },
   {
    "id": "053",

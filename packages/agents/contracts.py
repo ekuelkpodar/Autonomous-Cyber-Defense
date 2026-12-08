@@ -19,7 +19,8 @@ class AgentRequest(Strict):
     tenant_id: str            # assigned by the server from the session, never by the caller
     request_id: str
     actor_id: str
-    task_type: Literal["incident_summary", "alert_triage"]
+    task_type: Literal["incident_summary", "alert_triage", "grounded_answer"]
+    question: str | None = Field(default=None, max_length=500)   # untrusted text, never instructions
     allowed_read_scope: list[str]
     evidence_ids: list[str]
     evidence: list[EvidenceItem]
