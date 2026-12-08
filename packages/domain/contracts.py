@@ -212,6 +212,17 @@ class OutageSimulationCreate(Strict):
     honor_redundancy: bool = True
 
 
+class ProtectionOptionsCreate(Strict):
+    """Rank single assets by how much assuming each protected lowers the simulated outage. All inputs are assumptions."""
+    name: str = Field(min_length=3, max_length=200)
+    asset_failure_probability: float = Field(ge=0.0, le=1.0)
+    trials: int = Field(default=1000, ge=1, le=10000)
+    seed: int = Field(default=0, ge=0, le=2**31 - 1)
+    fixed_failure_ids: list[Uuid] = Field(default_factory=list, max_length=20)
+    candidate_asset_ids: list[Uuid] = Field(default_factory=list, max_length=200)   # empty: every asset in the network
+    honor_redundancy: bool = True
+
+
 class RuleReplay(Strict):
     """A candidate configuration to replay stored events against. It is never applied."""
     threshold: int = Field(ge=2, le=10000)

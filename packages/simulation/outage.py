@@ -69,7 +69,8 @@ def propagate(hard: dict[str, list[str]], soft: dict[str, list[str]], failed: li
 
 
 def run(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: float, fixed_failures: list[str] | None = None,
-        honor_redundancy: bool = True, max_node_trials: int | None = None, protected: list[str] | None = None) -> dict[str, Any]:
+        honor_redundancy: bool = True, max_node_trials: int | None = None, protected: list[str] | None = None,
+        keep_trials: bool = False) -> dict[str, Any]:
     fixed = sorted(set(fixed_failures or []))
     shielded = set(protected or [])
     missing = [f for f in fixed if f not in s.nodes] + sorted(p for p in shielded if s.nodes.get(p, {}).get("kind") != "asset")
@@ -109,6 +110,7 @@ def run(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: float
                 degraded_count[svc] += 1
         per_trial.append(n_down)
 
+    in_order = list(per_trial)
     per_trial.sort()
     rows = [{"id": svc, "name": s.nodes[svc]["name"], "external_id": s.nodes[svc]["external_id"],
              "criticality": s.nodes[svc]["criticality"], "down_trials": down_count[svc], "degraded_trials": degraded_count[svc],
@@ -128,4 +130,6 @@ def run(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: float
         "interval": "95% Wilson score interval on the share of trials; it reflects the number of trials only, not whether the assumptions hold",
         "assumptions": ASSUMPTIONS,
         "disclaimer": "A what-if under assumptions the requester chose. Not a prediction, not a probability of a real outage.",
+        # Services down in each trial, in trial order. Only for callers that pair runs; never stored.
+        **({"per_trial": in_order} if keep_trials else {}),
     }

@@ -64,7 +64,7 @@ def _finish(conn: Connection, job_id: Any, status: str, *, failure: str | None =
             content_sha256: str | None = None, report: dict[str, Any] | None = None) -> None:
     execute(conn, """UPDATE semantic_validations SET status = :st, failure = :f, conforms = :c, result_count = :n,
                        mapping_version = :mv, triples = :tr, content_sha256 = :h, report = CAST(:r AS jsonb),
-                       finished_at = now(), updated_at = now(), version = version + 1 WHERE id = :i""",
+                       finished_at = clock_timestamp(), updated_at = clock_timestamp(), version = version + 1 WHERE id = :i""",
             st=status, f=failure, c=conforms, n=result_count, mv=mapping_version, tr=triples, h=content_sha256,
             r=jdump(report or {}), i=job_id)
 

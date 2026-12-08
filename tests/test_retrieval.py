@@ -136,3 +136,16 @@ def test_many_records_of_one_kind_do_not_crowd_out_the_record_the_question_names
     picked = retrieval.select(found)
     assert [p["id"] for p in picked[:3]] == ["asset:1", "finding:00", "event:1"] and len(picked) == retrieval.MAX_PASSAGES
     assert retrieval.select(found) == picked and retrieval.select([]) == []
+
+
+def test_controls_and_obligations_are_sources_and_no_status_is_restated(tenant_a):
+    from tests.test_compliance import CATALOG
+    tenant_a.seed()
+    assert tenant_a.post("/imports/compliance", CATALOG, role="tenant_admin").status_code in (200, 201)
+    out = ask(tenant_a, "SB-01 and SYN-POLICY-1").json()
+    assert out["status"] == "answered", out
+    text = {c["citations"][0].split(":")[0]: c["text"] for c in out["claims"]}
+    assert "Control SB-01" in text["control"] and "not restated here" in text["control"]
+    assert "Obligation SYN-POLICY-1" in text["obligation"] and "synthetic" in text["control"]
+    assert all("status" not in p["data"] for p in out["passages"] if p["kind"] in ("control", "obligation"))
+    assert "inventory" in ask(tenant_a, "who reviews the inventory").json()["retrieval"]["terms"]   # matches a control's title

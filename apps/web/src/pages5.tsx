@@ -166,6 +166,16 @@ export function OutageSimulation({ me }: { me: Me }) {
       runs.reload();
     });
   };
+  const [ranking, setRanking] = useState<any>(null);
+  const rankOptions = (form: HTMLFormElement | null) => {
+    if (!form || !form.reportValidity()) return;
+    const fd = new FormData(form);
+    act.run(async () => {
+      setRanking(await api("/simulations/protection-options", { method: "POST", body: {
+        name: `${fd.get("name")} (ranking)`, asset_failure_probability: Number(fd.get("p")) / 100, trials: Number(fd.get("trials")), seed: Number(fd.get("seed")) } }));
+      runs.reload();
+    });
+  };
   const open = (r: any) => act.run(async () => { const d = await api(`/simulations/${r.id}`); setResult(d.result.services ? { ...d.result, name: d.name, network_unchanged: d.network_unchanged } : null); });
   return (
     <>
@@ -180,6 +190,7 @@ export function OutageSimulation({ me }: { me: Me }) {
           <label>Assets assumed protected (never down in this run)<select name="protected" multiple size={Math.min(5, Math.max(2, assets.data?.items?.length ?? 2))}>
             {(assets.data?.items ?? []).map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
           <button className="primary" disabled={act.busy}>Run what-if</button>
+          <button type="button" disabled={act.busy} onClick={(e) => rankOptions(e.currentTarget.form)}>Rank single protections</button>
         </form>
       ) : <p className="muted">Your role cannot run simulations.</p>}
       {act.status}
@@ -215,6 +226,19 @@ export function OutageSimulation({ me }: { me: Me }) {
           </form>
         );
       }}</Async>
+      {ranking && (
+        <div className="card" aria-live="polite" data-testid="protection-ranking">
+              <h3>{ranking.name}</h3>
+              <div className="banner" role="note">{ranking.disclaimer}</div>
+              <p className="muted small">Each asset in turn is assumed protected and the what-if is rerun with the same seed ({ranking.seed}, {ranking.trials} trials). Without any protection, {ranking.baseline.services_down.mean} service(s) are down per trial on average. Objective: {ranking.objective} Search: {ranking.search}.</p>
+              <Table caption="Single protections ranked" rows={ranking.options.map((o: any) => ({ ...o, id: o.asset_id }))} cols={[
+                { h: "Rank", r: (o: any) => o.rank }, { h: "Asset assumed protected", r: (o: any) => o.name ?? o.external_id },
+                { h: "Fewer services down per trial", r: (o: any) => (o.trials_changed === 0 ? "no effect in these trials" : `${o.reduction} (${o.reduction_interval[0]} to ${o.reduction_interval[1]})`) },
+                { h: "Trials it changed", r: (o: any) => o.trials_changed },
+                { h: "Clearly ahead of the next?", r: (o: any) => (o.distinguishable_from_next === null ? "—" : o.distinguishable_from_next ? "yes" : "no: order not meaningful") }]} />
+              <p className="muted small">{ranking.interval}</p>
+        </div>
+      )}
       {cmp && (
         <div className="card" aria-live="polite" data-testid="outage-compare">
           <h4>{cmp.a.name} → {cmp.b.name}</h4>

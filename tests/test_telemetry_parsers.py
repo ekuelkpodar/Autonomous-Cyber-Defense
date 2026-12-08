@@ -133,3 +133,47 @@ def test_cli_dry_run_stores_nothing(tenant_a, tmp_path, capsys):
     assert main(args) == 0
     assert json.loads(capsys.readouterr().out.splitlines()[-1])["accepted"] == 3
     assert len(tenant_a.get("/events").json()["items"]) == 3
+
+
+def test_sensor_relay_rule_is_a_pure_function_of_one_event():
+    from datetime import UTC, datetime
+
+    from packages.detection import rules as R
+    ev = {"id": "e1", "asset_id": "a1", "source": "suricata-eve", "severity": "high", "event_class": "network",
+          "observed_at": datetime(2026, 11, 10, 9, 0, 11, tzinfo=UTC), "attributes": {"signature_id": 9000001, "tool_severity": 1}}
+    cand = R.eval_sensor_alert("t", ev)
+    assert cand["title"] == "Sensor alert relayed: suricata-eve rule 9000001" and cand["severity"] == "high"
+    assert cand["window_start"] == datetime(2026, 11, 10, 9, tzinfo=UTC) and "has not examined" in cand["reasons"][2]
+    assert R.eval_sensor_alert("t", {**ev, "observed_at": ev["observed_at"].replace(minute=59)})["dedup_key"] == cand["dedup_key"]
+    assert R.eval_sensor_alert("t", {**ev, "observed_at": ev["observed_at"].replace(hour=10)})["dedup_key"] != cand["dedup_key"]
+    assert R.eval_sensor_alert("t", {**ev, "severity": "medium"}) is None            # only the sensor's top bands
+    assert R.eval_sensor_alert("t", {**ev, "source": "test-fixture"}) is None        # only imported sensor files
+    assert R.eval_sensor_alert("t", {**ev, "source": "zeek-notice"}) is None         # a notice carries no severity
+    assert R.eval_sensor_alert("t", {**ev, "attributes": {}}) is None
+    assert R.SENSOR_ALERT.techniques == () and "Deliberately not mapped" in R.SENSOR_ALERT.technique_note
+
+
+def test_a_high_severity_sensor_alert_is_relayed_once_per_asset_rule_and_hour(tenant_a):
+    tenant_a.seed(events=False)
+    body = {"format": "suricata-eve", "content": read("suricata_eve.json"), "asset_map": MAP, "classification": "synthetic"}
+    assert tenant_a.post("/imports/telemetry", body).status_code == 201
+    tenant_a.drain()
+    relayed = [a for a in tenant_a.get("/alerts").json()["items"] if a["rule_id"] == "sensor-high-severity"]
+    assert len(relayed) == 1                                 # three alert records; only the one at sensor level 1
+    a = tenant_a.get(f"/alerts/{relayed[0]['id']}").json()
+    assert a["severity"] == "high" and a["asset_id"] == tenant_a.asset_id("demo-web-01") and len(a["events"]) == 1
+    assert a["evidence"] == {"source": "suricata-eve", "sensor_rule": "9000001", "sensor_level": 1}
+    line = json.loads(read("suricata_eve.json").splitlines()[0])
+    line.update(flow_id=7777, timestamp="2026-11-10T09:40:00.000000+0000")          # same signature, same hour
+    wz = json.dumps({"timestamp": "2026-11-10T09:30:00.000+0000", "rule": {"level": 13, "description": "SYNTHETIC", "id": "990009",
+                     "groups": ["synthetic"]}, "agent": {"id": "001", "name": "demo-workstation-01"}, "id": "1794301200.900"})
+    tenant_a.post("/imports/telemetry", {**body, "content": json.dumps(line)})
+    tenant_a.post("/imports/telemetry", {**body, "format": "wazuh-alerts", "content": wz})
+    tenant_a.post("/imports/telemetry", body)                                       # replay
+    tenant_a.drain()
+    relayed = [a for a in tenant_a.get("/alerts").json()["items"] if a["rule_id"] == "sensor-high-severity"]
+    assert sorted(x["title"] for x in relayed) == ["Sensor alert relayed: suricata-eve rule 9000001",
+                                                   "Sensor alert relayed: wazuh-alerts rule 990009"]
+    assert len(tenant_a.get(f"/alerts/{a['id']}").json()["events"]) == 2            # the second event joined the same alert
+    rules = {r["id"]: r for r in tenant_a.get("/detection-rules").json()["items"]}
+    assert rules["sensor-high-severity"]["techniques"] == []

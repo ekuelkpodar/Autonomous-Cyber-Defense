@@ -36,6 +36,7 @@ def test_job_is_queued_once_survives_until_a_worker_runs_and_stores_its_verdict(
     done = job(tenant_a, queued["id"])
     summary = tenant_a.get("/semantic/summary").json()
     assert done["status"] == "completed" and done["conforms"] is True and done["result_count"] == 0 and done["finished_at"]
+    assert done["finished_at"] > done["created_at"]            # the time the work ended, not the time the worker's transaction began
     assert done["content_sha256"] == summary["content_sha256"] and done["triples"] == summary["triples"]
     assert done["mapping_version"] == summary["mapping_version"] and done["report"]["by_shape"] == {} and done["report"]["shapes"] >= 20
     listed = tenant_a.get("/semantic/validations", role="viewer").json()

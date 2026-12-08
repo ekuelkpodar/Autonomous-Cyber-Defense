@@ -66,9 +66,28 @@ SOURCES: dict[str, str] = {
         FROM events e JOIN assets s ON s.id = e.asset_id
         WHERE lower(concat_ws(' ', e.source, e.event_class, e.outcome, e.severity, s.external_id)) LIKE ANY(:p)
         ORDER BY e.observed_at DESC, e.id LIMIT :n""",
+    # A control's or obligation's status is derived on every read and is deliberately not a passage field.
+    "control": """
+        SELECT c.id, c.control_ref, c.framework, c.framework_version, c.data_label,
+               concat_ws(' ', c.control_ref, c.title, c.description, c.framework, c.owner) AS hay
+        FROM controls c
+        WHERE lower(concat_ws(' ', c.control_ref, c.title, c.description, c.framework, c.owner)) LIKE ANY(:p)
+        ORDER BY c.created_at DESC, c.id LIMIT :n""",
+    "obligation": """
+        SELECT o.id, o.obligation_ref, o.obligation_version, o.kind, o.jurisdiction, o.applicability, o.data_label,
+               concat_ws(' ', o.obligation_ref, o.title, o.kind, o.jurisdiction, o.citation, o.scope, o.owner) AS hay
+        FROM obligations o
+        WHERE lower(concat_ws(' ', o.obligation_ref, o.title, o.kind, o.jurisdiction, o.citation, o.scope, o.owner)) LIKE ANY(:p)
+        ORDER BY o.created_at DESC, o.id LIMIT :n""",
+    "evidence": """
+        SELECT e.id, e.sha256, e.classification, e.collected_at, concat_ws(' ', e.description, e.classification, e.sha256) AS hay
+        FROM evidence e
+        WHERE lower(concat_ws(' ', e.description, e.classification, e.sha256)) LIKE ANY(:p)
+        ORDER BY e.created_at DESC, e.id LIMIT :n""",
 }
-KIND_ORDER = {k: i for i, k in enumerate(("incident", "alert", "finding", "asset", "event"))}
-OWN_ID = {"asset": "external_id", "alert": "rule_id", "finding": "vulnerability"}   # the field that names the record itself
+KIND_ORDER = {k: i for i, k in enumerate(("incident", "alert", "finding", "asset", "control", "obligation", "evidence", "event"))}
+OWN_ID = {"asset": "external_id", "alert": "rule_id", "finding": "vulnerability", "control": "control_ref",
+          "obligation": "obligation_ref"}   # the field that names the record itself
 
 
 def select(found: list[dict[str, Any]], limit: int = MAX_PASSAGES) -> list[dict[str, Any]]:
@@ -95,8 +114,9 @@ def terms_of(question: str) -> list[str]:
 
 def _data(kind: str, r: dict[str, Any]) -> dict[str, Any]:
     d = {k: v for k, v in r.items() if k not in ("id", "hay") and v is not None}
-    if "observed_at" in d:
-        d["observed_at"] = d["observed_at"].isoformat()
+    for k in ("observed_at", "collected_at"):
+        if k in d:
+            d[k] = d[k].isoformat()
     return d
 
 
@@ -150,8 +170,8 @@ def answer(conn: Connection, tenant_id: str, actor_id: str, question: str, provi
                           "matching_records": found.get("matching_records", 0), "passages_used": len(found["passages"]),
                           "candidates_limited": found["candidates_limited"]},
             "passages": found["passages"], "provider": provider.name, "model": provider.model, "claims": [],
-            "note": "Matching is by words in the question, over assets, alerts, findings, incidents and events of this "
-                    "tenant. An answer lists what matching records say. It is not a conclusion and nothing acts on it."}
+            "note": "Matching is by words in the question, over assets, alerts, findings, incidents, controls, obligations, evidence and "
+                    "events of this tenant. An answer lists what matching records say. It is not a conclusion and nothing acts on it."}
 
     def abstain(reason: str, problems: list[str] | None = None) -> dict[str, Any]:
         return {"status": "abstained", "reason": reason, "problems": problems or [], **base}

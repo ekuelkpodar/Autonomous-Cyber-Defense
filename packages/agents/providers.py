@@ -78,6 +78,11 @@ class MockProvider:
         "alert": "An alert from rule {rule_id} (version {rule_version}) on asset {asset} has severity {severity} "
                  "and status {status}.",
         "finding": "Finding {vulnerability} on asset {asset} is {status} (match basis: {match_basis}; listed in KEV: {kev_listed}).",
+        "control": "Control {control_ref} of {framework} {framework_version} is in the catalog (label: {data_label}). Its "
+                   "status is derived from evidence on the Controls page and is not restated here.",
+        "obligation": "Obligation {obligation_ref} (version {obligation_version}, kind {kind}) has applicability "
+                      "{applicability} (label: {data_label}).",
+        "evidence": "An evidence item classified {classification}, collected at {collected_at}, has SHA-256 {sha256}.",
         "incident": "An incident has status {status} and severity {severity}.",
         "event": "An event from {source} of class {event_class} with outcome {outcome} was observed at {observed_at} "
                  "on asset {asset}.",

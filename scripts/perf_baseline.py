@@ -39,6 +39,7 @@ ap.add_argument("--events", type=int, default=100_000)
 ap.add_argument("--samples", type=int, default=200)
 ap.add_argument("--out")
 ap.add_argument("--cleanup", action="store_true")
+ap.add_argument("--validate", action="store_true", help="also time one background validation of the semantic view")
 args = ap.parse_args()
 rnd = random.Random(20261206)  # noqa: S311 - reproducible test data, not security
 
@@ -193,6 +194,31 @@ for name, (path, params) in READS.items():
     q = statistics.quantiles(xs, n=100)
     result["latency_ms"][name] = {"p50": round(q[49], 1), "p95": round(q[94], 1), "max": round(max(xs), 1),
                                   "samples": len(xs)}
+
+# ---- answers from records (word matching, not indexed) ------------------------------------------
+QUESTIONS = {"POST /assistant/answers (one identifier)": "perf-asset-0042",
+             "POST /assistant/answers (common word)": "which production server assets have open findings",
+             "POST /assistant/answers (no match)": "zzzunmatchedzzz qqqnothingqqq"}
+for name, question in QUESTIONS.items():
+    xs, status = [], None
+    for _ in range(min(args.samples, 30)):
+        t = time.perf_counter()
+        r = client.post("/api/v1/assistant/answers", headers=H, json={"question": question})
+        xs.append((time.perf_counter() - t) * 1000)
+        status = r.json().get("status") if r.status_code == 200 else f"http {r.status_code}"
+    q = statistics.quantiles(xs, n=100)
+    result["latency_ms"][name] = {"p50": round(q[49], 1), "p95": round(q[94], 1), "max": round(max(xs), 1),
+                                  "samples": len(xs), "outcome": status}
+
+# ---- background validation of the semantic view --------------------------------------------------
+if args.validate:
+    r = client.post("/api/v1/semantic/validations", headers=H)
+    assert r.status_code in (200, 201, 202), r.text[:300]
+    result["outbox_after_validation_request"] = drain("background_validation")
+    job = client.get("/api/v1/semantic/validations", headers=H).json()["items"][0]
+    result["background_validation"] = {k: v for k, v in job.items() if k not in ("id", "tenant_id", "requested_by", "report")}
+    import resource  # noqa: E402
+    result["peak_rss_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
 
 if args.cleanup:
     reset_demo_tenant(admin, slug)

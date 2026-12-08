@@ -199,3 +199,94 @@ def test_compare_api_reads_two_stored_runs_of_this_tenant_only(tenant_a, tenant_
     assert tenant_a.get("/simulations/compare", params={"a": base["id"], "b": "nope"}).status_code == 404
     older = tenant_a.post("/risk/scenarios", {"name": "older model", "disrupted_service_ids": [svc]}).json()
     assert tenant_a.get("/simulations/compare", params={"a": base["id"], "b": older["id"]}).status_code == 422
+
+
+# ---- single-protection ranking ------------------------------------------------------------------
+def fan() -> Snapshot:
+    """`hub` supports three services, `leaf` one, `spare` none that matter (its only service also needs hub)."""
+    s = Snapshot()
+    for a in ("hub", "leaf", "spare"):
+        s.add_node(a, kind="asset", name=a)
+    for svc in ("s1", "s2", "s3"):
+        s.add_edge(svc, "hub", "supported_by")
+    s.add_edge("s4", "leaf", "supported_by")
+    s.add_edge("s3", "spare", "supported_by")
+    return s
+
+
+def test_ranking_orders_single_protections_and_matches_separate_paired_runs():
+    from packages.simulation import options
+    s, kw = fan(), dict(trials=2000, seed=7, asset_failure_probability=0.3)
+    out = options.rank(s, **kw)
+    assert [o["asset_id"] for o in out["options"]] == ["hub", "leaf", "spare"] and [o["rank"] for o in out["options"]] == [1, 2, 3]
+    base = outage.run(s, **kw)
+    assert out["baseline"]["services_down"] == base["services_down"]
+    for o in out["options"]:                                   # each option is exactly the run a person could request
+        alone = outage.run(s, **kw, protected=[o["asset_id"]])
+        assert o["services_down_mean"] == alone["services_down"]["mean"]
+        assert o["reduction"] == pytest.approx(base["services_down"]["mean"] - alone["services_down"]["mean"], abs=1e-5)
+        assert o["reduction_interval"][0] <= o["reduction"] <= o["reduction_interval"][1] and o["reduction"] >= 0
+    hub, leaf, spare = out["options"]
+    # Exact answers: protecting hub saves s1 and s2 whenever hub fails (2 x 0.3) and s3 when hub fails and spare does not.
+    # A 95% interval misses about one time in twenty, so coverage is checked over many seeds, not on one.
+    exact = {"hub": 0.6 + 0.3 * 0.7, "leaf": 0.3, "spare": 0.3 * 0.7}
+    covered = total = 0
+    for seed in range(40):
+        for o in options.rank(s, trials=400, seed=seed, asset_failure_probability=0.3)["options"]:
+            total += 1
+            covered += o["reduction_interval"][0] <= exact[o["asset_id"]] <= o["reduction_interval"][1]
+    assert covered / total >= 0.88
+    assert hub["distinguishable_from_next"] is True and spare["distinguishable_from_next"] is None
+    assert options.rank(s, **kw) == out                         # reproducible
+    assert "per_trial" not in json.dumps(out) and "not a recommendation" in out["disclaimer"]
+    assert "combinations are not searched" in out["search"]
+
+
+def test_ranking_reports_no_effect_and_indistinguishable_options_instead_of_inventing_an_order():
+    from packages.simulation import options
+    s = Snapshot()
+    for a in ("x", "y", "idle"):
+        s.add_node(a, kind="asset", name=a)
+    s.add_edge("svc-x", "x", "supported_by")
+    s.add_edge("svc-y", "y", "supported_by")
+    out = options.rank(s, trials=300, seed=3, asset_failure_probability=0.2)
+    by = {o["asset_id"]: o for o in out["options"]}
+    assert by["idle"]["reduction"] == 0 and by["idle"]["trials_changed"] == 0 and out["no_effect"] == 1
+    first = out["options"][0]
+    assert {first["asset_id"], out["options"][1]["asset_id"]} == {"x", "y"} and first["distinguishable_from_next"] is False
+    never = options.rank(s, trials=50, seed=3, asset_failure_probability=0.0)
+    assert never["no_effect"] == 3 and all(o["reduction_interval"] == [0.0, 0.0] for o in never["options"])
+
+
+def test_ranking_limits_and_contradictions_are_refused():
+    from packages.simulation import options
+    s = fan()
+    with pytest.raises(outage.RunTooLarge):
+        options.rank(s, trials=1000, seed=1, asset_failure_probability=0.1, max_node_trials=11_999)    # (3 + 1) x 3 x 1000
+    with pytest.raises(KeyError):
+        options.rank(s, trials=10, seed=1, asset_failure_probability=0.1, candidates=["s1"])           # a service, not an asset
+    with pytest.raises(ValueError):
+        options.rank(s, trials=10, seed=1, asset_failure_probability=0.1, fixed_failures=["hub"], candidates=["hub"])
+    fixed = options.rank(s, trials=10, seed=1, asset_failure_probability=0.1, fixed_failures=["hub"])
+    assert {o["asset_id"] for o in fixed["options"]} == {"leaf", "spare"}                             # a fixed failure is not a candidate
+
+
+def test_ranking_api_records_a_run_and_changes_nothing_else(tenant_a, tenant_b):
+    tenant_a.seed()
+    with tenant_a.conn() as c:
+        before = {t: scalar(c, f"SELECT count(*) FROM {t}") for t in ("alerts", "action_plans", "risk_assessments")}   # noqa: S608
+    body = {"name": "Which asset matters most", "asset_failure_probability": 0.2, "trials": 500, "seed": 11}
+    r = tenant_a.post("/simulations/protection-options", body)
+    assert r.status_code == 201, r.text
+    out = r.json()
+    assert out["model_version"] == "protection-options-1.0" and len(out["options"]) == out["snapshot"]["assets"] >= 2
+    assert tenant_a.post("/simulations/protection-options", body).json()["options"] == out["options"]
+    got = tenant_a.get(f"/simulations/{out['id']}").json()
+    assert got["result"]["options"] == out["options"] and got["network_unchanged"] is True
+    assert tenant_b.get(f"/simulations/{out['id']}").status_code == 404
+    assert tenant_a.post("/simulations/protection-options", body, role="viewer").status_code == 403
+    assert tenant_a.post("/simulations/protection-options", {**body, "candidate_asset_ids": ["00000000-0000-0000-0000-000000000000"]}).status_code == 404
+    plain = tenant_a.post("/simulations/outage", {"name": "plain run", "asset_failure_probability": 0.2, "trials": 500, "seed": 11}).json()
+    assert tenant_a.get(f"/simulations/compare?a={out['id']}&b={plain['id']}").status_code == 422      # a ranking is not a run to compare
+    with tenant_a.conn() as c:
+        assert {t: scalar(c, f"SELECT count(*) FROM {t}") for t in before} == before                    # noqa: S608

@@ -1011,6 +1011,67 @@
     "title": "ProductAliasIn",
     "type": "object"
    },
+   "ProtectionOptionsCreate": {
+    "additionalProperties": false,
+    "description": "Rank single assets by how much assuming each protected lowers the simulated outage. All inputs are assumptions.",
+    "properties": {
+     "asset_failure_probability": {
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Asset Failure Probability",
+      "type": "number"
+     },
+     "candidate_asset_ids": {
+      "items": {
+       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+       "type": "string"
+      },
+      "maxItems": 200,
+      "title": "Candidate Asset Ids",
+      "type": "array"
+     },
+     "fixed_failure_ids": {
+      "items": {
+       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+       "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Fixed Failure Ids",
+      "type": "array"
+     },
+     "honor_redundancy": {
+      "default": true,
+      "title": "Honor Redundancy",
+      "type": "boolean"
+     },
+     "name": {
+      "maxLength": 200,
+      "minLength": 3,
+      "title": "Name",
+      "type": "string"
+     },
+     "seed": {
+      "default": 0,
+      "maximum": 2147483647.0,
+      "minimum": 0.0,
+      "title": "Seed",
+      "type": "integer"
+     },
+     "trials": {
+      "default": 1000,
+      "maximum": 10000.0,
+      "minimum": 1.0,
+      "title": "Trials",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "name",
+     "asset_failure_probability"
+    ],
+    "title": "ProtectionOptionsCreate",
+    "type": "object"
+   },
    "QuestionIn": {
     "additionalProperties": false,
     "properties": {
@@ -5738,6 +5799,46 @@
      }
     },
     "summary": "Run Outage",
+    "tags": [
+     "simulation"
+    ]
+   }
+  },
+  "/api/v1/simulations/protection-options": {
+   "post": {
+    "description": "Assume each asset protected in turn, rerun the outage what-if with the same seed, and order the results.\nRecorded like any run. It creates no plan and no recommendation record.",
+    "operationId": "rank_protection_options_api_v1_simulations_protection_options_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProtectionOptionsCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rank Protection Options",
     "tags": [
      "simulation"
     ]

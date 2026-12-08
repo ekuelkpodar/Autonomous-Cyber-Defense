@@ -167,6 +167,22 @@ export function Imports({ me }: P) {
   });
   const [sbomAsset, setSbomAsset] = useState("");
   const [sbomDigest, setSbomDigest] = useState("");
+  const [sensorFormat, setSensorFormat] = useState("suricata-eve");
+  const [sensorMap, setSensorMap] = useState("");
+  const uploadSensor = async (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = "";
+    if (!file) return;
+    await act.run(async () => {
+      let asset_map: unknown;
+      try { asset_map = JSON.parse(sensorMap); } catch { throw new Error("The asset map is not valid JSON."); }
+      const r = await api("/imports/telemetry", { method: "POST", body: { format: sensorFormat, content: await file.text(), asset_map } });
+      jobs.reload(); quarantine.reload();
+      const skipped = Object.entries(r.skipped).map(([k, v]) => `${v} ${k}`).join(", ");
+      const rejected = r.rejected_sample.slice(0, 5).map((x: any) => `line ${x.line}: ${x.reason}`).join("; ");
+      return `Sensor file import finished: ${r.lines} lines, ${r.import_job.accepted} stored, ${r.import_job.duplicates} already stored, ${r.import_job.quarantined} quarantined, ${r.skipped_total} skipped${skipped ? ` (${skipped})` : ""}, ${r.rejected} rejected${rejected ? ` (${rejected}${r.rejected > 5 ? "; …" : ""})` : ""}.`;
+    });
+  };
   const uploadSbom = async (ev: React.ChangeEvent<HTMLInputElement>) => {
     const file = ev.target.files?.[0];
     ev.target.value = "";
@@ -203,6 +219,14 @@ export function Imports({ me }: P) {
             <label>Expected SHA-256 of the file (optional)<input value={sbomDigest} onChange={(e) => setSbomDigest(e.target.value)} placeholder="64 hexadecimal characters" maxLength={64} /></label>
             <label>CycloneDX or SPDX file (JSON)<input type="file" accept=".json" onChange={uploadSbom} disabled={act.busy || !sbomAsset} /></label>
             <span className="muted">Replaces the component list an earlier SBOM recorded for this asset. Entries with an invalid package URL or a malformed hash are quarantined. With an expected SHA-256, a file that does not match is refused. A matching digest shows the file is unchanged since the digest was made, not who made it; signatures are not checked.</span>
+          </div>
+          <div className="card">
+            <label>Sensor file format<select value={sensorFormat} onChange={(e) => setSensorFormat(e.target.value)}>
+              <option value="suricata-eve">Suricata eve.json (alerts)</option><option value="zeek-notice">Zeek notice.log (JSON)</option><option value="wazuh-alerts">Wazuh alerts.json</option>
+            </select></label>
+            <label>Asset map (JSON)<textarea value={sensorMap} onChange={(e) => setSensorMap(e.target.value)} rows={3} placeholder={'{"10.20.0.11": "demo-web-01"}'} /></label>
+            <label>Exported sensor file<input type="file" onChange={uploadSensor} disabled={act.busy || !sensorMap.trim()} /></label>
+            <span className="muted">The map says which address or agent name is which of your assets; a record with no mapped asset is rejected and nothing is guessed. Payloads and raw log lines are not stored. At most 5,000 lines. Parsers are tested on synthetic files only.</span>
           </div>
           <label className="card">Control catalog (JSON)<input type="file" accept=".json" onChange={uploadCatalog} disabled={act.busy} /><span className="muted">Controls and obligations of one catalog version. See fixtures/synthetic/demo_compliance.json. Imported mappings are drafts until reviewed.</span></label>
         </div>

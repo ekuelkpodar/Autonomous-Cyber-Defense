@@ -8,8 +8,9 @@ matching records, each sentence with its source, or abstains. Console: *Ask your
 ## How it works
 
 1. **Retrieve** (`lexical-1`). The question is reduced to at most 12 search words; filler words are
-   dropped and identifiers such as `CVE-2021-44228` or `demo-web-01` are kept whole. Five constant
-   queries on the tenant connection read assets, alerts, findings, incidents and events whose text
+   dropped and identifiers such as `CVE-2021-44228` or `demo-web-01` are kept whole. Eight constant
+   queries on the tenant connection read assets, alerts, findings, incidents, controls, obligations,
+   evidence and events whose text
    contains a word (the newest 50 per kind). Records are ranked by how many of the words they contain,
    plus one if a word is exactly the record's own identifier; 8 are used, taken in turn from each
    record kind so that many records of one kind cannot crowd out the others. No embedding, no model, no external call.
@@ -34,8 +35,11 @@ still lists what was found.
   reading of a record. No answer-quality measurement exists: the six fixed questions in
   `tests/test_retrieval.py` check behaviour (cites or abstains), not usefulness.
 - It is not complete: only records containing a search word are read, and only the newest 50 per kind.
-- It reads no documents, policies, graph paths, ontology or reference feeds.
-- The text matching is not indexed; it has not been timed on a large tenant.
+- It reads no documents, graph paths, ontology or reference feeds. A control or obligation is found by
+  its reference, title and description, but its status is derived on every read and is deliberately not
+  restated in an answer; open the Controls page for it.
+- The text matching is not indexed. On a 10,000-asset, 100,000-event synthetic tenant an answer took
+  about 80 to 510 ms (one run, see `docs/performance.md`); larger tenants have not been measured.
 - No real model has been connected. Doing so is owner decision D-7; the redaction step and this check
   would apply, but neither has been evaluated against a real model's output.
 

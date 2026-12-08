@@ -35,5 +35,6 @@ for e in events["events"]:
 out["events"] = str(tmp / "events.json")
 out["inventory"] = str(ROOT / "fixtures/synthetic/demo_a_inventory.json")
 out["sbom"] = str(ROOT / "fixtures/synthetic/demo_web_sbom.cdx.json")
+out["zeek"] = str(ROOT / "fixtures/synthetic/telemetry/zeek_notice.json")
 out["compliance"] = str(ROOT / "fixtures/synthetic/demo_compliance.json")
 print(json.dumps(out))

@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **288 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **295 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **41 passed** (216 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -188,7 +188,7 @@ Correctness and scale
     matches only once re-matching has run (`--rematch` queues it for every tenant).
 8b. ATT&CK and D3FEND are small bundled subsets. A technique shown on an alert is the rule author's
     mapping ("resembles"), not an observation, and a listed countermeasure is a published relationship,
-    not a statement that it is deployed or sufficient. Two of the three rules are mapped, by the rule
+    not a statement that it is deployed or sufficient. Two of the four rules are mapped, by the rule
     author and **not reviewed by anyone else**: failed sign-ins to T1110, and the known-exploited finding
     to T1190, which is an exposure and not observed behaviour (the rule does not check that the software
     is reachable; the alert says so). The drift rule is deliberately unmapped, with the reason recorded.

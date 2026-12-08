@@ -75,3 +75,19 @@ Timing, one run on the development container: 1,600 assets, 1,250 trials (the fu
 Correlated failures, per-asset probabilities, recovery time, cost, partly effective mitigations,
 more than two runs side by side, sensitivity analysis, percolation thresholds, any attack-path or adversary model, and
 any digital twin beyond the snapshot digest.
+
+## Ranking single protections
+
+`POST /api/v1/simulations/protection-options` (model `protection-options-1.0`) assumes each asset protected in
+turn, reruns the outage what-if with the same seed, and orders the assets by how much the mean number of
+services down per trial falls. Because the seed is shared, each option sees exactly the baseline's failures
+minus that asset's, so the per-trial difference is never negative.
+
+- **Search:** exhaustive over single assets (at most 200 candidates, and at most 2,000,000 asset-trials in
+  all; over that it is refused). Combinations are not searched, and two protections do not simply add up.
+- **Objective:** mean services down per trial. No cost, effort or criticality is weighed.
+- **Uncertainty:** a 95% normal-approximation interval on the paired difference. In a check over 200 seeds
+  on a network with known answers the interval covered the exact value 94 to 96.5% of the time. Each option
+  also says whether it is distinguishable from the next one; where it is not, the order means nothing.
+- **What it is not:** a recommendation or a prediction. "Protected" is a mitigation that works perfectly. It
+  creates no plan and changes no score or alert. The ranking is recorded like any run.

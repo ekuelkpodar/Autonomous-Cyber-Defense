@@ -44,7 +44,16 @@ CONTROL_DRIFT = Rule("control-drift-reported", "1", "Reported security control d
                      technique_note="Deliberately not mapped. A drift report says a setting changed, not how or by "
                                     "whom; most drift is operational. Mapping it to a technique would suggest an "
                                     "adversary where none is indicated.")
-RULES = [AUTH_BURST, KEV_FINDING, CONTROL_DRIFT]
+SENSOR_ALERT = Rule("sensor-high-severity", "1", "A sensor reported a high-severity alert on a known asset",
+                    "event/1.0 from an imported sensor file, severity high or critical, attributes.signature_id or rule_id", 3600,
+                    "An event imported from a Suricata or Wazuh file carries the sensor's own alert at high or critical "
+                    "severity. One alert per asset, sensor rule and clock hour. The platform relays the sensor's "
+                    "judgement; it does not interpret the signature. The severity is this platform's banding of "
+                    "the sensor's number (docs/integrations/telemetry-parsers.md).",
+                    technique_note="Deliberately not mapped. A sensor signature can concern any technique or none, and "
+                                   "this rule does not read what the signature means.")
+RULES = [AUTH_BURST, KEV_FINDING, CONTROL_DRIFT, SENSOR_ALERT]
+SENSOR_SOURCES = {"suricata-eve": "signature_id", "wazuh-alerts": "rule_id"}   # source -> attribute naming the sensor's rule
 
 AUTH_BURST_THRESHOLD = 5
 AUTH_BURST_HIGH = 20
@@ -153,4 +162,24 @@ def eval_control_drift(tenant_id: str, event: dict[str, Any]) -> dict[str, Any] 
         "evidence": {"control_id": str(control),
                      "expected": (event.get("attributes") or {}).get("expected"),
                      "observed": (event.get("attributes") or {}).get("observed")},
+    }
+
+
+def eval_sensor_alert(tenant_id: str, event: dict[str, Any]) -> dict[str, Any] | None:
+    attrs = event.get("attributes") or {}
+    ident = attrs.get(SENSOR_SOURCES.get(event["source"], ""))
+    if event["severity"] not in ("high", "critical") or ident in (None, ""):
+        return None
+    win = window_start(event["observed_at"], SENSOR_ALERT.window_seconds or 3600)
+    level = attrs.get("tool_severity", attrs.get("rule_level"))
+    return {
+        "rule": SENSOR_ALERT, "severity": event["severity"], "asset_id": str(event["asset_id"]),
+        "dedup_key": dedup_key(tenant_id, SENSOR_ALERT, str(event["asset_id"]), win, event["source"], str(ident)),
+        "title": f"Sensor alert relayed: {event['source']} rule {ident}",
+        "window_start": win, "window_end": win + timedelta(seconds=3600),
+        "reasons": [f"source {event['source']} reported its rule {ident} at its own level {level}",
+                    f"that level is banded as {event['severity']} by this platform's parser",
+                    "relayed as reported: the platform has not examined what the sensor rule detects"],
+        "event_ids": [str(event["id"])],
+        "evidence": {"source": event["source"], "sensor_rule": str(ident), "sensor_level": level},
     }

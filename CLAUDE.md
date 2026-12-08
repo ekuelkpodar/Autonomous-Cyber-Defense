@@ -93,3 +93,7 @@
   bound only to term patterns and a limit; never store the question or answer, never send records outside the
   gateway, and keep every non-answer an explicit abstention with its reason. A claim without a checked
   citation is withheld. Do not call the lexical check verification of truth.
+- `sensor-high-severity` relays a sensor's own alert; keep its wording as "relayed" and "as reported", keep it
+  unmapped to a technique, and do not widen it to sources other than the parsers' without an owner decision.
+- Protection ranking (`packages/simulation/options.py`) orders what-ifs: keep it exhaustive and paired by seed,
+  keep "not distinguishable from the next" visible, never word it as a recommendation, and never create a plan from it.

@@ -9,9 +9,9 @@ from fastapi import APIRouter, Depends, Query
 from apps.api.deps import ApiError, Ctx, get_ctx, paginate
 from packages.core.audit import audit
 from packages.core.db import jdump, one
-from packages.domain.contracts import OutageSimulationCreate
+from packages.domain.contracts import OutageSimulationCreate, ProtectionOptionsCreate
 from packages.network_science import snapshot
-from packages.simulation import compare, outage
+from packages.simulation import compare, options, outage
 
 router = APIRouter(tags=["simulation"])
 
@@ -51,6 +51,37 @@ def run_outage(body: OutageSimulationCreate, ctx: Ctx = Depends(get_ctx, scope="
               t=ctx.tenant_id, n=body.name, rq=jdump(body.model_dump()), rs=jdump(result), mv=outage.MODEL_VERSION, a=ctx.user_id)
     audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="simulation.run", object_type="risk_scenario",
           object_id=str(row["id"]), reason=f"{outage.MODEL_VERSION} seed={body.seed} trials={body.trials}", correlation_id=ctx.request_id)
+    return {"id": row["id"], "name": body.name, "created_at": row["created_at"], **result}
+
+
+@router.post("/simulations/protection-options", status_code=201)
+def rank_protection_options(body: ProtectionOptionsCreate, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Assume each asset protected in turn, rerun the outage what-if with the same seed, and order the results.
+    Recorded like any run. It creates no plan and no recommendation record."""
+    ctx.require("risk.simulate")
+    snap = _snapshot(ctx)
+    if not snap.nodes:
+        raise ApiError(409, "no_network", "No dependencies are declared for this tenant, so there is nothing to simulate.")
+    if [f for f in body.fixed_failure_ids if f not in snap.nodes]:
+        raise ApiError(404, "not_found", "One or more of the fixed failures are not in this tenant's dependency network.")
+    if [c for c in body.candidate_asset_ids if snap.nodes.get(c, {}).get("kind") != "asset"]:
+        raise ApiError(404, "not_found", "One or more of the candidates are not assets in this tenant's dependency network.")
+    if set(body.candidate_asset_ids) & set(body.fixed_failure_ids):
+        raise ApiError(422, "contradictory_assumptions", "A node cannot be both fixed as failed and a candidate for protection.")
+    try:
+        result = options.rank(snap, trials=body.trials, seed=body.seed, asset_failure_probability=body.asset_failure_probability,
+                              fixed_failures=body.fixed_failure_ids, candidates=body.candidate_asset_ids,
+                              honor_redundancy=body.honor_redundancy, max_node_trials=outage.MAX_NODE_TRIALS)
+    except outage.RunTooLarge as e:
+        raise ApiError(413, "simulation_too_large",
+                       f"Ranking needs {e.node_trials} asset-trials, over the limit of {outage.MAX_NODE_TRIALS} for a request (and at most "
+                       f"{options.MAX_CANDIDATES} candidates). Use fewer trials or name the candidates. Nothing was computed.",
+                       {"asset_trials": e.node_trials, "limit": outage.MAX_NODE_TRIALS}) from e
+    row = one(ctx.conn, """INSERT INTO risk_scenarios (tenant_id, name, request, result, model_version, actor_id)
+                           VALUES (:t, :n, CAST(:rq AS jsonb), CAST(:rs AS jsonb), :mv, :a) RETURNING id, created_at""",
+              t=ctx.tenant_id, n=body.name, rq=jdump(body.model_dump()), rs=jdump(result), mv=options.MODEL_VERSION, a=ctx.user_id)
+    audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="simulation.run", object_type="risk_scenario",
+          object_id=str(row["id"]), reason=f"{options.MODEL_VERSION} seed={body.seed} trials={body.trials}", correlation_id=ctx.request_id)
     return {"id": row["id"], "name": body.name, "created_at": row["created_at"], **result}
 
 

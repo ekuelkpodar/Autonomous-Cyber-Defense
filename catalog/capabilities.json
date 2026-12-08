@@ -118,7 +118,7 @@
     "packages/detection/replay.py",
     "packages/detection/proposals.py"
    ],
-   "limitations": "Three rules. Analyst dispositions are kept as labelled data and summarised per rule with sample size and interval, but no real dispositions exist, so rule quality is unmeasured. No recall estimate; thresholds are not changed automatically. A candidate threshold or window for the burst rule can be replayed read-only against stored events; it can be recorded as a proposal that a second person approves or rejects, which is a record only: applying it is a code change, and alerts it would add have no judgements."
+   "limitations": "Four rules; the fourth only relays a high or critical alert that an imported Suricata or Wazuh file already carries. Analyst dispositions are kept as labelled data and summarised per rule with sample size and interval, but no real dispositions exist, so rule quality is unmeasured. No recall estimate; thresholds are not changed automatically. A candidate threshold or window for the burst rule can be replayed read-only against stored events; it can be recorded as a proposal that a second person approves or rejects, which is a record only: applying it is a code change, and alerts it would add have no judgements."
   },
   {
    "id": "005",
@@ -258,7 +258,7 @@
     "packages/network_science/snapshot.py",
     "packages/network_science/metrics.py"
    ],
-   "limitations": "Structural measures (dependents, betweenness, PageRank, cycles, cut points) are computed on the declared service and asset dependencies only, unweighted, on request, for at most 5,000 nodes, and feed no score (docs/science/network-science.md). Control relationships cover obligation-requires-control and reviewed evidence for or against a control. Controls are linked to the assets they apply to. Techniques and countermeasures come from small bundled subsets: an alert links to the technique its rule is mapped to, and countermeasures link to techniques. A control links to a countermeasure only where the tenant said the control is meant to implement it and a second person accepted that; the link states intent, never that the countermeasure is in place. Two of three rules are mapped to a technique (one of them an exposure rule, labelled so); the third is deliberately unmapped. Impact, dependency-path and relies-on queries start from assets and business services and are reachability over declared SUPPORTS and DEPENDS_ON edges: an undeclared dependency is invisible, a redundant dependency is reported as declared (not verified), and listed identities are declared authorizations, not observed access."
+   "limitations": "Structural measures (dependents, betweenness, PageRank, cycles, cut points) are computed on the declared service and asset dependencies only, unweighted, on request, for at most 5,000 nodes, and feed no score (docs/science/network-science.md). Control relationships cover obligation-requires-control and reviewed evidence for or against a control. Controls are linked to the assets they apply to. Techniques and countermeasures come from small bundled subsets: an alert links to the technique its rule is mapped to, and countermeasures link to techniques. A control links to a countermeasure only where the tenant said the control is meant to implement it and a second person accepted that; the link states intent, never that the countermeasure is in place. Two of four rules are mapped to a technique (one of them an exposure rule, labelled so); the other two are deliberately unmapped. Impact, dependency-path and relies-on queries start from assets and business services and are reachability over declared SUPPORTS and DEPENDS_ON edges: an undeclared dependency is invisible, a redundant dependency is reported as declared (not verified), and listed identities are declared authorizations, not observed access."
   },
   {
    "id": "011",
@@ -365,7 +365,7 @@
     "packages/connectors/telemetry.py",
     "scripts/telemetry_import.py"
    ],
-   "limitations": "Offline parsers for exported files only; nothing connects to a sensor. Written from the published formats and tested on synthetic files; no real export has been read. Only alert and notice records. No detection rule evaluates network events yet. Not network detection and response."
+   "limitations": "Offline parsers for exported files only; nothing connects to a sensor. Written from the published formats and tested on synthetic files; no real export has been read. Only alert and notice records. One rule relays Suricata alerts the parser bands high; nothing else evaluates network events. Not network detection and response."
   },
   {
    "id": "017",
@@ -455,7 +455,7 @@
     "packages/connectors/telemetry.py",
     "scripts/telemetry_import.py"
    ],
-   "limitations": "Offline parser for an exported Wazuh alerts file, tested on a synthetic file only. Keeps a fixed list of fields; raw log lines and user names are not stored. Authentication failures feed the burst rule; other events are stored only. No agent, no response action, not endpoint detection and response."
+   "limitations": "Offline parser for an exported Wazuh alerts file, tested on a synthetic file only. Keeps a fixed list of fields; raw log lines and user names are not stored. Authentication failures feed the burst rule and alerts banded high or critical are relayed; other events are stored only. No agent, no response action, not endpoint detection and response."
   },
   {
    "id": "022",
@@ -1006,7 +1006,7 @@
     "packages/agents/gateway.py",
     "packages/agents/retrieval.py"
    ],
-   "limitations": "Only a deterministic mock provider exists. The gateway exposes no tools. Questions are answered by word matching over the tenant's assets, alerts, findings, incidents and events; each sentence cites a retrieved record, citations are checked lexically, and the platform abstains otherwise. The check catches a wrong identifier, not a wrong reading; answer quality is unmeasured and no real model has been connected."
+   "limitations": "Only a deterministic mock provider exists. The gateway exposes no tools. Questions are answered by word matching over the tenant's assets, alerts, findings, incidents, controls, obligations, evidence and events; each sentence cites a retrieved record, citations are checked lexically, and the platform abstains otherwise. The check catches a wrong identifier, not a wrong reading; answer quality is unmeasured and no real model has been connected."
   },
   {
    "id": "053",
@@ -1498,9 +1498,10 @@
     "packages/risk/scenario.py",
     "packages/simulation/outage.py",
     "packages/simulation/compare.py",
+    "packages/simulation/options.py",
     "apps/api/routes/simulation.py"
    ],
-   "limitations": "Delivered early (spec phase P2) because plan simulation needs it. The random-outage model takes one failure chance from the requester and treats assets as independent and identical: its output is conditional on that assumption, is not calibrated against any real outage and is not a forecast. No time, recovery or cost is modelled (docs/science/simulation.md)."
+   "limitations": "Delivered early (spec phase P2) because plan simulation needs it. The random-outage model takes one failure chance from the requester and treats assets as independent and identical: its output is conditional on that assumption, is not calibrated against any real outage and is not a forecast. No time, recovery or cost is modelled (docs/science/simulation.md). Single assets can be ranked by how much assuming each protected lowers the simulated outage (exhaustive over single assets, paired by seed, with an interval and a flag where two options cannot be told apart); combinations, cost and partly effective mitigations are not modelled, and the ranking is not a recommendation."
   },
   {
    "id": "081",

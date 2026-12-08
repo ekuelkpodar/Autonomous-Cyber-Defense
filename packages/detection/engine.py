@@ -115,7 +115,7 @@ def detect_events(conn: Connection, tenant_id: str, import_job_id: str) -> dict[
             out[_upsert_burst(conn, tenant_id, asset_id, episode)] += 1
             changed.add(asset_id)
     for e in evs:
-        cand = R.eval_control_drift(tenant_id, e)
+        cand = R.eval_control_drift(tenant_id, e) or R.eval_sensor_alert(tenant_id, e)
         if cand:
             out[upsert_alert(conn, tenant_id, cand)] += 1
             changed.add(str(e["asset_id"]))

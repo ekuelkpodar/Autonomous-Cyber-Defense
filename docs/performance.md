@@ -166,6 +166,26 @@ Measured once on 2026-12-08 on the 10,000-asset synthetic tenant (`scripts/rdf_e
 This is why the API refuses an export above 2,000 records of one kind and validation above 20,000
 triples. One run, one machine; no repeat and no concurrent load.
 
+## Background validation and answers from records
+
+Measured once on 2026-12-08 with `scripts/perf_baseline.py --validate` on a new 10,000-asset, 100,000-event
+synthetic tenant (11,000 components, 504 findings, 601 alerts). Other tests were using the same machine and
+the same Neo4j during this run, so treat the times as upper estimates, and ignore this run's graph figures.
+
+| Step | Result |
+|---|---|
+| Background validation job (`semantic.validate`), request to stored verdict | 539 s; 489,484 triples; conforms |
+| Peak memory of the process that ran it | 1,206 MB |
+| `POST /assistant/answers`, question naming one asset (30 samples) | p50 79 ms, p95 248 ms |
+| `POST /assistant/answers`, question of common words (30 samples) | p50 474 ms, p95 511 ms |
+| `POST /assistant/answers`, no matching record (30 samples) | p50 437 ms, p95 464 ms |
+
+The validation job is about twice as slow as the one-off validation above, on a slightly larger graph and a
+busy machine; which of the two explains it was not separated. It holds one worker and one transaction for
+its whole duration. The answer queries scan text without an index: at this size that is under a second, so
+no index was added. The cost grows with the number of rows per record kind and has not been measured beyond
+this size.
+
 ## What this does not show
 
 - A realistic deployment: clients on other machines, several tenants competing, longer runs, or

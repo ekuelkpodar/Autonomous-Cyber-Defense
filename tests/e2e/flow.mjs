@@ -224,6 +224,13 @@ try {
   await page.getByRole("cell", { name: "sbom:component" }).waitFor();
   await shot("08c-sbom");
 
+  step("sensor file import: mapped notices stored, the unusable line reported with its reason");
+  await page.getByLabel("Sensor file format").selectOption("zeek-notice");
+  await page.getByLabel("Asset map (JSON)").fill('{"10.20.0.11": "demo-web-01", "10.20.0.12": "demo-workstation-01"}');
+  await page.getByLabel("Exported sensor file").setInputFiles(cfg.zeek);
+  await page.getByText("Sensor file import finished: 3 lines, 2 stored, 0 already stored, 0 quarantined, 0 skipped, 1 rejected (line 3: record without note: not a notice.log line).").waitFor();
+  await shot("08d-sensor-import");
+
   step("product alias: added, shown with its match against loaded data, removed");
   await page.getByLabel("Inventory product or name").fill("Internal Billing Tool");
   await page.getByLabel("CPE vendor").fill("example");
@@ -314,6 +321,13 @@ try {
   await cmp.getByText(/every asset had the same draw in both runs.*\(protected\)/).waitFor();
   await cmp.getByText(/Not a forecast/).waitFor();
   await shot("07d-outage");
+  await page.getByLabel("Run name").fill("Which asset matters");
+  await page.getByRole("button", { name: "Rank single protections" }).click();
+  const ranking = page.getByTestId("protection-ranking");
+  await ranking.getByText(/Not a prediction and not a recommendation to act/).waitFor();
+  await ranking.getByRole("table", { name: "Single protections ranked" }).getByRole("cell", { name: "Demo web server 01" }).waitFor();
+  await ranking.getByText(/combinations are not searched/).waitFor();
+  await shot("07e-ranking");
 
   step("audit chain verifies");
   await signIn(cfg.a, "auditor");

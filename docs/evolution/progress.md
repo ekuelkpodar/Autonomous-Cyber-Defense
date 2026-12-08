@@ -2,21 +2,39 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
-## Continuation record (state after the ninth entry)
+## Continuation record (state after the tenth entry)
 
-Verified on the last commit: `make lint` passed; `make test` 288 passed; `make test-security` 41 passed;
-`make test-e2e` passed; `make ontology-validate` 50 checks. 23 capabilities fixture-only, 77 planned.
-The five-item list from the previous report is finished. Next, in order:
+Verified on the last commit: see the tenth entry. 23 capabilities fixture-only, 77 planned. Next, in order:
 
-1. A detection rule over the new network and file events (none reads them today), with replay and
-   labelled evaluation like the burst rule. Needs an owner decision on the first rule.
-2. A console page for sensor-file import (the API and script exist).
-3. Retrieval sources beyond five record kinds: reference advisories, controls and evidence; an indexed
-   text column before any large tenant.
-4. M5 (optimization of mitigation choices over simulation runs) has not been started.
-5. Time background validation and retrieval on the 10,000-asset synthetic tenant.
+1. Combinations of protections (pairs, then a stated greedy search) and partly effective mitigations in the
+   outage model; a record that links a ranking to a plan a person writes (M7), with no execution path.
+2. Rules over the stored network events beyond relaying (needs labelled data or an owner-chosen pattern).
+3. Split background validation into bounded steps so it does not hold one transaction for minutes.
+4. Retrieval: reference advisories and graph paths as sources; measure beyond 10,000 assets.
+5. M1.2 alignment review and M5 catalogue import stay blocked on decision D-1.
 
-Open owner decisions D-1 to D-8 are unchanged (`implementation-roadmap.md`).
+Open owner decisions D-1 to D-8 are unchanged (`implementation-roadmap.md`). One new choice was made by
+default and can be reversed: the first rule over sensor events only relays the sensor's own high or
+critical alert (`sensor-high-severity`).
+
+## 2026-12-08 (tenth entry): relay rule, sensor import page, more answer sources, timings, protection ranking
+
+**Done**
+
+- Rule `sensor-high-severity` 1: one alert per asset, sensor rule and clock hour for a Suricata or Wazuh
+  record banded high or critical. Unmapped to a technique on purpose.
+- Imports page: sensor-file card (format, asset map, file) showing stored, skipped and rejected lines.
+- Answers also read controls, obligations and evidence. A control's or obligation's status is not restated.
+- Timed on a 10,000-asset tenant (`docs/performance.md`): answers 80 to 510 ms, so no text index was added;
+  background validation 539 s. Fixed: a validation job recorded the start of the worker's transaction as its
+  finish time.
+- `packages/simulation/options.py` and `POST /simulations/protection-options`: single assets ranked by paired
+  reruns, with an interval and a "distinguishable from the next" flag; console button and table.
+- Correction: the previous record called item 4 "M5". M5 is regulatory work (blocked on D-1); the ranking
+  belongs to M4 and M7.
+
+**Not done**: combinations and cost in the ranking; rules that interpret network events; a split
+validation job; retrieval beyond 10,000 assets.
 
 ## 2026-12-08 (ninth entry): M6.1 answers with checked citations
 
