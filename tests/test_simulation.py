@@ -7,7 +7,7 @@ import pytest
 from apps.api.routes import simulation as simulation_routes
 from packages.core.db import scalar
 from packages.network_science.snapshot import Snapshot
-from packages.simulation import outage
+from packages.simulation import compare, outage
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -128,3 +128,74 @@ def test_run_is_recorded_audited_reproducible_and_tenant_scoped(tenant_a, tenant
 def test_a_tenant_without_dependencies_gets_a_clear_refusal(tenant_a):
     r = tenant_a.post("/simulations/outage", {"name": "nothing declared", "asset_failure_probability": 0.1})
     assert r.status_code == 409 and r.json()["error"]["code"] == "no_network"
+
+
+# ---- M4.2: a protection assumption and the comparison of two runs --------------------------------
+def _stored(name: str, result: dict) -> dict:
+    return {"id": name, "name": name, "created_at": None, "result": result}
+
+
+def test_protected_asset_never_fails_and_paired_runs_differ_only_where_the_protection_acts():
+    s = chain()
+    kw = {"trials": 2000, "seed": 5, "asset_failure_probability": 0.3}
+    base = outage.run(s, **kw)
+    shielded = outage.run(s, **kw, protected=["idp"])
+    b, p = by_id(base), by_id(shielded)
+    assert p["identity"]["down_trials"] == 0 and b["identity"]["down_trials"] > 500
+    # The web server had the same draws in both runs: what hangs on it alone is unchanged, trial for trial.
+    assert p["portal"]["down_trials"] == b["portal"]["down_trials"] and p["reports"]["down_trials"] == b["reports"]["down_trials"]
+    assert p["portal"]["degraded_trials"] == 0 and b["portal"]["degraded_trials"] > 0
+    assert shielded["parameters"]["protected"] == ["idp"] and base["parameters"]["protected"] == []
+    with pytest.raises(KeyError):
+        outage.run(s, **kw, protected=["identity"])                          # a service is not an asset
+    with pytest.raises(ValueError):
+        outage.run(s, **kw, protected=["idp"], fixed_failures=["idp"])
+
+    c = compare.compare(_stored("base", base), _stored("shielded", shielded))
+    assert c["same_network"] and c["paired"] and c["changed_parameters"] == ["protected"] and "same draw" in c["reading"]
+    first = c["services"][0]
+    assert first["id"] == "identity" and first["difference"] == round(-b["identity"]["p_down"], 6) and first["intervals_overlap"] is False
+    assert {r["id"]: r["difference"] for r in c["services"]}["portal"] == 0.0
+    assert c["services_down_mean"]["difference"] < 0 and "Not a forecast" in c["disclaimer"]
+
+
+def test_comparison_says_when_runs_are_not_paired_or_not_on_the_same_network():
+    s = chain()
+    one = outage.run(s, trials=500, seed=1, asset_failure_probability=0.2)
+    other_seed = outage.run(s, trials=500, seed=2, asset_failure_probability=0.2)
+    c = compare.compare(_stored("one", one), _stored("other", other_seed))
+    assert c["same_network"] and not c["paired"] and "sampling noise" in c["reading"] and all(r["intervals_overlap"] for r in c["services"])
+    bigger = chain()
+    bigger.add_edge("billing", "portal")
+    grown = outage.run(bigger, trials=500, seed=1, asset_failure_probability=0.2)
+    c = compare.compare(_stored("one", one), _stored("grown", grown))
+    assert not c["same_network"] and not c["paired"] and "network differed" in c["reading"]
+    only_b = next(r for r in c["services"] if r["id"] == "billing")
+    assert only_b["p_down_a"] is None and only_b["difference"] is None and only_b["intervals_overlap"] is None
+    old = {**one, "parameters": {k: v for k, v in one["parameters"].items() if k != "protected"}}     # a run stored by model 1.0
+    assert compare.compare(_stored("old", old), _stored("one", one))["changed_parameters"] == []
+
+
+@pytest.mark.security
+def test_compare_api_reads_two_stored_runs_of_this_tenant_only(tenant_a, tenant_b):
+    tenant_a.seed(events=False)
+    idp = tenant_a.asset_id("demo-idp-01")
+    body = {"name": "baseline", "asset_failure_probability": 0.2, "trials": 400, "seed": 3}
+    base = tenant_a.post("/simulations/outage", body).json()
+    prot = tenant_a.post("/simulations/outage", {**body, "name": "identity server protected", "protected_asset_ids": [idp]})
+    assert prot.status_code == 201, prot.text
+    c = tenant_a.get("/simulations/compare", role="viewer", params={"a": base["id"], "b": prot.json()["id"]})
+    assert c.status_code == 200, c.text
+    out = c.json()
+    names = {r["name"]: r for r in out["services"]}
+    assert out["paired"] and out["changed_parameters"] == ["protected"] and out["a"]["name"] == "baseline"
+    assert names["Identity Service (synthetic)"]["p_down_b"] == 0.0 and names["Identity Service (synthetic)"]["difference"] < 0
+    assert names["Customer Portal (synthetic)"]["difference"] < 0                # it depended on identity without redundancy
+    # Contradictory or foreign assumptions are refused; another tenant can compare nothing of this one.
+    assert tenant_a.post("/simulations/outage", {**body, "protected_asset_ids": [idp], "fixed_failure_ids": [idp]}).status_code == 422
+    svc = next(s["id"] for s in base["services"])
+    assert tenant_a.post("/simulations/outage", {**body, "protected_asset_ids": [svc]}).status_code == 404
+    assert tenant_b.get("/simulations/compare", params={"a": base["id"], "b": prot.json()["id"]}).status_code == 404
+    assert tenant_a.get("/simulations/compare", params={"a": base["id"], "b": "nope"}).status_code == 404
+    older = tenant_a.post("/risk/scenarios", {"name": "older model", "disrupted_service_ids": [svc]}).json()
+    assert tenant_a.get("/simulations/compare", params={"a": base["id"], "b": older["id"]}).status_code == 422

@@ -196,6 +196,7 @@ class OutageSimulationCreate(Strict):
     trials: int = Field(default=1000, ge=1, le=10000)
     seed: int = Field(default=0, ge=0, le=2**31 - 1)
     fixed_failure_ids: list[Uuid] = Field(default_factory=list, max_length=20)
+    protected_asset_ids: list[Uuid] = Field(default_factory=list, max_length=20)
     honor_redundancy: bool = True
 
 

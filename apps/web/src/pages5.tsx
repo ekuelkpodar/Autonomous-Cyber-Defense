@@ -152,14 +152,17 @@ const pct = (v: number) => `${num(v * 100, 1)}%`;
 
 export function OutageSimulation({ me }: { me: Me }) {
   const runs = useFetch("/simulations?limit=10");
+  const assets = useFetch("/assets?limit=200");
   const [result, setResult] = useState<any>(null);
+  const [cmp, setCmp] = useState<any>(null);
   const act = useAction();
   const run = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
     const fd = new FormData(ev.currentTarget);
     act.run(async () => {
       setResult(await api("/simulations/outage", { method: "POST", body: {
-        name: fd.get("name"), asset_failure_probability: Number(fd.get("p")) / 100, trials: Number(fd.get("trials")), seed: Number(fd.get("seed")) } }));
+        name: fd.get("name"), asset_failure_probability: Number(fd.get("p")) / 100, trials: Number(fd.get("trials")), seed: Number(fd.get("seed")),
+        protected_asset_ids: fd.getAll("protected") } }));
       runs.reload();
     });
   };
@@ -174,6 +177,8 @@ export function OutageSimulation({ me }: { me: Me }) {
           <label>Chance that an asset is down (%)<input name="p" type="number" min={0} max={100} step={0.1} defaultValue={5} required /></label>
           <label>Trials<input name="trials" type="number" min={1} max={10000} defaultValue={1000} required /></label>
           <label>Seed<input name="seed" type="number" min={0} defaultValue={1} required /></label>
+          <label>Assets assumed protected (never down in this run)<select name="protected" multiple size={Math.min(5, Math.max(2, assets.data?.items?.length ?? 2))}>
+            {(assets.data?.items ?? []).map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
           <button className="primary" disabled={act.busy}>Run what-if</button>
         </form>
       ) : <p className="muted">Your role cannot run simulations.</p>}
@@ -190,6 +195,38 @@ export function OutageSimulation({ me }: { me: Me }) {
             { h: "Degraded in trials", r: (s: any) => pct(s.p_degraded) }]} />
           <p className="small muted">{result.interval}.</p>
           <ul className="small muted">{result.assumptions.map((a: string) => <li key={a}>{a}</li>)}</ul>
+        </div>
+      )}
+      <h3>Compare two recorded runs</h3>
+      <Async q={runs} empty="Run two what-ifs to compare them.">{(d) => {
+        const outages = d.items.filter((r: any) => String(r.model_version).startsWith("dependency-outage-montecarlo-"));
+        if (outages.length < 2) return <p className="state">Run two random-outage what-ifs to compare them.</p>;
+        const go = (ev: FormEvent<HTMLFormElement>) => {
+          ev.preventDefault();
+          const fd = new FormData(ev.currentTarget);
+          act.run(async () => setCmp(await api(`/simulations/compare?a=${fd.get("a")}&b=${fd.get("b")}`)));
+        };
+        const opts = outages.map((r: any) => <option key={r.id} value={r.id}>{r.name} ({when(r.created_at)})</option>);
+        return (
+          <form className="card form" onSubmit={go}>
+            <label>Run A<select name="a" defaultValue={outages[1].id}>{opts}</select></label>
+            <label>Run B<select name="b" defaultValue={outages[0].id}>{opts}</select></label>
+            <button disabled={act.busy}>Compare</button>
+          </form>
+        );
+      }}</Async>
+      {cmp && (
+        <div className="card" aria-live="polite" data-testid="outage-compare">
+          <h4>{cmp.a.name} → {cmp.b.name}</h4>
+          <div className={`banner ${cmp.paired ? "ok" : "warn"}`} role="status">{cmp.reading}</div>
+          <p>Mean services down per trial: {num(cmp.services_down_mean.a, 2)} → {num(cmp.services_down_mean.b, 2)} ({cmp.services_down_mean.difference > 0 ? "+" : ""}{num(cmp.services_down_mean.difference, 2)}).</p>
+          <Table caption="Difference per service" rows={cmp.services} cols={[
+            { h: "Service", r: (s: any) => s.name },
+            { h: "Down in A", r: (s: any) => (s.p_down_a === null ? "not in run" : pct(s.p_down_a)) },
+            { h: "Down in B", r: (s: any) => (s.p_down_b === null ? "not in run" : pct(s.p_down_b)) },
+            { h: "Change", r: (s: any) => (s.difference === null ? "—" : `${s.difference > 0 ? "+" : ""}${num(s.difference * 100, 1)} points`) },
+            { h: "Intervals", r: (s: any) => (s.intervals_overlap === null ? "—" : s.intervals_overlap ? "overlap" : "apart") }]} />
+          <p className="small muted">{cmp.disclaimer}</p>
         </div>
       )}
       <h3>Recorded runs</h3>

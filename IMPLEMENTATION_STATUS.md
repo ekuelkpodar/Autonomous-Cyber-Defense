@@ -25,12 +25,12 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **254 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **40 passed** (214 deselected) |
+| Python tests | `make test` | **257 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **41 passed** (216 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |
-| Browser e2e | `make test-e2e` | **passed** (import → alerts → graph → incident → summary → export → denied plan → simulated plan → approval by a second user → control catalog import → evidence submitted → accepted by a second user → ontology explorer with validation, a background validation and an RDF download → dependency network with declared measures → seeded outage what-if, recorded → audit → second tenant sees nothing → 100-row registry) |
+| Browser e2e | `make test-e2e` | **passed** (import → alerts → graph → incident → summary → export → denied plan → simulated plan → approval by a second user → control catalog import → evidence submitted → accepted by a second user → ontology explorer with validation, a background validation and an RDF download → dependency network with declared measures → seeded outage what-if, recorded, rerun with an asset assumed protected and compared → audit → second tenant sees nothing → 100-row registry) |
 | Migrations from blank | inside the pytest session fixture | downgrade to base and upgrade to head succeed |
 | Demo seed / reset | `make seed-demo`, `make reset-demo` | succeeded; idempotent on re-run |
 | Export verification | `scripts/verify_export.py` on the e2e bundle | manifest hashes and signature verified |
@@ -298,7 +298,9 @@ Operations
     and criticality, stores no result, and feeds no score (docs/science/network-science.md).
 23. The random-outage what-if takes one failure chance from the person running it and treats assets as
     independent and identical. Its interval covers sampling error only. It is not calibrated, models no
-    time or recovery, and is not a forecast (docs/science/simulation.md).
+    time or recovery, and is not a forecast (docs/science/simulation.md). An asset "assumed protected" never
+    fails in a run, which is the mitigation working perfectly; comparing two runs gives the difference
+    between two what-ifs, not the effect of a real change.
 24. The evolution programme in `docs/evolution/` covers far more than is built: milestones M2 to M9
     (telemetry adapters, simulation records, retrieval, agents beyond the mock, sector models) are
     planned only. The roadmap there says which.

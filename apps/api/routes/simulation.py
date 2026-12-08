@@ -11,7 +11,7 @@ from packages.core.audit import audit
 from packages.core.db import jdump, one
 from packages.domain.contracts import OutageSimulationCreate
 from packages.network_science import snapshot
-from packages.simulation import outage
+from packages.simulation import compare, outage
 
 router = APIRouter(tags=["simulation"])
 
@@ -33,9 +33,14 @@ def run_outage(body: OutageSimulationCreate, ctx: Ctx = Depends(get_ctx, scope="
         raise ApiError(409, "no_network", "No dependencies are declared for this tenant, so there is nothing to simulate.")
     if [f for f in body.fixed_failure_ids if f not in snap.nodes]:
         raise ApiError(404, "not_found", "One or more of the fixed failures are not in this tenant's dependency network.")
+    if [p for p in body.protected_asset_ids if snap.nodes.get(p, {}).get("kind") != "asset"]:
+        raise ApiError(404, "not_found", "One or more of the protected assets are not assets in this tenant's dependency network.")
+    if set(body.protected_asset_ids) & set(body.fixed_failure_ids):
+        raise ApiError(422, "contradictory_assumptions", "A node cannot be both fixed as failed and assumed protected.")
     try:
         result = outage.run(snap, trials=body.trials, seed=body.seed, asset_failure_probability=body.asset_failure_probability,
-                            fixed_failures=body.fixed_failure_ids, honor_redundancy=body.honor_redundancy,
+                            fixed_failures=body.fixed_failure_ids, protected=body.protected_asset_ids,
+                            honor_redundancy=body.honor_redundancy,
                             max_node_trials=outage.MAX_NODE_TRIALS)
     except outage.RunTooLarge as e:
         raise ApiError(413, "simulation_too_large",
@@ -56,6 +61,26 @@ def list_runs(limit: int = Query(50, ge=1, le=200), cursor: str | None = None, c
     return paginate(ctx.conn, """SELECT id, name, model_version, created_at, actor_id, request,
                                         result->'snapshot'->>'sha256' AS snapshot_sha256 FROM risk_scenarios WHERE true""",
                     {}, limit, cursor)
+
+
+def _uuid(value: str) -> str:
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        raise ApiError(404, "not_found", "Simulation run not found.") from None
+
+
+@router.get("/simulations/compare")
+def compare_runs(a: str, b: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Two recorded outage runs side by side. Reads the stored results; reruns nothing."""
+    ctx.require("tenant.read")
+    found = [one(ctx.conn, "SELECT id, name, created_at, model_version, result FROM risk_scenarios WHERE id = CAST(:i AS uuid)",
+                 i=_uuid(i)) for i in (a, b)]
+    if any(f is None for f in found):
+        raise ApiError(404, "not_found", "Simulation run not found.")
+    if any(not str(f["model_version"]).startswith(compare.MODEL_FAMILY) for f in found):
+        raise ApiError(422, "not_comparable", "Only runs of the random-outage model can be compared.")
+    return compare.compare(*found)
 
 
 @router.get("/simulations/{run_id}")

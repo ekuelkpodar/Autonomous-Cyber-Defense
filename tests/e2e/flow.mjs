@@ -288,10 +288,21 @@ try {
   await page.getByLabel("Trials").fill("200");
   await page.getByRole("button", { name: "Run what-if" }).click();
   const outage = page.getByTestId("outage-result");
-  await outage.getByText(/200 trials, seed 1, model dependency-outage-montecarlo-1\.0/).waitFor();
+  await outage.getByText(/200 trials, seed 1, model dependency-outage-montecarlo-1\.1/).waitFor();
   await outage.getByText(/Not a prediction/).waitFor();
   await outage.getByRole("cell", { name: "Customer Portal (synthetic)" }).waitFor();
   await page.getByRole("table", { name: "Recorded simulation runs" }).getByRole("cell", { name: "Random asset outage what-if" }).waitFor();
+  // The same what-if with one asset assumed protected, then the two runs side by side.
+  await page.getByLabel("Run name").fill("Identity server protected");
+  await page.getByLabel("Chance that an asset is down (%)").fill("10");
+  await page.getByLabel("Trials").fill("200");
+  await page.getByLabel(/Assets assumed protected/).selectOption({ label: "Demo identity server 01" });
+  await page.getByRole("button", { name: "Run what-if" }).click();
+  await outage.getByRole("heading", { name: "Identity server protected" }).waitFor();
+  await page.getByRole("button", { name: "Compare", exact: true }).click();
+  const cmp = page.getByTestId("outage-compare");
+  await cmp.getByText(/every asset had the same draw in both runs.*\(protected\)/).waitFor();
+  await cmp.getByText(/Not a forecast/).waitFor();
   await shot("07d-outage");
 
   step("audit chain verifies");

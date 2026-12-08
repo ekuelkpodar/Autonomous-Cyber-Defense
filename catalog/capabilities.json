@@ -1462,7 +1462,8 @@
    ],
    "outputs": [
     "scenario comparison with/without redundancy",
-    "recorded seeded random-outage runs"
+    "recorded seeded random-outage runs",
+    "paired comparison of two runs"
    ],
    "dependencies": [],
    "acceptance_criterion": "Directed dependency simulation and scenario comparison",
@@ -1473,6 +1474,7 @@
    "implementation": [
     "packages/risk/scenario.py",
     "packages/simulation/outage.py",
+    "packages/simulation/compare.py",
     "apps/api/routes/simulation.py"
    ],
    "limitations": "Delivered early (spec phase P2) because plan simulation needs it. The random-outage model takes one failure chance from the requester and treats assets as independent and identical: its output is conditional on that assumption, is not calibrated against any real outage and is not a forecast. No time, recovery or cost is modelled (docs/science/simulation.md)."

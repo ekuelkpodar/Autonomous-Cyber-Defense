@@ -3,10 +3,11 @@
 Status: first slice (M4.1). Tested on small hand-checked networks and the demo tenant. No model here has
 been calibrated against real outages, and none should be read as a forecast.
 
-## The model (`dependency-outage-montecarlo-1.0`)
+## The model (`dependency-outage-montecarlo-1.1`)
 
 Input: the tenant's dependency snapshot (see [network-science.md](network-science.md)), a chance that an
-asset is down, a number of trials and a seed. Optionally, nodes fixed as failed in every trial.
+asset is down, a number of trials and a seed. Optionally, nodes fixed as failed in every trial and,
+since 1.1, assets assumed protected, which never fail in the run.
 
 Each trial:
 
@@ -37,6 +38,22 @@ full result in `risk_scenarios`, and writes a `simulation.run` audit entry. The 
 same snapshot gives the same result (tested). Reading a run compares the stored snapshot digest with
 the tenant's current network and reports `network_unchanged`; it does not rerun anything.
 
+## Comparing two runs
+
+`GET /api/v1/simulations/compare?a=&b=` reads two stored runs and reruns nothing. Before any number it
+says what differed:
+
+- **Paired**: same network digest, seed, trials, model and failure chance. Every asset then had the same
+  draw in both runs (a protected asset still consumes its draw), so the differences come only from what
+  was fixed or protected. This is how to look at a mitigation: run a baseline, run it again with the
+  same seed and the assets assumed protected, compare.
+- **Not paired**: the difference also contains sampling noise; the comparison shows whether the two
+  intervals overlap.
+- **Different network**: the comparison says so, because the difference then mixes two changes.
+
+"Protected" means the mitigation works perfectly. That is an assumption, and the comparison is a
+difference between two what-ifs, not a forecast of what a real change would do.
+
 ## Limits
 
 | Limit | Value | Above it |
@@ -50,11 +67,11 @@ Timing, one run on the development container: 1,600 assets, 1,250 trials (the fu
 ## API
 
 - `POST /api/v1/simulations/outage` (`risk.simulate`: analyst, tenant administrator).
-- `GET /api/v1/simulations`, `GET /api/v1/simulations/{id}` (`tenant.read`). The list also shows runs of
+- `GET /api/v1/simulations`, `GET /api/v1/simulations/{id}`, `GET /api/v1/simulations/compare` (`tenant.read`). The list also shows runs of
   the older deterministic scenario model.
 
 ## Not built
 
-Correlated failures, per-asset probabilities, recovery time, cost, comparison of mitigation options
-within one run, sensitivity analysis, percolation thresholds, any attack-path or adversary model, and
+Correlated failures, per-asset probabilities, recovery time, cost, partly effective mitigations,
+more than two runs side by side, sensitivity analysis, percolation thresholds, any attack-path or adversary model, and
 any digital twin beyond the snapshot digest.

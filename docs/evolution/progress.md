@@ -2,6 +2,15 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
+## 2026-12-08 (seventh entry): M4.2 protection assumption and run comparison
+
+**Done**: outage model 1.1 (`protected` assets never fail; they still consume their draw so that runs
+with one seed stay aligned), `packages/simulation/compare.py`, `GET /simulations/compare`, form field and
+comparison on the risk page. A comparison states whether the runs were paired, unpaired or on
+different networks before showing numbers.
+
+**Not done**: partly effective mitigations, more than two runs, correlated failures.
+
 ## 2026-12-08 (sixth entry): M1.4 background validation
 
 **Done**: migration 0020 (`semantic_validations`, RLS, one waiting job per tenant, a constraint that only

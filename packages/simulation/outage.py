@@ -12,7 +12,7 @@ from typing import Any
 
 from packages.network_science.snapshot import SNAPSHOT_VERSION, Snapshot
 
-MODEL_VERSION = "dependency-outage-montecarlo-1.0"
+MODEL_VERSION = "dependency-outage-montecarlo-1.1"      # 1.1: assets assumed protected
 MAX_TRIALS = 10_000
 MAX_NODE_TRIALS = 2_000_000            # assets x trials in one request
 Z95 = 1.959963984540054
@@ -22,6 +22,7 @@ ASSUMPTIONS = [
     "A service is down when any asset that supports it, or any service it depends on without redundancy, is down.",
     "A redundant dependency degrades the dependent instead of taking it down; redundancy is taken as declared.",
     "No time, recovery, partial capacity or attacker behaviour is modelled.",
+    "An asset assumed protected never fails in the run. That is the mitigation working perfectly, which is an assumption too.",
 ]
 
 
@@ -68,9 +69,12 @@ def propagate(hard: dict[str, list[str]], soft: dict[str, list[str]], failed: li
 
 
 def run(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: float, fixed_failures: list[str] | None = None,
-        honor_redundancy: bool = True, max_node_trials: int | None = None) -> dict[str, Any]:
+        honor_redundancy: bool = True, max_node_trials: int | None = None, protected: list[str] | None = None) -> dict[str, Any]:
     fixed = sorted(set(fixed_failures or []))
-    missing = [f for f in fixed if f not in s.nodes]
+    shielded = set(protected or [])
+    missing = [f for f in fixed if f not in s.nodes] + sorted(p for p in shielded if s.nodes.get(p, {}).get("kind") != "asset")
+    if shielded & set(fixed):
+        raise ValueError("a node cannot be both fixed as failed and assumed protected")
     if missing:
         raise KeyError(missing[0])
     if not 1 <= trials <= MAX_TRIALS or not 0.0 <= asset_failure_probability <= 1.0:
@@ -92,7 +96,9 @@ def run(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: float
     degraded_count = dict.fromkeys(services, 0)
     per_trial: list[int] = []
     for _ in range(trials):
-        failed = fixed + [a for a in assets if rng.random() < p]      # one draw per asset per trial, in sorted order
+        # One draw per asset per trial in sorted order, protected or not, so two runs with the same seed see the
+        # same failures everywhere else and can be compared trial by trial.
+        failed = fixed + [a for a in assets if (rng.random() < p) and a not in shielded]
         down, degraded = propagate(hard, soft, failed) if failed else (set(), set())
         n_down = 0
         for svc in services:
@@ -112,7 +118,8 @@ def run(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: float
     return {
         "model_version": MODEL_VERSION, "deterministic": True, "seed": seed, "trials": trials,
         "generator": "Python random.Random (Mersenne Twister), one draw per asset per trial in sorted id order",
-        "parameters": {"asset_failure_probability": p, "honor_redundancy": honor_redundancy, "fixed_failures": fixed},
+        "parameters": {"asset_failure_probability": p, "honor_redundancy": honor_redundancy, "fixed_failures": fixed,
+                       "protected": sorted(shielded)},
         "snapshot": {"version": SNAPSHOT_VERSION, "sha256": s.sha256(), "nodes": len(s.nodes), "edges": len(s.edges),
                      "assets": len(assets), "services": len(services)},
         "services": rows,

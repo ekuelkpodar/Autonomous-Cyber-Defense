@@ -44,7 +44,7 @@ already at that level.
 | R-REG-2 | 15 | Public catalogue import, change tracking, adapter to the Regulatory Intelligence Knowledge Graph | `packages/compliance` | blocked on D-1 and D-6 |
 | R-RISK-1 | 16 | Heuristic priority kept as baseline; metrics not mixed | `packages/risk` | met before this pass |
 | R-RISK-2 | 16 | Risk register, decomposition, expected loss with intervals, sensitivity | `packages/risk` | open |
-| R-SIM-1 | 17 | Recorded runs, seeds, limits, distributions, comparison | `packages/risk/scenario.py`, `packages/simulation/outage.py`, `apps/api/routes/simulation.py`, `tests/test_simulation.py` | partial: one seeded model, recorded with snapshot digest, limits and an interval. Comparison between runs open |
+| R-SIM-1 | 17 | Recorded runs, seeds, limits, distributions, comparison | `packages/risk/scenario.py`, `packages/simulation/outage.py`, `apps/api/routes/simulation.py`, `tests/test_simulation.py` | partial: one seeded model, recorded with snapshot digest, limits and an interval. Two stored runs can be compared, paired when seed and network match. More than two, and partly effective mitigations, open |
 | R-DT-1 | 18 | Twin snapshots, freshness, comparison, overlays | new `packages/digital_twins` | open |
 | R-AG-1 | 19 | Shared runtime, typed contracts, allow-lists, budgets, redaction, mock provider | `packages/agents` | partial: gateway and one flow |
 | R-AG-2 | 20 | Retrieval pipeline with claim-to-evidence check and evaluation sets | `packages/agents` | open |
