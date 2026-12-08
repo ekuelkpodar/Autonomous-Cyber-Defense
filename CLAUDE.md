@@ -41,6 +41,9 @@
   alias without a person, and keep each suggestion explainable by one named rule.
 - Rule replay (`packages/detection/replay.py`) is read-only: it must never write an alert, a label or a
   rule parameter, and it compares candidate and shipped rule on the same stored events.
+- A rule-change proposal (`packages/detection/proposals.py`) is a record: the server runs the replay it
+  stores, the author never decides it, and nothing in detection may read the table. Approval must never
+  change a rule; `stale` and `in_effect` are derived on read.
 - Matching reads advisories through `vulnerability_products`, which a trigger derives from
   `vulnerabilities.affected`; do not write to it directly. Generated test records must use test-only
   vendor and product names, because shared reference tables outlive a test.

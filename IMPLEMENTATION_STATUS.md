@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **213 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **215 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -192,8 +192,12 @@ Correctness and scale
    current alerts would be dropped (with their judgements) and which would be new. It is read-only and
    audited. Alerts a lower threshold would add have never been judged, so their quality is unknown; only
    stored events are replayed (at most 200,000 per run, otherwise it asks for a narrower interval);
-   suppressions are not replayed; only the burst rule has parameters to replay. **Changing the rule is
-   still a code change**: there is no per-tenant threshold and no approval workflow for one. Tested on
+   suppressions are not replayed; only the burst rule has parameters to replay. A replayed candidate
+   can be put on record as a proposal (`rule-proposal-1.0`): the server reruns the replay and stores it
+   with the reasons, and a second person approves or rejects it (never the author; not once the rule
+   has a newer version). **Changing the rule is still a code change**: approval is a record, nothing
+   reads it, there is no per-tenant threshold, and nothing checks that a later code change matches an
+   approved proposal beyond showing when the shipped settings equal it. Tested on
    synthetic events only.
 10. Performance was measured once with a single client (docs/performance.md): reads are inside the
     targets at 10,000 assets / 100,000 events. Three concurrent runs on one machine (clients competing with

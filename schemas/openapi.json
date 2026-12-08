@@ -997,6 +997,104 @@
     "title": "ReviewDecision",
     "type": "object"
    },
+   "RuleProposalCreate": {
+    "additionalProperties": false,
+    "description": "A candidate to put on record. The server replays it; the result is stored with these reasons.",
+    "properties": {
+     "high_threshold": {
+      "anyOf": [
+       {
+        "maximum": 100000.0,
+        "minimum": 3.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "High Threshold"
+     },
+     "rationale": {
+      "maxLength": 2000,
+      "minLength": 20,
+      "title": "Rationale",
+      "type": "string"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Since"
+     },
+     "threshold": {
+      "maximum": 10000.0,
+      "minimum": 2.0,
+      "title": "Threshold",
+      "type": "integer"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Until"
+     },
+     "window_seconds": {
+      "default": 600,
+      "maximum": 86400.0,
+      "minimum": 60.0,
+      "title": "Window Seconds",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "threshold",
+     "rationale"
+    ],
+    "title": "RuleProposalCreate",
+    "type": "object"
+   },
+   "RuleProposalReview": {
+    "additionalProperties": false,
+    "properties": {
+     "comment": {
+      "anyOf": [
+       {
+        "maxLength": 2000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Comment"
+     },
+     "decision": {
+      "enum": [
+       "approve",
+       "reject"
+      ],
+      "title": "Decision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "decision"
+    ],
+    "title": "RuleProposalReview",
+    "type": "object"
+   },
    "RuleReplay": {
     "additionalProperties": false,
     "description": "A candidate configuration to replay stored events against. It is never applied.",
@@ -2504,6 +2602,57 @@
      }
     },
     "summary": "Detection Rule Evaluation",
+    "tags": [
+     "intelligence"
+    ]
+   }
+  },
+  "/api/v1/detection-rules/{rule_id}/proposals": {
+   "post": {
+    "description": "Put a candidate threshold and window on record for a second person to decide. The server runs\nthe replay itself and stores it. A record only: the rule does not change, whatever is decided.",
+    "operationId": "rule_proposal_create_api_v1_detection_rules__rule_id__proposals_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "rule_id",
+      "required": true,
+      "schema": {
+       "title": "Rule Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RuleProposalCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Proposal Create",
     "tags": [
      "intelligence"
     ]
@@ -4470,6 +4619,185 @@
      }
     },
     "summary": "Risk Scenario",
+    "tags": [
+     "intelligence"
+    ]
+   }
+  },
+  "/api/v1/rule-proposals": {
+   "get": {
+    "operationId": "rule_proposal_list_api_v1_rule_proposals_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "rule_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 100,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Rule Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Proposal List",
+    "tags": [
+     "intelligence"
+    ]
+   }
+  },
+  "/api/v1/rule-proposals/{proposal_id}": {
+   "get": {
+    "operationId": "rule_proposal_get_api_v1_rule_proposals__proposal_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "proposal_id",
+      "required": true,
+      "schema": {
+       "title": "Proposal Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Proposal Get",
+    "tags": [
+     "intelligence"
+    ]
+   }
+  },
+  "/api/v1/rule-proposals/{proposal_id}/review": {
+   "post": {
+    "description": "Approve or reject. Not by the proposer. Approval is a record that a second person agreed; the\nrule itself is unchanged and changes only through a code change.",
+    "operationId": "rule_proposal_review_api_v1_rule_proposals__proposal_id__review_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "proposal_id",
+      "required": true,
+      "schema": {
+       "title": "Proposal Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RuleProposalReview"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Proposal Review",
+    "tags": [
+     "intelligence"
+    ]
+   }
+  },
+  "/api/v1/rule-proposals/{proposal_id}/withdraw": {
+   "post": {
+    "operationId": "rule_proposal_withdraw_api_v1_rule_proposals__proposal_id__withdraw_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "proposal_id",
+      "required": true,
+      "schema": {
+       "title": "Proposal Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Proposal Withdraw",
     "tags": [
      "intelligence"
     ]

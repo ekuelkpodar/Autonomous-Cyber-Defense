@@ -29,6 +29,9 @@ PERMISSIONS: dict[str, tuple[str, frozenset[str]]] = {
     "plan.review": ("R2", frozenset({"approver", "tenant_admin"})),
     "risk.simulate": ("R2", frozenset({"analyst", "tenant_admin"})),
     "rule.replay": ("R1", frozenset({"analyst", "tenant_admin"})),
+    # A proposal and its review are records; neither changes a rule.
+    "rule.propose": ("R2", frozenset({"analyst", "tenant_admin"})),
+    "rule.review": ("R2", frozenset({"approver", "tenant_admin"})),
     "compliance.write": ("R2", frozenset({"analyst", "tenant_admin"})),
     "compliance.review": ("R2", frozenset({"approver", "tenant_admin"})),
     "export.create": ("R2", frozenset({"analyst", "auditor", "tenant_admin"})),

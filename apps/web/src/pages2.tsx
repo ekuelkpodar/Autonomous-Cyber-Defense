@@ -11,6 +11,7 @@ export function Alerts({ me }: P) {
   const [f, setF] = useSession("alerts", { status: "", severity: "", cursor: "" });
   const [sel, setSel] = useState<string | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
+  const [proposalsKey, setProposalsKey] = useState(0);
   const q = useFetch(`/alerts${qs(f)}`);
   const detail = useFetch(sel ? `/alerts/${sel}` : null);
   const quality = useFetch("/detection-rules/evaluation");
@@ -117,20 +118,66 @@ export function Alerts({ me }: P) {
           <ul className="muted small">{d.caveats.map((c: string) => <li key={c}>{c}</li>)}</ul>
         </>
       )}</Async>
-      {isAnalyst(me) && <RuleReplay />}
+      {isAnalyst(me) && <RuleReplay onRecorded={() => setProposalsKey((k) => k + 1)} />}
+      <RuleProposals me={me} key={proposalsKey} />
     </Page>
   );
 }
 
-function RuleReplay() {
+function RuleProposals({ me }: { me: Me }) {
+  const act = useAction();
+  const list = useFetch("/rule-proposals");
+  const [comment, setComment] = useState("");
+  const decide = (id: string, path: string, body?: unknown) => act.run(async () => {
+    const out = await api(`/rule-proposals/${id}/${path}`, { method: "POST", body });
+    list.reload(); setComment("");
+    return `Proposal ${out.status}. The rule itself is unchanged; it changes only through a code change.`;
+  });
+  return (
+    <>
+      <h2>Rule-change proposals</h2>
+      <Async q={list}>{(d) => (
+        <>
+          <p className="muted small">{d.note}</p>
+          {isApprover(me) && d.items.some((x: any) => x.status === "pending") && <label>Review comment (optional)<input value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} /></label>}
+          {act.status}
+          {d.items.length === 0 ? <p className="state">No proposals. An analyst can replay a candidate above and put it on record.</p> : <Table caption="Rule-change proposals" rows={d.items} cols={[
+            { h: "Proposed", r: (x: any) => when(x.created_at) },
+            { h: "Rule", r: (x: any) => `${x.rule_id} (version ${x.rule_version})` },
+            { h: "Candidate", r: (x: any) => `${x.proposed_params.threshold} failures in ${x.proposed_params.window_seconds / 60} min (shipped: ${x.current_params.threshold} in ${x.current_params.window_seconds / 60} min)` },
+            { h: "Replay at the time", r: (x: any) => `${x.replay.events_replayed} events: keeps ${x.replay.difference.current_alerts_kept}, drops ${x.replay.difference.current_alerts_dropped}, adds ${x.replay.difference.new_alerts}; enough judgements: ${x.replay.judgements.sufficient ? "yes" : "no"}` },
+            { h: "Reasons", r: (x: any) => x.rationale },
+            { h: "Status", r: (x: any) => `${x.status}${x.review_comment ? `: ${x.review_comment}` : ""}${x.stale ? " (the rule has changed since the replay)" : ""}${x.in_effect ? " (the shipped rule has these settings)" : x.status === "approved" ? " (not in effect: needs a code change)" : ""}` },
+            { h: "Actions", r: (x: any) => (x.status !== "pending" ? "—" : (
+              <>
+                {isApprover(me) && x.submitted_by !== me.user.id && <><button disabled={act.busy || x.stale} onClick={() => decide(x.id, "review", { decision: "approve", comment: comment || null })}>Approve</button>{" "}
+                  <button disabled={act.busy} onClick={() => decide(x.id, "review", { decision: "reject", comment: comment || null })}>Reject</button></>}
+                {x.submitted_by === me.user.id && <button disabled={act.busy} onClick={() => decide(x.id, "withdraw")}>Withdraw</button>}
+                {!isApprover(me) && x.submitted_by !== me.user.id && "awaiting review"}
+                {isApprover(me) && x.submitted_by === me.user.id && " (someone else must decide)"}
+              </>)) }]} />}
+        </>
+      )}</Async>
+    </>
+  );
+}
+
+function RuleReplay({ onRecorded }: { onRecorded: () => void }) {
   const act = useAction();
   const [res, setRes] = useState<any>(null);
+  const [sent, setSent] = useState<Record<string, unknown> | null>(null);
+  const [why, setWhy] = useState("");
+  const record = () => act.run(async () => {
+    await api("/detection-rules/auth-failure-burst/proposals", { method: "POST", body: { ...sent, rationale: why } });
+    setWhy(""); onRecorded();
+    return "Proposal recorded for review by a second person. The rule is unchanged.";
+  });
   const submit = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
     const fd = new FormData(ev.currentTarget);
     const body: Record<string, unknown> = { threshold: Number(fd.get("threshold")), window_seconds: Number(fd.get("minutes")) * 60 };
     for (const k of ["since", "until"]) if (fd.get(k)) body[k] = new Date(String(fd.get(k))).toISOString();
-    act.run(async () => { setRes(null); setRes(await api("/detection-rules/auth-failure-burst/replay", { method: "POST", body })); });
+    act.run(async () => { setRes(null); setSent(body); setRes(await api("/detection-rules/auth-failure-burst/replay", { method: "POST", body })); });
   };
   const judged = (t: any) => `${t.true_positive} true positive, ${t.false_positive} false positive, ${t.benign} benign, ${t.unjudged} not judged`;
   const side = (x: any, label: string) => ({ id: label, label, ...x });
@@ -159,6 +206,11 @@ function RuleReplay() {
             ["Enough judgements to act on", res.judgements.sufficient ? "yes" : "no"],
           ]} />
           <ul className="muted small">{res.caveats.map((c: string) => <li key={c}>{c}</li>)}</ul>
+          <form className="inline" onSubmit={(e) => { e.preventDefault(); record(); }}>
+            <label>Reasons for proposing this candidate<input value={why} onChange={(e) => setWhy(e.target.value)} minLength={20} maxLength={2000} required placeholder="At least 20 characters" /></label>
+            <button disabled={act.busy}>Record as a proposal</button>
+            <span className="muted small">The server replays the candidate again and stores that result. A second person decides; the rule still changes only through a code change.</span>
+          </form>
         </div>
       )}
     </>

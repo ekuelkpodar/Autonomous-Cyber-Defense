@@ -198,6 +198,16 @@ class RuleReplay(Strict):
     until: AwareDatetime | None = None
 
 
+class RuleProposalCreate(RuleReplay):
+    """A candidate to put on record. The server replays it; the result is stored with these reasons."""
+    rationale: str = Field(min_length=20, max_length=2000)
+
+
+class RuleProposalReview(Strict):
+    decision: Literal["approve", "reject"]
+    comment: str | None = Field(default=None, max_length=2000)
+
+
 class RetentionSettings(Strict):
     """Days to keep each kind of data. None keeps it for good. Lower bounds guard against typos."""
     events_days: int | None = Field(default=None, ge=30, le=3650)

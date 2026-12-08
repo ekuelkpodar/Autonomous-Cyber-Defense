@@ -82,6 +82,15 @@ try {
   await replayed.getByText("Nothing was changed: no alert was written and the rule and its threshold are as before.").waitFor();
   await shot("02b-replay");
 
+  step("the replayed candidate is put on record as a proposal; its author cannot decide it");
+  await page.getByLabel("Reasons for proposing this candidate").fill("Synthetic test: three failures in ten minutes are missed today.");
+  await page.getByRole("button", { name: "Record as a proposal" }).click();
+  await page.getByText("Proposal recorded for review by a second person. The rule is unchanged.").waitFor();
+  const proposal = page.getByRole("row", { name: /3 failures in 10 min/ });
+  await proposal.getByText("pending").waitFor();
+  await proposal.getByRole("button", { name: "Withdraw" }).waitFor();
+  assert.equal(await proposal.getByRole("button", { name: "Approve" }).count(), 0);
+
   step("overview counts match what was imported");
   await nav("Overview");
   assert.equal(await stat("Assets"), "3");
@@ -159,6 +168,13 @@ try {
   await page.getByText("Review outcome: approved verified.").waitFor();
   await page.getByText("Nothing was executed against any external system.").waitFor();
   await shot("07-plan-verified");
+
+  step("the rule-change proposal is approved by the second person and still changes no rule");
+  await nav("Alert triage");
+  await page.getByRole("row", { name: /3 failures in 10 min/ }).getByRole("button", { name: "Approve" }).click();
+  await page.getByText("Proposal approved. The rule itself is unchanged; it changes only through a code change.").waitFor();
+  await page.getByRole("row", { name: /3 failures in 10 min/ }).getByText(/approved \(not in effect: needs a code change\)/).waitFor();
+  await shot("07b-rule-proposal");
 
   step("controls: imported catalog is not assessed; evidence counts only after a second person accepts it");
   await signIn(cfg.a, "analyst");

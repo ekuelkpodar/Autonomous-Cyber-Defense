@@ -147,8 +147,6 @@ queues finding re-matching for every tenant; the worker must be running for it t
 (2021: 22,620 records) took 8 s and 93 MB; the full history has not been loaded, so expect to size the
 database for it. Bundled EPSS scores cover only the 14 bundled CVEs.
 
-### Loading OSV files from disk
-
 ### SBOM import
 
 Imports, "SBOM for asset": a CycloneDX JSON (1.4 to 1.6) or SPDX JSON (2.2, 2.3) file becomes the
@@ -167,6 +165,8 @@ component list of one asset and replaces the list an earlier SBOM recorded for i
   URL goes to quarantine; the rest of the document is imported.
 - From SPDX only packages are read. The package the document describes is the subject, not a component.
   When a package carries several CPEs (some tools list guesses) none is used; it is matched by package URL.
+
+### Loading OSV files from disk
 
 OSV-schema advisories name packages by ecosystem and package URL, which is what an SBOM component
 usually has instead of a CPE. Only a synthetic fixture is bundled. To match real packages, download the
@@ -200,6 +200,17 @@ settings. Use the result (it lists which judged alerts would be dropped and how 
 would be added) as the evidence for a rule change, which is a code change to
 `packages/detection/rules.py` with a new rule version. A replay reads at most 200,000 events; narrow
 the interval if it refuses. Each replay is audited.
+
+To put a candidate on record, give your reasons under the replay result and choose "Record as a
+proposal" (`POST /api/v1/detection-rules/auth-failure-burst/proposals`). The server replays the
+candidate again and stores that result with your reasons. Someone else with the approver or tenant
+administrator role then approves or rejects it under "Rule-change proposals" on the same page; the
+author cannot decide their own proposal, and can withdraw it while it is pending. **Approval changes
+nothing in detection.** It records that a second person agreed. The rule changes when a developer
+edits `packages/detection/rules.py`, bumps the rule version and cites the proposal id; after that the
+list shows the proposal as "the shipped rule has these settings". A pending proposal whose rule has
+since changed is marked and can only be rejected or withdrawn. Proposals are per tenant, while the
+shipped rule is the same for every tenant: an approval is one tenant's view, not a deployment decision.
 
 ### Product aliases
 

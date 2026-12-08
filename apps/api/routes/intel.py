@@ -1,4 +1,5 @@
 import json
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -12,12 +13,12 @@ from packages.connectors.ingest import match_findings
 from packages.core.audit import audit
 from packages.core.db import get_engine, jdump, one, plain, rows, scalar
 from packages.core.outbox import enqueue
-from packages.detection import attack
+from packages.detection import attack, proposals
 from packages.detection.evaluation import evaluate_rules
 from packages.detection.replay import MAX_EVENTS as MAX_REPLAY_EVENTS
 from packages.detection.replay import REPLAYABLE, ReplayTooLarge, replay_auth_burst
 from packages.detection.rules import RULES
-from packages.domain.contracts import RuleReplay, ScenarioCreate
+from packages.domain.contracts import RuleProposalCreate, RuleProposalReview, RuleReplay, ScenarioCreate
 from packages.graph import query as gq
 from packages.graph.projection import reconcile
 from packages.graph.store import GraphUnavailable, get_store
@@ -98,6 +99,74 @@ def detection_rule_replay(rule_id: str, body: RuleReplay, ctx: Ctx = Depends(get
           object_id=rule_id, reason="read-only replay of stored events",
           after={"candidate": result["candidate"], "events_replayed": result["events_replayed"]}, correlation_id=ctx.request_id)
     return result
+
+
+@router.post("/detection-rules/{rule_id}/proposals", status_code=201)
+def rule_proposal_create(rule_id: str, body: RuleProposalCreate, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Put a candidate threshold and window on record for a second person to decide. The server runs
+    the replay itself and stores it. A record only: the rule does not change, whatever is decided."""
+    ctx.require("rule.propose")
+    if rule_id not in {r.id for r in RULES}:
+        raise ApiError(404, "not_found", "Rule not found.")
+    if rule_id not in REPLAYABLE:
+        raise ApiError(422, "not_replayable", "This rule has no threshold or window to propose a change to.")
+    if body.since and body.until and body.since >= body.until:
+        raise ApiError(422, "invalid_interval", "'since' must be before 'until'.")
+    try:
+        return proposals.create_proposal(ctx.conn, ctx.tenant_id, ctx.user_id, rule_id, body.threshold, body.window_seconds,
+                                         body.high_threshold, body.since, body.until, body.rationale)
+    except ReplayTooLarge:
+        raise ApiError(422, "replay_too_large", "Too many events match for one replay; narrow the interval "
+                       "with 'since' and 'until'.", details={"max_events": MAX_REPLAY_EVENTS}) from None
+    except proposals.ProposalError as e:
+        raise ApiError(e.status, e.code, e.message) from None
+    except ValueError:
+        raise ApiError(422, "invalid_candidate", "high_threshold must be greater than threshold.") from None
+
+
+@router.get("/rule-proposals")
+def rule_proposal_list(rule_id: str | None = Query(default=None, max_length=100), ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("tenant.read")
+    return {"items": proposals.list_proposals(ctx.conn, rule_id), "note": proposals.NOTE}
+
+
+@router.get("/rule-proposals/{proposal_id}")
+def rule_proposal_get(proposal_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("tenant.read")
+    found = proposals.get_proposal(ctx.conn, _uuid(proposal_id))
+    if found is None:
+        raise ApiError(404, "not_found", "Proposal not found.")
+    return found
+
+
+@router.post("/rule-proposals/{proposal_id}/review")
+def rule_proposal_review(proposal_id: str, body: RuleProposalReview, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Approve or reject. Not by the proposer. Approval is a record that a second person agreed; the
+    rule itself is unchanged and changes only through a code change."""
+    ctx.require("rule.review")
+    try:
+        return proposals.review_proposal(ctx.conn, ctx.tenant_id, ctx.user_id, _uuid(proposal_id), body.decision, body.comment)
+    except proposals.ProposalError as e:
+        refused = {"tenant_id": ctx.tenant_id, "actor_id": ctx.user_id, "action": "rule.proposal.review",
+                   "object_type": "rule_change_proposal", "object_id": proposal_id, "decision": "deny",
+                   "reason": "reviewer is the proposer", "correlation_id": ctx.request_id}
+        raise ApiError(e.status, e.code, e.message, audit_entry=refused if e.code == "self_review_refused" else None) from None
+
+
+@router.post("/rule-proposals/{proposal_id}/withdraw")
+def rule_proposal_withdraw(proposal_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("rule.propose")
+    try:
+        return proposals.withdraw_proposal(ctx.conn, ctx.tenant_id, ctx.user_id, _uuid(proposal_id))
+    except proposals.ProposalError as e:
+        raise ApiError(e.status, e.code, e.message) from None
+
+
+def _uuid(value: str) -> str:
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        raise ApiError(404, "not_found", "Proposal not found.") from None
 
 
 @router.get("/techniques")
