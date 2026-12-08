@@ -121,6 +121,13 @@ def test_scoped_projection_matches_a_whole_tenant_projection(tenant_a, tenant_b)
     def keys(label):
         return {r["node_key"] for r in store.read(tenant_a.id, gs.Q_SEARCH, label=label, q=None, lim=200)}
 
+    def graph_of(t):
+        return ({r["node_key"]: r["state"] for r in store.read(t.id, gs.Q_NODE_STATE)},
+                {(r["src_key"], r["rel"], r["dst_key"]): r["state"] for r in store.read(t.id, gs.Q_EDGE_STATE)})
+
+    other_before = graph_of(tenant_b)
+    assert other_before[0]
+
     def scoped(c, ids):
         out = project_tenant(c, tenant_a.id, asset_ids=ids)
         state = reconcile(c, tenant_a.id)
@@ -184,7 +191,11 @@ def test_scoped_projection_matches_a_whole_tenant_projection(tenant_a, tenant_b)
         assert project_tenant(c, tenant_a.id, asset_ids=[web])["scope"] == "tenant"
         # Another tenant's graph was never read or written by any of this.
         assert project_tenant(c, tenant_a.id, asset_ids=[tenant_b.asset_id("demo-web-01")])["nodes"] == 0
+    # Its graph is exactly as it was. (Whether it matches its source tables is another matter: reference data
+    # loaded during this test reaches another tenant's graph only at that tenant's own next projection.)
+    assert graph_of(tenant_b) == other_before
     with tenant_b.conn() as c:
+        project_tenant(c, tenant_b.id)
         assert reconcile(c, tenant_b.id)["consistent"]
 
 
