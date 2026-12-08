@@ -79,7 +79,7 @@ apps/web/            React + Vite + TypeScript console (Cytoscape graph explorer
 workers/             leased outbox worker (detection, risk, graph projection)
 packages/core/       db/RLS helpers, audit chain, outbox, cases, evidence export, provisioning
 packages/domain/     typed contracts, plan state machine
-packages/connectors/ connector contract, KEV / NVD / EPSS / ATT&CK / D3FEND / synthetic feeds, offline NVD file import, CPE parsing, CycloneDX SBOM parsing, allowlisted fetch, ingestion
+packages/connectors/ connector contract, KEV / NVD / EPSS / ATT&CK / D3FEND / synthetic feeds, offline NVD file import, CPE parsing, CycloneDX and SPDX SBOM parsing, allowlisted fetch, ingestion
 packages/detection/  deterministic rules, version-aware matcher, detection engine
 packages/graph/      Neo4j store (fixed Cypher templates), projection, bounded queries
 packages/risk/       priority scoring, dependency scenario simulation

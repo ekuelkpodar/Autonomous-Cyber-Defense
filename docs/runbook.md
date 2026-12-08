@@ -149,6 +149,25 @@ database for it. Bundled EPSS scores cover only the 14 bundled CVEs.
 
 ### Loading OSV files from disk
 
+### SBOM import
+
+Imports, "SBOM for asset": a CycloneDX JSON (1.4 to 1.6) or SPDX JSON (2.2, 2.3) file becomes the
+component list of one asset and replaces the list an earlier SBOM recorded for it. API:
+`POST /api/v1/imports/sbom?asset=<external id>[&sha256=<digest>]`.
+
+- If you have the file's SHA-256 from where you obtained it (a release page, a build log), enter it.
+  A file that does not match is refused and nothing is imported. A match means the file is the one the
+  digest was made for; it does not tell you who made it. Signatures are not checked.
+- Hashes a document states for a component are stored and compared with what the tenant already holds
+  for the same package: the earlier record for this asset, and other assets listing the same package
+  URL. Differences are counted in the import's details (`integrity.hash_differences`, with up to 20
+  examples). A difference is a reason to look: two tools can hash different files of one package. The
+  platform never has the package file, so it cannot say which hash is right.
+- A component with a malformed hash, an invalid package URL or a version that contradicts its package
+  URL goes to quarantine; the rest of the document is imported.
+- From SPDX only packages are read. The package the document describes is the subject, not a component.
+  When a package carries several CPEs (some tools list guesses) none is used; it is matched by package URL.
+
 OSV-schema advisories name packages by ecosystem and package URL, which is what an SBOM component
 usually has instead of a CPE. Only a synthetic fixture is bundled. To match real packages, download the
 files yourself (OSV publishes one `all.zip` per ecosystem) and load them:

@@ -166,14 +166,20 @@ export function Imports({ me }: P) {
     return "Record marked resolved. It stays listed until the retention period for resolved records, if one is set, has passed.";
   });
   const [sbomAsset, setSbomAsset] = useState("");
+  const [sbomDigest, setSbomDigest] = useState("");
   const uploadSbom = async (ev: React.ChangeEvent<HTMLInputElement>) => {
     const file = ev.target.files?.[0];
     ev.target.value = "";
     if (!file || !sbomAsset) return;
     await act.run(async () => {
-      const job = await api(`/imports/sbom?asset=${encodeURIComponent(sbomAsset)}`, { method: "POST", raw: await file.text() });
+      const digest = sbomDigest.trim();
+      if (digest && !/^[0-9a-fA-F]{64}$/.test(digest)) throw new Error("The expected SHA-256 must be 64 hexadecimal characters.");
+      // The file is sent as it is on disk, so the digest is taken over the same bytes.
+      const job = await api(`/imports/sbom?asset=${encodeURIComponent(sbomAsset)}${digest ? `&sha256=${digest}` : ""}`, { method: "POST", raw: file, contentType: "application/json" });
       jobs.reload(); quarantine.reload();
-      return `SBOM import finished: ${job.accepted} new or changed, ${job.duplicates} unchanged, ${job.quarantined} quarantined, ${job.detail.components_removed} no longer listed. Matching against vulnerability data runs in the background.`;
+      const i = job.detail.integrity;
+      const diff = i.hash_differences ? ` ${i.hash_differences} component hash(es) differ from an earlier record; see the import's details.` : "";
+      return `SBOM import finished: ${job.accepted} new or changed, ${job.duplicates} unchanged, ${job.quarantined} quarantined, ${job.detail.components_removed} no longer listed. File digest: ${i.document_digest}. Signature: not verified.${diff} Matching against vulnerability data runs in the background.`;
     });
   };
   const uploadCatalog = async (ev: React.ChangeEvent<HTMLInputElement>) => {
@@ -194,8 +200,9 @@ export function Imports({ me }: P) {
           <label className="card">Events (JSON: {"{ \"events\": [...] }"})<input type="file" accept=".json" onChange={upload("events")} disabled={act.busy} /><span className="muted">Events for unknown assets or other tenants are quarantined.</span></label>
           <div className="card">
             <label>SBOM for asset<select value={sbomAsset} onChange={(e) => setSbomAsset(e.target.value)}><option value="">Choose an asset…</option>{assets.data?.items.map((a: any) => <option key={a.id} value={a.external_id}>{a.name} ({a.external_id})</option>)}</select></label>
-            <label>CycloneDX file (JSON)<input type="file" accept=".json" onChange={uploadSbom} disabled={act.busy || !sbomAsset} /></label>
-            <span className="muted">Replaces the component list an earlier SBOM recorded for this asset. Entries with an invalid package URL are quarantined.</span>
+            <label>Expected SHA-256 of the file (optional)<input value={sbomDigest} onChange={(e) => setSbomDigest(e.target.value)} placeholder="64 hexadecimal characters" maxLength={64} /></label>
+            <label>CycloneDX or SPDX file (JSON)<input type="file" accept=".json" onChange={uploadSbom} disabled={act.busy || !sbomAsset} /></label>
+            <span className="muted">Replaces the component list an earlier SBOM recorded for this asset. Entries with an invalid package URL or a malformed hash are quarantined. With an expected SHA-256, a file that does not match is refused. A matching digest shows the file is unchanged since the digest was made, not who made it; signatures are not checked.</span>
           </div>
           <label className="card">Control catalog (JSON)<input type="file" accept=".json" onChange={uploadCatalog} disabled={act.busy} /><span className="muted">Controls and obligations of one catalog version. See fixtures/synthetic/demo_compliance.json. Imported mappings are drafts until reviewed.</span></label>
         </div>

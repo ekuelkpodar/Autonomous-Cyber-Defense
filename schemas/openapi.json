@@ -3509,7 +3509,7 @@
   },
   "/api/v1/imports/sbom": {
    "post": {
-    "description": "CycloneDX JSON (1.4-1.6) as the component list of one asset, named by its external id.",
+    "description": "CycloneDX JSON (1.4-1.6) or SPDX JSON (2.2, 2.3) as the component list of one asset, named by\nits external id. With ``sha256``, the uploaded bytes must have that SHA-256 or nothing is imported.",
     "operationId": "post_sbom_api_v1_imports_sbom_post",
     "parameters": [
      {
@@ -3521,6 +3521,23 @@
        "minLength": 1,
        "title": "Asset",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sha256",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^[0-9a-fA-F]{64}$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sha256"
       }
      }
     ],

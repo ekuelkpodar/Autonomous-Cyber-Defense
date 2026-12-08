@@ -13,7 +13,12 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
-page.on("console", (m) => { if (m.type() === "error" && !/\b(403|404|409)\b/.test(m.text())) errors.push(m.text()); });
+let refusalExpected = false;      // set only around a step that deliberately sends something the API must refuse with 422
+page.on("console", (m) => {
+  if (m.type() !== "error" || /\b(403|404|409)\b/.test(m.text())) return;
+  if (refusalExpected && /\b422\b/.test(m.text())) return;
+  errors.push(m.text());
+});
 const shot = async (name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); };
 const step = (s) => console.log("  step:", s);
 
@@ -188,12 +193,18 @@ try {
   await page.getByRole("row", { name: /SYN-CONTRACT-7/ }).getByText("applicability has not been reviewed").waitFor();
   await shot("08b-compliance");
 
-  step("SBOM import: components recorded, invalid package URL quarantined");
+  step("SBOM import: wrong file digest refused; components recorded, invalid package URL quarantined");
   await signIn(cfg.a, "analyst");
   await nav("Imports");
   await page.getByLabel("SBOM for asset").selectOption({ label: "Demo web server 01 (demo-web-01)" });
-  await page.getByLabel(/CycloneDX file/).setInputFiles(cfg.sbom);
-  await page.getByText("SBOM import finished: 6 new or changed, 0 unchanged, 1 quarantined, 0 no longer listed.").waitFor();
+  refusalExpected = true;
+  await page.getByLabel(/Expected SHA-256/).fill("0".repeat(64));
+  await page.getByLabel(/CycloneDX or SPDX file/).setInputFiles(cfg.sbom);
+  await page.getByText(/does not have the SHA-256 that was supplied/).waitFor();
+  refusalExpected = false;
+  await page.getByLabel(/Expected SHA-256/).fill("");
+  await page.getByLabel(/CycloneDX or SPDX file/).setInputFiles(cfg.sbom);
+  await page.getByText("SBOM import finished: 6 new or changed, 0 unchanged, 1 quarantined, 0 no longer listed. File digest: not checked: no digest supplied.").waitFor();
   await page.getByRole("cell", { name: "sbom:component" }).waitFor();
   await shot("08c-sbom");
 

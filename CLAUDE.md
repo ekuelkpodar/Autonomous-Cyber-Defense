@@ -26,6 +26,8 @@
 - OSV: the bundled fixture is synthetic (`FIXTURE-OSV-` ids, fictional packages) and must stay labelled so;
   real OSV data only enters through `import_path` from operator-supplied files, never a fetch. An affected
   entry with `purl` is matched on the package URL alone; keep undecidable versions as candidates.
+- SBOM hashes: a component hash is a statement, never call it verified (the artifact is not held); a hash
+  difference is reported, not blocked. Only the file digest check (`sha256` on import) may be called verified.
 - `alert_labels` is append-only (SELECT and INSERT grants only). Rule evaluation must always report
   sample size and interval, and must never change a rule or threshold by itself.
 - Retention (`packages/core/retention.py`) deletes nothing without a tenant-set period and nothing from a

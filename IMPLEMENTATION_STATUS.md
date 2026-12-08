@@ -25,7 +25,7 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **207 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Python tests | `make test` | **210 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
 | Security subset | `make test-security` | **31 passed** (121 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
@@ -103,7 +103,7 @@ on pushes to `claude/**` branches; its result for this commit is reported in the
 | Synthetic advisories | `fixture-only`, clearly labelled, `FIXTURE-ADV-` ids | Used by demo and tests. The `kev_listed` flag on `FIXTURE-ADV-0001` is a synthetic stand-in, not a CISA entry |
 | Tenant inventory (JSON, CSV assets) | `fixture-only` | Tests and e2e |
 | Normalized events (schema 1.0) | `fixture-only` | Tests and e2e |
-| CycloneDX SBOM (JSON 1.4–1.6, per asset) | `fixture-only`: one **synthetic** SBOM (`fixtures/synthetic/demo_web_sbom.cdx.json`) naming real published software versions | Parser, package-URL validation, replace-on-reimport and CVE correlation tests; e2e upload. No SBOM from a real build tool has been imported |
+| SBOM (CycloneDX JSON 1.4–1.6 or SPDX JSON 2.2/2.3, per asset) | `fixture-only`: two **synthetic** SBOMs (`fixtures/synthetic/demo_web_sbom.cdx.json`, `demo_web_sbom.spdx.json`) naming real published software versions; the hashes in them are made up | Parsers, package-URL and hash validation, file digest check, hash comparison, replace-on-reimport and CVE correlation tests; e2e upload. No SBOM from a real build tool has been imported |
 | Control catalog (JSON import) | `fixture-only`: one **synthetic** catalog (`fixtures/synthetic/demo_compliance.json`, 6 controls, 3 obligations) written for this repository. It is not a published standard and reproduces none | Tests and e2e. No real framework, law or contract has been imported |
 | MITRE ATT&CK (Enterprise) | `fixture-only`: bundled **subset of 11 techniques** from ATT&CK v20.1 (T1078, T1110 and their sub-techniques, T1190), retrieved 2026-12-07 from the official TAXII server, sha256 in `fixtures/public/attack/SNAPSHOT.json` | Contract, idempotent-load, API, alert-context and graph tests (`tests/test_attack.py`); e2e. No live mode. Only one rule (`auth-failure-burst` → T1110) is mapped |
 | MITRE D3FEND | `fixture-only`: **derived subset** of D3FEND 1.6.0, 206 technique-to-countermeasure mappings (40 countermeasures) for those 11 techniques, reduced from the public API responses, sha256 in `fixtures/public/d3fend/SNAPSHOT.json` | Same tests. No live mode. Licence terms recorded as published, not independently verified |
@@ -157,8 +157,16 @@ Correctness and scale
     another source has loaded (its CVE), the finding is recorded once, against that record, with the
     best of the matches; if the CVE is not loaded it stays on the OSV record, two OSV
     records for one vulnerability are not merged with each other, and a disposition an analyst set on
-    the OSV-record finding does not carry over when the finding moves to the CVE. SBOM signatures and hashes are not verified, so capability 066 (provenance
-    checks) remains planned.
+    the OSV-record finding does not carry over when the finding moves to the CVE. SBOM import also reads SPDX 2.2/2.3 JSON
+    (packages only; tag-value, RDF, SPDX 3 and CycloneDX XML are not read; of several CPEs given for one
+    package none is used). On hashes: the uploader may supply the file's SHA-256 and a file that does
+    not match is refused; component hashes are checked for form (algorithm, length), stored, and
+    compared with what an earlier import or another asset of the tenant recorded for the same package,
+    and a difference is reported, not blocked. A component hash is **never checked against the
+    artifact**, because the platform does not hold it, and a matching file digest says the file is
+    unchanged, not who made it. SBOM signatures are not verified, so capability 066 (provenance checks)
+    remains planned. Tested on two synthetic documents only; no SBOM produced by a real tool for SPDX
+    has been imported.
 8c. Product aliases are tenant statements, not verified facts: a wrong alias produces wrong findings
     (marked `alias`, confidence capped at 0.85) until it is removed. No alias list is bundled.
     Aliases are suggested from the loaded advisories (`alias-suggest-1.0`, Imports page) by four narrow
@@ -258,7 +266,7 @@ moved to Neo4j, sliding-window burst rule, policy-engine decision recorded.
 | 1 | Import a real public-domain catalog (NIST CSF 2.0) from its official machine-readable source with provenance | 081, 082 | Compliance is tested on a synthetic catalog only |
 | 2 | Run the live NVD window once with live feeds enabled; load every NVD year with the offline importer and schedule it; live EPSS | 006, 036, 040 | The importer exists and ran on one real year; coverage is still what an operator loads |
 | 3 | Full ATT&CK and D3FEND offline import; map more rules to techniques; link countermeasures to tenant controls | 006, 010, 096 | Subsets with one mapped rule exist; coverage is the gap |
-| 4 | Load real OSV data (operator download or an approved fetch) and schedule it; version ordering for Maven, RubyGems, NuGet, RPM and Alpine; SBOM signature and hash verification | 066, 067 | Package-URL matching exists and is tested on synthetic records only |
+| 4 | Load real OSV data (operator download or an approved fetch) and schedule it; version ordering for Maven, RubyGems, NuGet, RPM and Alpine; SBOM signature verification; checking a component hash against the artifact | 066, 067 | Package-URL matching exists and is tested on synthetic records only |
 | 5 | Scope the projection for the remaining change types (incidents, plans, controls); load test from separate machines and for longer | 097, 010 | Whole-tenant projections remain for those changes; all load figures come from one shared machine |
 | 6 | Collect real dispositions and act on them: an approval workflow that records a replay with the rule change it justifies; per-tenant thresholds if wanted; evaluate the priority formula | 004 | Measurement and replay exist but have no real data behind them |
 | 7 | Sign the image and SBOM; publish the image; automate base-image digest updates; decide what to do with unfixed findings | 066, 067 | Image is scanned and inventoried in CI but not signed or published |

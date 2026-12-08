@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
 from packages.connectors.ingest import import_events, import_inventory, import_sbom, match_findings
-from packages.connectors.sbom import SbomError
+from packages.connectors.sbom import SbomError, file_sha256
 from packages.core.audit import audit
 from packages.core.db import execute, one, rows, scalar
 from packages.core.outbox import enqueue
@@ -35,7 +35,7 @@ def list_assets(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, 
 def get_asset(asset_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
     a = get_or_404(ctx.conn, "assets", asset_id, "Asset")
-    a["components"] = rows(ctx.conn, "SELECT id, name, vendor, product, component_version, purl, cpe, provenance FROM software_components WHERE asset_id = :a AND removed_at IS NULL ORDER BY name", a=a["id"])
+    a["components"] = rows(ctx.conn, "SELECT id, name, vendor, product, component_version, purl, cpe, hashes, provenance FROM software_components WHERE asset_id = :a AND removed_at IS NULL ORDER BY name", a=a["id"])
     a["risk"] = rows(ctx.conn, "SELECT * FROM risk_assessments WHERE asset_id = :a ORDER BY score DESC NULLS LAST", a=a["id"])
     return a
 
@@ -88,18 +88,26 @@ async def post_inventory(request: Request, ctx: Ctx = Depends(get_ctx, scope="fu
 
 
 @router.post("/imports/sbom", status_code=201)
-async def post_sbom(request: Request, asset: str = Query(min_length=1, max_length=200), ctx: Ctx = Depends(get_ctx, scope="function")):
-    """CycloneDX JSON (1.4-1.6) as the component list of one asset, named by its external id."""
+async def post_sbom(request: Request, asset: str = Query(min_length=1, max_length=200),
+                    sha256: str | None = Query(default=None, pattern="^[0-9a-fA-F]{64}$"),
+                    ctx: Ctx = Depends(get_ctx, scope="function")):
+    """CycloneDX JSON (1.4-1.6) or SPDX JSON (2.2, 2.3) as the component list of one asset, named by
+    its external id. With ``sha256``, the uploaded bytes must have that SHA-256 or nothing is imported."""
     ctx.require("inventory.import")
     raw = await request.body()
     if len(raw) > ctx.settings.max_request_bytes:
         raise ApiError(413, "payload_too_large", "Request body is too large.")
+    digest = file_sha256(raw)
+    if sha256 is not None and sha256.lower() != digest:
+        raise ApiError(422, "sbom_digest_mismatch",
+                       "The file does not have the SHA-256 that was supplied. Nothing was imported.")
     try:
         doc = json.loads(raw)
     except (ValueError, RecursionError):
         raise ApiError(400, "invalid_body", "Body is not valid JSON.") from None
     try:
-        job = import_sbom(ctx.conn, ctx.tenant_id, ctx.user_id, asset, doc, ctx.request_id)
+        job = import_sbom(ctx.conn, ctx.tenant_id, ctx.user_id, asset, doc, ctx.request_id,
+                          file_sha256=digest, digest_checked=sha256 is not None)
     except SbomError as e:
         raise ApiError(422, "invalid_sbom", str(e)) from None
     if job is None:
