@@ -164,8 +164,10 @@ loads nothing and the command exits non-zero; malformed records are counted in t
 A withdrawn record is kept with no affected packages, so findings that rested on it close. A record
 whose id another source already holds (an OSV record published under a CVE id that NVD loaded) is left
 to that source. A component is confirmed only when its package URL (without version) equals the
-advisory's and its version is on the advisory's list or decidably inside a range; versions that are not
-dotted numbers (pre-releases, Debian or RPM revisions) give a candidate for a person to check. When an
+advisory's and its version is on the advisory's list or decidably inside a range; versions are ordered by
+SemVer (npm, Cargo, Go, Hex, Pub), PEP 440 (PyPI) or the dpkg rules (Debian); for other ecosystems a
+version that is not a dotted number (a Maven qualifier, an RPM release) gives a candidate for a person to
+check, as does any version or range bound the rules cannot read. When an
 OSV record names a CVE that is loaded, the finding is recorded once, against the CVE, and says which
 advisory produced the match; otherwise it stands on the OSV record. No real ecosystem archive has been
 loaded yet, so load time and database size are unmeasured.

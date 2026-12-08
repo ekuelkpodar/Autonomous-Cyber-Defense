@@ -60,16 +60,19 @@ def test_events_become_intervals():
 
 
 @pytest.mark.parametrize("version,expected", [
-    ("1.1.9", ("open", "purl+version_range")), ("1.2.0", None), ("1.5.0", None),
-    ("2.3.1", ("open", "purl+version_range")), ("2.3.2", None), ("3.4.0", ("open", "purl+version_range")),
-    ("2.0.0-rc1", ("candidate", "purl, version_unparseable")),      # a pre-release cannot be ordered here
-    ("0.9.0-custom", ("open", "purl+listed_version")),               # but an exact listed string is decidable
+    ("1.1.9", ("open", "purl+semver_range")), ("1.2.0", None), ("1.5.0", None),
+    ("2.3.1", ("open", "purl+semver_range")), ("2.3.2", None), ("3.4.0", ("open", "purl+semver_range")),
+    ("1.2.0-rc1", ("open", "purl+semver_range")),                    # a pre-release of the fixed version is still affected
+    ("2.0.0-rc1", None),                                             # and one of the introducing version is not yet
+    ("v3.0.0+build7", ("open", "purl+semver_range")),
+    ("0.9.0_custom", ("open", "purl+listed_version")),               # an exact listed string is decidable as it stands
+    ("1.x", ("candidate", "purl, version_unparseable")),
     (None, ("candidate", "purl, version_unparseable")),
 ])
 def test_matching_by_package_url(version, expected):
     adv = {"affected": affected_from_osv(osv(
         "TEST-1", "acip-test-a", [{"introduced": "0"}, {"fixed": "1.2.0"}, {"introduced": "2.0.0"}, {"last_affected": "2.3.1"},
-                                  {"introduced": "3.0.0"}], versions=["0.9.0-custom"]))}
+                                  {"introduced": "3.0.0"}], versions=["0.9.0_custom"]))}
     m = match_component(comp(f"pkg:npm/acip-test-a@{version or '1'}", version), adv)
     assert (m and (m["status"], m["match_basis"])) == expected
 
@@ -129,9 +132,9 @@ def test_sbom_component_matches_fixture_by_package_url_end_to_end(tenant_a, tena
     tenant_a.drain()
     got = {(f["vulnerability"], f["status"], f["match_basis"]) for f in tenant_a.get("/findings").json()["items"]
            if f["vulnerability"].startswith(FIXTURE_PREFIX)}
-    assert got == {("FIXTURE-OSV-0001", "open", "purl+version_range"),
+    assert got == {("FIXTURE-OSV-0001", "open", "purl+semver_range"),
                    ("FIXTURE-OSV-0002", "open", "purl+listed_version"),            # 1.5.0 is outside both ranges: no finding
-                   ("FIXTURE-OSV-0003", "candidate", "purl, version_unparseable")}, got
+                   ("FIXTURE-OSV-0003", "open", "purl+all_versions")}, got
     feed = next(f for f in tenant_a.get("/connectors").json()["feeds"] if f["connector_id"] == "osv")
     assert feed["data_classification"] == "synthetic" and feed["integration_status"] == "fixture-only" and feed["mode"] == "offline-snapshot"
     assert feed["freshness"] == "static_fixture" and feed["dataset"]["record_count"] == 3
@@ -225,7 +228,7 @@ def test_cli_loads_and_queues_rematch(tenant_a, tmp_path, capsys):
     assert lines[2]["rematch_queued_for_tenants"] >= 1
     tenant_a.drain()
     found = [(f["status"], f["match_basis"]) for f in tenant_a.get("/findings").json()["items"] if f["vulnerability"] == f"TEST-{tag}"]
-    assert found == [("open", "purl+version_range")]
+    assert found == [("open", "purl+pep440_range")]
     assert main([str(good)]) == 0 and json.loads(capsys.readouterr().out)["status"] == "unchanged"
 
 
@@ -260,7 +263,7 @@ def test_alias_folds_an_osv_match_into_the_record_another_source_holds(tenant_a)
     assert normalize_osv(rec, synthetic=False)["aliases"] == sorted([cve, missing])
     # The CVE is not loaded yet: the finding stands on the OSV record.
     load_osv("a.json", rec)
-    assert findings() == {(name, ghsa, "open", "purl+version_range", ghsa, ()), ("both", ghsa, "open", "purl+version_range", ghsa, ())}
+    assert findings() == {(name, ghsa, "open", "purl+semver_range", ghsa, ()), ("both", ghsa, "open", "purl+semver_range", ghsa, ())}
     # NVD loads the CVE (a range the second component is inside by vendor and product).
     nvd_doc = json.dumps({"timestamp": "2026-01-01T00:00:00.000", "vulnerabilities": [{"cve": {
         "id": cve, "lastModified": "2026-01-01T00:00:00.000", "descriptions": [{"lang": "en", "value": "test record"}],
@@ -271,7 +274,7 @@ def test_alias_folds_an_osv_match_into_the_record_another_source_holds(tenant_a)
         counts = match_findings(c, tenant_a.id)
     # Both findings now stand on the CVE; the ones on the OSV record were closed, not duplicated.
     assert counts == {"open": 2, "candidate": 0, "resolved": 2}
-    assert findings() == {(name, cve, "open", "purl+version_range", ghsa, ()),
+    assert findings() == {(name, cve, "open", "purl+semver_range", ghsa, ()),
                           ("both", cve, "open", "vendor_product+version_range", cve, (ghsa,))}
     with tenant_a.conn() as c:
         assert match_findings(c, tenant_a.id) == {"open": 2, "candidate": 0, "resolved": 0}       # stable on a second run
@@ -284,3 +287,38 @@ def test_alias_folds_an_osv_match_into_the_record_another_source_holds(tenant_a)
     assert (name, other, "open", "purl+all_versions", other, ()) in findings()
     with pytest.raises(RecordRejected):
         normalize_osv({**rec, "aliases": "CVE-1"}, synthetic=False)
+
+
+def test_ecosystem_version_ordering():
+    from packages.detection.versions import debian_key, pep440_key, scheme_for, semver_key
+    order = ["1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0",
+             "1.0.1", "1.10.0", "2.0.0"]                                                  # the example from the SemVer specification
+    assert sorted(reversed(order), key=semver_key) == order
+    assert semver_key("v1.2") == semver_key("1.2.0") == semver_key("1.2.0+build.5") and semver_key("1") == semver_key("1.0.0")
+    assert all(semver_key(bad) is None for bad in ("", "1.0.0-", "1.0.0-a..b", "one", "1.2.3.4", "x" * 200))
+    pep = ["1.0.dev1", "1.0a1", "1.0b2", "1.0rc1", "1.0", "1.0.post1", "1.1", "1!0.5"]
+    assert sorted(reversed(pep), key=pep440_key) == pep and pep440_key("1.0") == pep440_key("1.0.0") and pep440_key("nope") is None
+    deb = ["1.0~rc1-1", "1.0-1", "1.0-1+deb13u1", "1.0-2", "1.0a-1", "1.0+dfsg-1", "1.2-1", "1.10-1", "1:0.9-1"]
+    assert sorted(reversed(deb), key=debian_key) == deb
+    assert debian_key("3.5.9-1~deb13u1") < debian_key("3.5.10-1~deb13u1") and debian_key("not a version") is None
+    assert not debian_key("2.41-12") < debian_key("2.41-12") and debian_key("1.0") < debian_key("1.0-1")
+    assert scheme_for("pkg:pypi/x", "ECOSYSTEM") == "pep440" and scheme_for("pkg:deb/debian/x", "ECOSYSTEM") == "debian"
+    assert scheme_for("pkg:npm/x", "ECOSYSTEM") == "semver" and scheme_for("pkg:maven/g/a", "SEMVER") == "semver"
+    assert scheme_for("pkg:maven/g/a", "ECOSYSTEM") is None and scheme_for(None, None) is None
+
+
+@pytest.mark.parametrize("ecosystem,purl,events,version,expected", [
+    ("PyPI", "pkg:pypi/acip-test-v", [{"introduced": "0"}, {"fixed": "2.0"}], "2.0rc1", ("open", "purl+pep440_range")),
+    ("PyPI", "pkg:pypi/acip-test-v", [{"introduced": "0"}, {"fixed": "2.0"}], "2.0.post1", None),
+    ("PyPI", "pkg:pypi/acip-test-v", [{"introduced": "1.0"}, {"last_affected": "1.4"}], "1.4.0", ("open", "purl+pep440_range")),
+    ("PyPI", "pkg:pypi/acip-test-v", [{"introduced": "1.0"}, {"fixed": "not-a-version"}], "1.2", ("candidate", "purl, range_undecidable")),
+    ("Debian:13", "pkg:deb/debian/acip-test-v", [{"introduced": "0"}, {"fixed": "3.5.10-1~deb13u1"}], "3.5.9-1~deb13u1", ("open", "purl+debian_range")),
+    ("Debian:13", "pkg:deb/debian/acip-test-v", [{"introduced": "0"}, {"fixed": "3.5.10-1~deb13u1"}], "3.5.10-1~deb13u1", None),
+    ("Maven", "pkg:maven/acip.test/v", [{"introduced": "0"}, {"fixed": "2.0.0"}], "1.0.0-RC1", ("candidate", "purl, version_unparseable")),
+    ("Maven", "pkg:maven/acip.test/v", [{"introduced": "0"}], "anything at all", ("open", "purl+all_versions")),
+])
+def test_ecosystem_ordering_in_matching(ecosystem, purl, events, version, expected):
+    rec = {"id": "TEST-V", "affected": [{"package": {"ecosystem": ecosystem, "name": "x", "purl": purl},
+                                          "ranges": [{"type": "ECOSYSTEM", "events": events}]}]}
+    m = match_component(comp(f"{purl}@1", version), {"affected": affected_from_osv(rec)})
+    assert (m and (m["status"], m["match_basis"])) == expected

@@ -9,6 +9,7 @@ pyyaml
 uvicorn
 httpx
 neo4j>=5.26,<6
+packaging
 # observability (off unless ACIP_OTEL_ENDPOINT is set)
 opentelemetry-api
 opentelemetry-sdk

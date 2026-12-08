@@ -15,14 +15,17 @@ An entry that carries ``purl`` (see packages/connectors/osv.py) is matched on th
 instead: the component's own package URL, without its version, must equal it. That identity is as
 strong as vendor+product, so the same rule applies: a listed version or a decidable range confirms,
 anything undecidable is a candidate. Such an entry may also carry ``versions`` (exact strings).
+Its versions are ordered by the ecosystem's own rules where packages/detection/versions.py knows
+them (Semantic Versioning, PEP 440, Debian), and as dotted numbers otherwise.
 """
 import re
 from typing import Any
 
 from packages.connectors.cpe import parse_cpe23
 from packages.connectors.sbom import purl_base
+from packages.detection.versions import SCHEMES, scheme_for
 
-MATCHER_VERSION = "matcher-1.4"
+MATCHER_VERSION = "matcher-1.5"
 ALIAS_CONFIDENCE_CAP = 0.85
 ALIAS_TOKEN = re.compile(r"[a-z0-9][a-z0-9._+\-]{0,99}")
 _VER = re.compile(r"(\d+(?:\.\d+){0,5})([a-z])?")
@@ -95,6 +98,28 @@ def component_identity(component: dict[str, Any]) -> tuple[str | None, str | Non
     return vendor, product, version
 
 
+def _covers_by_scheme(version: str | None, rng: dict[str, Any], scheme: str) -> tuple[bool | None, str]:
+    """Like ``_covers``, with the ordering of one package ecosystem. The basis names the scheme."""
+    key = SCHEMES[scheme]
+    v = key(version) if version else None
+    if v is None:
+        return None, "version_unparseable"
+    bounds = {k: key(str(rng[k])) for k in _BOUNDS if rng.get(k) is not None}
+    if any(b is None for b in bounds.values()):
+        return None, "range_undecidable"
+    if not bounds:
+        return (True, "all_versions") if rng.get("all_versions") else (None, "range_undecidable")
+    if "version_start_including" in bounds and v < bounds["version_start_including"]:
+        return False, ""
+    if "version_start_excluding" in bounds and v <= bounds["version_start_excluding"]:
+        return False, ""
+    if "version_end_excluding" in bounds and v >= bounds["version_end_excluding"]:
+        return False, ""
+    if "version_end_including" in bounds and v > bounds["version_end_including"]:
+        return False, ""
+    return True, f"{scheme}_range"
+
+
 def _purl_key(component: dict[str, Any]) -> str | None:
     return _norm(purl_base(component.get("purl")))
 
@@ -105,7 +130,14 @@ def _match_purl(c_version: str | None, ver: tuple[int, ...] | None, rng: dict[st
         return {"status": "open", "match_basis": "purl+listed_version", "confidence": 0.9}
     if not rng.get("all_versions") and not any(rng.get(k) is not None for k in (*_BOUNDS, "version_exact")):
         return None  # a list of versions only, and this one is not on it
-    covered, basis = _covers(ver, rng) if ver is not None else (None, "version_unparseable")
+    if rng.get("all_versions") and not any(rng.get(k) is not None for k in _BOUNDS):
+        # Every version is affected, so the component's version does not need to be understood.
+        return {"status": "open", "match_basis": "purl+all_versions", "confidence": 0.8}
+    scheme = scheme_for(rng.get("purl"), rng.get("range_type"))
+    if scheme:
+        covered, basis = _covers_by_scheme(c_version, rng, scheme)
+    else:
+        covered, basis = _covers(ver, rng) if ver is not None else (None, "version_unparseable")
     if covered is False:
         return None
     if covered is None:
