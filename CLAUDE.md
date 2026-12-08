@@ -70,6 +70,10 @@
 - A control-to-countermeasure link (`control_countermeasures`) is the tenant's statement of intent, accepted by a
   second person. Show the linked control's derived status next to it; never store a status on the link and
   never word it as coverage. A rule that resembles no technique stays unmapped, with the reason in `technique_note`.
+- Network science (`packages/network_science`): the snapshot is read from PostgreSQL on the tenant connection
+  with constant queries, never from Neo4j. Every measure carries a declaration and is exact; above a limit
+  it is refused or reported as not computed, never sampled silently. A measure is not a risk score: do not
+  feed one into scoring, alerts or plans without an owner decision.
 - Semantic layer (`packages/semantic`, `ontologies/`): the RDF view is built from PostgreSQL on request and
   never stored; mapping queries are constants run on the tenant connection. Never parse RDF, shapes or
   SPARQL supplied by a caller, and add no SPARQL endpoint. Every relationship carries one assertion kind:

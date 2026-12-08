@@ -25,17 +25,17 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **237 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **36 passed** (201 deselected) |
+| Python tests | `make test` | **246 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **38 passed** (208 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |
-| Browser e2e | `make test-e2e` | **passed** (import → alerts → graph → incident → summary → export → denied plan → simulated plan → approval by a second user → control catalog import → evidence submitted → accepted by a second user → ontology explorer with validation and an RDF download → audit → second tenant sees nothing → 100-row registry) |
+| Browser e2e | `make test-e2e` | **passed** (import → alerts → graph → incident → summary → export → denied plan → simulated plan → approval by a second user → control catalog import → evidence submitted → accepted by a second user → ontology explorer with validation and an RDF download → dependency network with declared measures → audit → second tenant sees nothing → 100-row registry) |
 | Migrations from blank | inside the pytest session fixture | downgrade to base and upgrade to head succeed |
 | Demo seed / reset | `make seed-demo`, `make reset-demo` | succeeded; idempotent on re-run |
 | Export verification | `scripts/verify_export.py` on the e2e bundle | manifest hashes and signature verified |
 | Docker Compose demo | `make demo-test` (`scripts/compose_e2e.sh`) | **passed** locally on 2026-12-07 in 57 s: the image builds, migrations and seed run in the container, the demo tenant answers on the published port, the graph is rebuilt in the container, and the full browser test passes against it. Also a CI job. The first run of this script found two concurrency bugs (two workers projecting one tenant; a retry colliding with a re-queued message), both fixed and covered by `test_concurrent_projection_and_requeue_during_failure`. Locally the build host sits behind a TLS-inspecting proxy, so a Compose override passes the proxy CA as a build secret (runbook) |
-| Licence gate | `make licenses` | **passed**: 181 packages, 177 permissive (owlrl under the W3C Software Licence, reviewed by hand), 4 weak copyleft (psycopg and psycopg-binary LGPL-3.0, certifi and hypothesis MPL-2.0), none denied or undeclared. Based on declared metadata only |
+| Licence gate | `make licenses` | **passed**: 182 packages, 178 permissive (owlrl under the W3C Software Licence, reviewed by hand), 4 weak copyleft (psycopg and psycopg-binary LGPL-3.0, certifi and hypothesis MPL-2.0), none denied or undeclared. Based on declared metadata only |
 | SBOM | `make sbom` | CycloneDX 1.5, 183 components (65 shipped, 118 build-only) including the 2 base images by digest, deterministic; the platform's own SBOM importer accepts all of it. With the OS package list of a built image (`make image-packages`) it adds those: tried locally on the base image (87 Debian packages); the list for the built image is produced in CI |
 | Image scan | CI job `supply-chain` (grype 0.115.0) | runs in CI on the built image; fails on a high or critical finding that has a fix; **not run locally** |
 | Image digests | `tests/test_supply_chain.py` | **passed**: every image in the Dockerfile, Compose files, CI services and Makefile is pinned by digest, one digest per image |
@@ -289,7 +289,11 @@ Operations
     is no reasoner and no triple store. The RDF view is rebuilt on every request, so the API refuses an
     export above 2,000 records of a kind and reports "not validated" above 20,000 triples; one
     measurement at 10,000 assets took four minutes and 1.2 GB to validate.
-22. The evolution programme in `docs/evolution/` covers far more than is built: milestones M2 to M9
+22. Network analysis is a first slice: five node measures and the whole-network structure, exact and
+    unweighted, over declared service and asset dependencies only. Tested on hand-checked small networks
+    and the demo tenant; timed once on a sparse synthetic network. It ignores redundancy, dependency type
+    and criticality, stores no result, and feeds no score (docs/science/network-science.md).
+23. The evolution programme in `docs/evolution/` covers far more than is built: milestones M2 to M9
     (telemetry adapters, simulation records, retrieval, agents beyond the mock, sector models) are
     planned only. The roadmap there says which.
 

@@ -85,3 +85,64 @@ export function Ontology({ me }: P) {
     </Page>
   );
 }
+
+const nodeName = (n: any) => <><strong>{n.name}</strong> <span className="muted small">{n.kind}</span></>;
+
+export function Network(_: P) {
+  const q = useFetch("/network/analysis?top=10");
+  const [sel, setSel] = useSession("network.measure", "transitive_dependents");
+  return (
+    <Page title="Dependency network" sub="The shape of the dependencies you declared between business services and the assets that support them.">
+      <Async q={q}>{(d) => {
+        const st = d.structure;
+        const m = d.measures.find((x: any) => x.id === sel) ?? d.measures[0];
+        return (
+          <>
+            <div className="banner" role="note">{d.caution}</div>
+            {d.snapshot.nodes === 0 ? <p className="state">No dependencies are declared yet. Import an inventory with services to see this page.</p> : (
+              <>
+                <div data-testid="network-structure">
+                  <KV items={[
+                    ["Nodes", `${st.nodes} (${Object.entries(d.snapshot.nodes_by_kind).map(([k, v]) => `${v} ${k}`).join(", ")})`],
+                    ["Relationships", `${st.edges}; ${d.snapshot.edge_direction}`],
+                    ["Separate groups", st.components.count],
+                    ["Dependency cycles", st.dependency_cycles.count],
+                    ["Cut points", st.cut_points.count],
+                    ["Longest chain", st.longest_chain.computed ? `${st.longest_chain.length} step(s): ${st.longest_chain.items.map((n: any) => n.name).join(" → ")}` : "Not defined while a dependency cycle exists"],
+                    ["Assets supporting no service", `${d.snapshot.unlinked_assets} (left out)`],
+                    ["Snapshot", <code title={d.snapshot.sha256}>{short(d.snapshot.sha256, 12)}</code>],
+                  ]} />
+                </div>
+                {st.dependency_cycles.count > 0 && (
+                  <div className="banner warn" role="status">
+                    {st.dependency_cycles.count} dependency cycle(s): {st.dependency_cycles.items.map((c: any[]) => c.map((n) => n.name).join(" ↔ ")).join("; ")}. {st.dependency_cycles.meaning}
+                  </div>
+                )}
+                {st.cut_points.count > 0 && (
+                  <>
+                    <h2>Cut points</h2>
+                    <p className="muted small">{st.cut_points.meaning} ({st.cut_points.algorithm})</p>
+                    <Table caption="Cut points" rows={st.cut_points.items} cols={[{ h: "Node", r: nodeName }, { h: "Identifier", r: (n: any) => <code>{n.external_id}</code> }, { h: "Criticality", r: (n: any) => n.criticality ?? "—" }]} />
+                  </>
+                )}
+                <h2>Measures</h2>
+                <div className="filters">
+                  <label>Measure<select value={m.id} onChange={(e) => setSel(e.target.value)}>
+                    {d.measures.map((x: any) => <option key={x.id} value={x.id}>{x.title}</option>)}
+                  </select></label>
+                </div>
+                <p data-testid="network-declaration" className="muted small">
+                  {m.meaning} Computed by {m.algorithm} ({m.library}), {m.directed ? "using direction" : "ignoring direction"}, unweighted, exact
+                  {Object.keys(m.parameters).length > 0 && `; ${Object.entries(m.parameters).map(([k, v]) => `${k} ${v}`).join(", ")}`}.
+                </p>
+                {!m.computed ? <div className="banner warn" role="status">Not computed: the network has more than {m.max_nodes} nodes, the limit for this measure. Nothing was sampled or estimated.</div>
+                  : m.top.length === 0 ? <p className="state">Every node has the value 0 for this measure.</p>
+                  : <Table caption={m.title} rows={m.top} cols={[{ h: "Node", r: nodeName }, { h: "Identifier", r: (n: any) => <code>{n.external_id}</code> }, { h: "Criticality", r: (n: any) => n.criticality ?? "—" }, { h: m.title, r: (n: any) => n.value }]} />}
+              </>
+            )}
+          </>
+        );
+      }}</Async>
+    </Page>
+  );
+}

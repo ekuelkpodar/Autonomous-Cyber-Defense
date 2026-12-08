@@ -13,6 +13,8 @@ packaging
 # semantic layer: ontology files, RDF export, SHACL validation
 rdflib
 pyshacl
+# network science: structural measures of the declared dependency network
+networkx
 # observability (off unless ACIP_OTEL_ENDPOINT is set)
 opentelemetry-api
 opentelemetry-sdk

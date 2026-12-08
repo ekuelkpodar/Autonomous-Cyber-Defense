@@ -431,6 +431,13 @@ make ontology-export TENANT=demo          # Turtle for one tenant on stdout; nee
 The export is tenant data leaving the platform: treat the file like a database extract. The API accepts
 no RDF and no SPARQL from a caller.
 
+## Dependency network
+
+`GET /api/v1/network/analysis` (console: Dependency network) computes structural measures of the
+dependencies a tenant declared between services and assets. It answers 413 above 5,000 nodes or 20,000
+relationships and stores nothing. What each number means and does not mean is in
+[science/network-science.md](science/network-science.md).
+
 ## Not covered yet
 
 Production deployment, TLS, secret management, monitoring and alerting, capacity planning, scheduling of

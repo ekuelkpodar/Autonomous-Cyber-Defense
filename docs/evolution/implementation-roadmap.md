@@ -31,7 +31,7 @@ M3 can start now: it reads the dependency rows that already exist and needs noth
 | M0 | **done** | audit, gap analysis, invariants, traceability, baseline results | keep `progress.md` current | documents exist and cite real results |
 | M1 | **started** | M1.1: six modules, shapes, mapping, RDF and JSON-LD export, validation, API, explorer, tests | M1.2 alignment review; M1.3 map incidents, alerts, events, identities, obligations; M1.4 durable validation job | existing assets, vulnerabilities, services, controls and evidence map to a validated representation without changing existing APIs: **met for M1.1** on synthetic tenants |
 | M2 | not started | (earlier work: feed subsets, offline importers) | three offline parsers for telemetry formats; source dashboard | approved intelligence ingested with provenance and correlated with synthetic assets |
-| M3 | not started | | `packages/network_science`: graph from PostgreSQL rows, degree, betweenness, components, cycles, articulation points, redundancy, each with a declaration and known-answer tests | reproducible, mathematically checked results on known and synthetic graphs |
+| M3 | **started** | M3.1: tenant-scoped dependency snapshot from PostgreSQL rows; degree, transitive dependents, betweenness, PageRank, components, cycles, cut points, bridges, longest chain, each with a declaration and known-answer tests; API and console page | M3.2 redundancy-aware and weighted measures, snapshot comparison; M3.3 identity and reachability layers | reproducible, mathematically checked results on known and synthetic graphs |
 | M4 | not started | one deterministic what-if exists | recorded simulation runs with seed, limits and provenance; Monte Carlo over dependency failure; digital-twin snapshot identifiers | strategies compared with stated uncertainty; nothing external changes |
 | M5 | not started | tenant-entered obligations, review, derived status | obligation module in the ontology; import of one public machine-readable catalogue (blocked, D-1); change comparison | obligation traced through reviewed mappings to scoped assets and accepted evidence |
 | M6 | not started | gateway and mock provider | retrieval over PostgreSQL full text plus graph templates; citation check; abstention; evaluation set | structured, evidence-linked answers that abstain and cannot bypass policy |
@@ -54,8 +54,8 @@ M3 can start now: it reads the dependency rows that already exist and needs noth
 
 ## Backlog in order (each with its acceptance test)
 
-1. **M3.1 network-science core.** Accept: known-answer tests (path, star, ring, two components,
-   cycle), tenant isolation test, declaration per algorithm, size limit refused not truncated.
+1. ~~M3.1 network-science core~~ **done 2026-12-08** (`tests/test_network_science.py`: known answers for
+   path, star, ring, components and cycles; tenant isolation; declarations; limits refuse).
 2. **M1.3 map the remaining graph entities** (incident, alert, event, identity, obligation,
    technique). Accept: round-trip and shape tests per kind; "resembles" stays a claim.
 3. **M1.4 validation as a durable job** for tenants over the request limit. Accept: job record with

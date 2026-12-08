@@ -33,7 +33,7 @@ already at that level.
 | R-KG-1 | 8 | Projection versioning, incremental projection, reconciliation, bounded traversal, tenant-scoped templates | `packages/graph` | met before this pass |
 | R-KG-2 | 8 | Snapshot identifiers, temporal filtering, confidence filtering, analytics requests | `packages/graph` | open |
 | R-RET-1 | 9 | Hybrid retrieval, rank fusion, citations, abstention, evaluation sets | `packages/agents`, new `packages/retrieval` | open |
-| R-NS-1 | 10 | Centralities, components, cycles, articulation points, redundancy, resilience, with declarations | new `packages/network_science` | open (next) |
+| R-NS-1 | 10 | Centralities, components, cycles, articulation points, redundancy, resilience, with declarations | `packages/network_science`, `apps/api/routes/network.py`, `tests/test_network_science.py` | partial: degree, transitive dependents, betweenness, PageRank, components, cycles, cut points, bridges, longest chain, each declared. Redundancy and resilience measures open |
 | R-CS-1 | 11 | Availability, propagation, control-effectiveness, recovery and investment models | new `packages/complex_systems` | open |
 | R-CTI-1 | 12 | Connector contract, datasets, hashes, freshness, quarantine, idempotent replay | `packages/connectors` | met before this pass for six sources, as subsets |
 | R-CTI-2 | 12 | Full ATT&CK, D3FEND, ATLAS, CWE, GitHub advisories, STIX and TAXII | `packages/connectors` | blocked on D-1 for real data |

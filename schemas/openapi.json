@@ -4171,6 +4171,88 @@
     ]
    }
   },
+  "/api/v1/network/analysis": {
+   "get": {
+    "operationId": "analysis_api_v1_network_analysis_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "top",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Top",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "measure",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Measure"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Analysis",
+    "tags": [
+     "network"
+    ]
+   }
+  },
+  "/api/v1/network/measures": {
+   "get": {
+    "description": "What each measure is, how it is computed and where it stops.",
+    "operationId": "measures_api_v1_network_measures_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Measures",
+    "tags": [
+     "network"
+    ]
+   }
+  },
   "/api/v1/obligations": {
    "get": {
     "operationId": "list_obligations_api_v1_obligations_get",

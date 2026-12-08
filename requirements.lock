@@ -18,6 +18,7 @@ iniconfig==2.3.1
 Mako==1.4.3
 MarkupSafe==3.0.4
 neo4j==5.28.8
+networkx==3.7
 opentelemetry-api==1.46.1
 opentelemetry-exporter-http-transport==0.67b1
 opentelemetry-exporter-otlp-common==0.67b1

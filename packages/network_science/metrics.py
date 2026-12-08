@@ -1,0 +1,166 @@
+"""Structural measures of a dependency snapshot.
+
+Every measure is returned with a declaration: the algorithm, whether direction and weights are used, its
+parameters, what the number means and what it does not. A measure describes the shape of the declared
+network. It is not a risk score, not a likelihood and not an observation, and no measure here changes one.
+Above its size limit a measure is reported as not computed; it is never sampled or approximated silently.
+"""
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import networkx as nx
+
+from packages.network_science.snapshot import Snapshot
+
+ANALYSIS_VERSION = "network-analysis-1.0"
+LIBRARY = f"networkx {nx.__version__}"
+MAX_TOP = 100
+CAUTION = ("Computed from relationships the tenant declared in its inventory. A missing relationship is invisible here, the "
+           "redundancy flag and dependency type are not used, and a high value is a reason to look, not a finding.")
+
+
+@dataclass(frozen=True)
+class Measure:
+    id: str
+    title: str
+    algorithm: str
+    directed: bool
+    meaning: str
+    fn: Callable[[nx.DiGraph], dict[str, float]]
+    parameters: tuple[tuple[str, Any], ...] = ()
+    max_nodes: int | None = None            # None: allowed up to the snapshot limit
+
+    def declaration(self) -> dict[str, Any]:
+        return {"id": self.id, "title": self.title, "algorithm": self.algorithm, "library": LIBRARY, "directed": self.directed,
+                "weighted": False, "exact": True, "parameters": dict(self.parameters), "meaning": self.meaning,
+                "max_nodes": self.max_nodes}
+
+
+def pagerank(g: nx.DiGraph, alpha: float = 0.85, tol: float = 1e-12, max_iter: int = 500) -> dict[str, float]:
+    """Power iteration in plain Python, in sorted node order so the result is reproducible.
+
+    Rank flows along "relies on", so a node relied on by many well-ranked nodes ranks high. A node that
+    relies on nothing spreads its rank evenly.
+    """
+    nodes = sorted(g)
+    n = len(nodes)
+    if n == 0:
+        return {}
+    rank = dict.fromkeys(nodes, 1.0 / n)
+    out = {v: g.out_degree(v) for v in nodes}
+    for _ in range(max_iter):
+        dangling = sum(rank[v] for v in nodes if out[v] == 0)
+        nxt = dict.fromkeys(nodes, (1.0 - alpha) / n + alpha * dangling / n)
+        for v in nodes:
+            if out[v]:
+                share = alpha * rank[v] / out[v]
+                for w in g.successors(v):
+                    nxt[w] += share
+        delta = sum(abs(nxt[v] - rank[v]) for v in nodes)
+        rank = nxt
+        if delta < tol:
+            return rank
+    raise ArithmeticError("pagerank did not converge")
+
+
+def transitive_dependents(g: nx.DiGraph) -> dict[str, float]:
+    """For each node, how many other nodes rely on it directly or through others."""
+    cond = nx.condensation(g)                         # one node per strongly connected component
+    reach: dict[int, set[int]] = {}
+    for c in nx.topological_sort(cond):               # components that rely come before what they rely on
+        mine = set()
+        for p in cond.predecessors(c):
+            mine |= reach[p] | {p}
+        reach[c] = mine
+    size = {c: len(cond.nodes[c]["members"]) for c in cond}
+    result = {}
+    for c in cond:
+        upstream = sum(size[p] for p in reach[c])
+        for v in cond.nodes[c]["members"]:
+            result[v] = float(upstream + size[c] - 1)
+    return result
+
+
+MEASURES: tuple[Measure, ...] = (
+    Measure("direct_dependents", "Direct dependents", "in-degree", True,
+            "How many nodes rely on this one directly.", lambda g: {v: float(d) for v, d in g.in_degree()}),
+    Measure("direct_dependencies", "Direct dependencies", "out-degree", True,
+            "How many nodes this one relies on directly.", lambda g: {v: float(d) for v, d in g.out_degree()}),
+    Measure("transitive_dependents", "Transitive dependents", "reachability over the condensed graph", True,
+            "How many nodes rely on this one directly or through others. Members of one dependency cycle count each other.",
+            transitive_dependents),
+    Measure("betweenness", "Betweenness centrality", "Brandes, shortest paths, normalised, endpoints excluded", True,
+            "Share of shortest reliance paths between other nodes that pass through this one: a node many chains run through.",
+            lambda g: nx.betweenness_centrality(g, normalized=True, endpoints=False), max_nodes=2_000),
+    Measure("pagerank", "PageRank", "power iteration", True,
+            "Relative weight of a node when importance flows along reliance: relied on by many nodes that are themselves relied on.",
+            pagerank, parameters=(("alpha", 0.85), ("tolerance", 1e-12), ("max_iterations", 500))),
+)
+BY_ID = {m.id: m for m in MEASURES}
+
+
+def _label(s: Snapshot, node: str) -> dict[str, Any]:
+    n = s.nodes[node]
+    return {"id": node, "kind": n["kind"], "name": n["name"], "external_id": n["external_id"], "criticality": n["criticality"]}
+
+
+def _ranked(s: Snapshot, values: dict[str, float], top: int) -> list[dict[str, Any]]:
+    order = sorted(values, key=lambda v: (-values[v], str(s.nodes[v]["name"]), v))
+    return [{**_label(s, v), "value": round(values[v], 6)} for v in order[:top] if values[v] > 0]
+
+
+def structure(s: Snapshot, g: nx.DiGraph) -> dict[str, Any]:
+    """Whole-network facts: components, dependency cycles, cut points and the longest chain."""
+    u = g.to_undirected(as_view=True)
+    components = sorted((sorted(c) for c in nx.connected_components(u)), key=lambda c: (-len(c), c))
+    cycles = sorted((sorted(c) for c in nx.strongly_connected_components(g) if len(c) > 1), key=lambda c: (-len(c), c))
+    loops = sorted(v for v in g if g.has_edge(v, v))
+    acyclic = not cycles and not loops
+    chain = nx.dag_longest_path(g) if acyclic and len(g) else []
+    cut = sorted(nx.articulation_points(u), key=lambda v: (str(s.nodes[v]["name"]), v))
+    bridges = sorted(tuple(sorted(e)) for e in nx.bridges(u))
+    n = len(g)
+    return {
+        "nodes": n, "edges": g.number_of_edges(),
+        "density": round(nx.density(g), 6) if n > 1 else 0.0,
+        "components": {"count": len(components), "sizes": [len(c) for c in components[:50]],
+                       "meaning": "Groups with no declared relationship between them (direction ignored)."},
+        "dependency_cycles": {"count": len(cycles) + len(loops),
+                              "items": [[_label(s, v) for v in c] for c in cycles[:20]] + [[_label(s, v)] for v in loops[:20]],
+                              "meaning": "Nodes that rely on each other in a loop: an inventory mistake or a real circular dependency."},
+        "cut_points": {"count": len(cut), "items": [_label(s, v) for v in cut[:MAX_TOP]],
+                       "algorithm": "articulation points, direction ignored",
+                       "meaning": "Removing this node splits the declared network into separate parts."},
+        "bridges": {"count": len(bridges), "items": [[_label(s, a), _label(s, b)] for a, b in bridges[:MAX_TOP]],
+                    "algorithm": "bridges, direction ignored",
+                    "meaning": "Removing this one relationship splits the declared network."},
+        "longest_chain": {"computed": acyclic, "length": max(len(chain) - 1, 0) if acyclic else None,
+                          "items": [_label(s, v) for v in chain] if acyclic else [],
+                          "reason": None if acyclic else "has_cycles",
+                          "meaning": "The longest run of nodes each relying on the next. Not defined while a dependency cycle exists."},
+    }
+
+
+def analyse(s: Snapshot, top: int = 20, only: list[str] | None = None) -> dict[str, Any]:
+    """All measures for one snapshot. `only` names measures to compute; unknown names raise KeyError."""
+    top = max(1, min(int(top), MAX_TOP))
+    chosen = [BY_ID[i] for i in only] if only else list(MEASURES)
+    g = s.graph()
+    measures = []
+    for m in chosen:
+        d = m.declaration()
+        if m.max_nodes is not None and len(g) > m.max_nodes:
+            measures.append({**d, "computed": False, "reason": "too_large", "top": [], "nonzero": None, "max": None})
+            continue
+        values = m.fn(g)
+        measures.append({**d, "computed": True, "reason": None, "top": _ranked(s, values, top),
+                         "nonzero": sum(1 for v in values.values() if v > 0),
+                         "max": round(max(values.values()), 6) if values else None})
+    return {"analysis_version": ANALYSIS_VERSION, "snapshot": s.describe(), "structure": structure(s, g), "measures": measures,
+            "caution": CAUTION}
+
+
+def values(s: Snapshot, measure: str) -> dict[str, float]:
+    """Every node's value for one measure, for tests and scripts."""
+    return BY_ID[measure].fn(s.graph())

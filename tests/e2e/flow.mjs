@@ -264,6 +264,15 @@ try {
   if (!(await rdfDownload).suggestedFilename().endsWith(".ttl")) throw new Error("RDF download has the wrong name");
   await shot("07b-ontology");
 
+  step("dependency network shows declared structure with each measure's declaration");
+  await nav("Dependency network");
+  await page.getByRole("heading", { name: "Dependency network" }).waitFor();
+  await page.getByTestId("network-structure").getByText(/2 step\(s\): Customer Portal \(synthetic\) → Identity Service \(synthetic\) → Demo identity server 01/).waitFor();
+  await page.getByRole("cell", { name: /Demo identity server 01/ }).first().waitFor();          // most relied on, directly or not
+  await page.getByLabel("Measure").selectOption("betweenness");
+  await page.getByTestId("network-declaration").getByText(/Brandes.*networkx.*unweighted, exact/).waitFor();
+  await shot("07c-network");
+
   step("audit chain verifies");
   await signIn(cfg.a, "auditor");
   await nav("Audit");

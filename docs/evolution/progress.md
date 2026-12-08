@@ -2,6 +2,38 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
+## 2026-12-08 (later): M3.1 network-science core
+
+**Done**
+
+- `packages/network_science`: a tenant-scoped dependency snapshot read from PostgreSQL (services, the
+  assets that support them, "relies on" edges, a structure digest) and five declared measures plus
+  whole-network structure (components, cycles, cut points, bridges, longest chain).
+- API `GET /network/measures`, `GET /network/analysis`; console page "Dependency network".
+- NetworkX 3.7 added (BSD-3-Clause, passes the licence gate). PageRank is a small plain-Python power
+  iteration so that SciPy and NumPy are not pulled in.
+- `docs/science/network-science.md`.
+
+**Verified (actual results)**
+
+- `make lint` passed. `make test`: 246 passed (9 new). `make test-security`: 38 passed.
+  `make test-e2e` passed with the new step. `make licenses`: 182 packages, none denied.
+- Known answers worked out by hand: path, star (PageRank against its closed form), ring, separate
+  components, a cycle inside a chain, a self-reference.
+- Timing, one run: 5,000 nodes and 9,480 edges, betweenness 4.5 s, everything else under 0.2 s.
+
+**Not done**
+
+- Redundancy-aware, weighted, temporal and multilayer measures; cascade or percolation models;
+  stored results and comparison between snapshots.
+
+**Next session, in order**
+
+1. M1.3 map the remaining graph entities into the ontology.
+2. M1.4 validation as a durable job.
+3. M4.1 recorded simulation runs (use `Snapshot.sha256()` as the graph snapshot identifier).
+4. M2.1 offline telemetry parsers; M6.1 retrieval with checked citations (mock provider).
+
 ## 2026-12-08: M0 complete, M1.1 (first semantic slice) complete
 
 **Done**

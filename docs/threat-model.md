@@ -131,6 +131,10 @@ collector on the same host or private network), and span attributes include the 
 | Memory or CPU exhaustion through a large export (D) | Limits per record kind and per validation, set from a measurement; 413 instead of a partial file | same test |
 | Export leaves unnoticed (R) | `export.create` permission and a `semantic.export` audit entry naming the format | same test |
 
+The dependency analysis (`/network/analysis`) follows the same rules: constant queries on the tenant
+connection, no caller-supplied graph or query, a refusal above its size limits, and no write
+(`tests/test_network_science.py`, two security tests).
+
 Not addressed: the export is not signed, and it contains asset names and owners, so the file needs the
 same care as a database extract.
 
