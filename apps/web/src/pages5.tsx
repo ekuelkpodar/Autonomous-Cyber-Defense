@@ -162,7 +162,7 @@ export function OutageSimulation({ me }: { me: Me }) {
     act.run(async () => {
       setResult(await api("/simulations/outage", { method: "POST", body: {
         name: fd.get("name"), asset_failure_probability: Number(fd.get("p")) / 100, trials: Number(fd.get("trials")), seed: Number(fd.get("seed")),
-        protected_asset_ids: fd.getAll("protected") } }));
+        protected_asset_ids: fd.getAll("protected"), protection_effectiveness: Number(fd.get("eff")) / 100 } }));
       runs.reload();
     });
   };
@@ -172,7 +172,8 @@ export function OutageSimulation({ me }: { me: Me }) {
     const fd = new FormData(form);
     act.run(async () => {
       setRanking(await api("/simulations/protection-options", { method: "POST", body: {
-        name: `${fd.get("name")} (ranking)`, asset_failure_probability: Number(fd.get("p")) / 100, trials: Number(fd.get("trials")), seed: Number(fd.get("seed")) } }));
+        name: `${fd.get("name")} (ranking)`, asset_failure_probability: Number(fd.get("p")) / 100, trials: Number(fd.get("trials")), seed: Number(fd.get("seed")),
+        protection_effectiveness: Number(fd.get("eff")) / 100, set_size: Number(fd.get("set_size")), greedy_steps: Number(fd.get("greedy")) } }));
       runs.reload();
     });
   };
@@ -189,6 +190,9 @@ export function OutageSimulation({ me }: { me: Me }) {
           <label>Seed<input name="seed" type="number" min={0} defaultValue={1} required /></label>
           <label>Assets assumed protected (never down in this run)<select name="protected" multiple size={Math.min(5, Math.max(2, assets.data?.items?.length ?? 2))}>
             {(assets.data?.items ?? []).map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+          <label>How well protection works (%)<input name="eff" type="number" min={0} max={100} step={1} defaultValue={100} required /></label>
+          <label>Ranking compares<select name="set_size" defaultValue="1"><option value="1">single assets</option><option value="2">pairs of assets</option></select></label>
+          <label>Ranking: greedy steps (0 for none)<input name="greedy" type="number" min={0} max={5} defaultValue={0} required /></label>
           <button className="primary" disabled={act.busy}>Run what-if</button>
           <button type="button" disabled={act.busy} onClick={(e) => rankOptions(e.currentTarget.form)}>Rank single protections</button>
         </form>
@@ -232,11 +236,18 @@ export function OutageSimulation({ me }: { me: Me }) {
               <div className="banner" role="note">{ranking.disclaimer}</div>
               <p className="muted small">Each asset in turn is assumed protected and the what-if is rerun with the same seed ({ranking.seed}, {ranking.trials} trials). Without any protection, {ranking.baseline.services_down.mean} service(s) are down per trial on average. Objective: {ranking.objective} Search: {ranking.search}.</p>
               <Table caption="Single protections ranked" rows={ranking.options.map((o: any) => ({ ...o, id: o.asset_id }))} cols={[
-                { h: "Rank", r: (o: any) => o.rank }, { h: "Asset assumed protected", r: (o: any) => o.name ?? o.external_id },
+                { h: "Rank", r: (o: any) => o.rank }, { h: "Assumed protected", r: (o: any) => o.name ?? o.external_id },
                 { h: "Fewer services down per trial", r: (o: any) => (o.trials_changed === 0 ? "no effect in these trials" : `${o.reduction} (${o.reduction_interval[0]} to ${o.reduction_interval[1]})`) },
                 { h: "Trials it changed", r: (o: any) => o.trials_changed },
                 { h: "Clearly ahead of the next?", r: (o: any) => (o.distinguishable_from_next === null ? "—" : o.distinguishable_from_next ? "yes" : "no: order not meaningful") }]} />
-              <p className="muted small">{ranking.interval}</p>
+              <p className="muted small">{ranking.interval} Protection is assumed to work {Math.round(ranking.parameters.protection_effectiveness * 100)}% of the time.</p>
+              {ranking.greedy && (
+                <>
+                  <h4>Greedy sequence</h4>
+                  <p className="muted small">{ranking.greedy.method}</p>
+                  <ol>{ranking.greedy.steps.map((g: any) => <li key={g.step}>Add {g.added_name}: {g.reduction} fewer services down per trial in total ({g.reduction_interval[0]} to {g.reduction_interval[1]}){g.distinguishable_from_runner_up === false ? `; not clearly ahead of ${g.runner_up_name}` : ""}.</li>)}</ol>
+                </>
+              )}
         </div>
       )}
       {cmp && (

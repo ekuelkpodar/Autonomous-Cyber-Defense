@@ -336,6 +336,7 @@ function PlanList({ me }: { me: Me }) {
 function PlanNew({ me, incidentId }: { me: Me; incidentId?: string }) {
   const types = useFetch("/action-types");
   const assets = useFetch("/assets?limit=200");
+  const sims = useFetch("/simulations?limit=20");
   const act = useAction();
   const [key] = useState(() => `ui-${crypto.randomUUID()}`);
   const submit = (ev: FormEvent<HTMLFormElement>) => {
@@ -343,7 +344,7 @@ function PlanNew({ me, incidentId }: { me: Me; incidentId?: string }) {
     const fd = new FormData(ev.currentTarget);
     act.run(async () => {
       const p = await api("/plans", { method: "POST", body: { incident_id: incidentId, action_type: fd.get("action_type"), target_asset_ids: fd.getAll("targets"),
-        rationale: fd.get("rationale"), expected_outcome: fd.get("expected_outcome"), rollback_description: fd.get("rollback"), idempotency_key: key } });
+        rationale: fd.get("rationale"), expected_outcome: fd.get("expected_outcome"), rollback_description: fd.get("rollback"), idempotency_key: key, simulation_run_ids: fd.getAll("sims") } });
       window.location.hash = `#/plans/${p.id}`;
     });
   };
@@ -360,6 +361,11 @@ function PlanNew({ me, incidentId }: { me: Me; incidentId?: string }) {
           <label>Rationale<textarea name="rationale" required minLength={10} rows={3} /></label>
           <label>Expected outcome<input name="expected_outcome" required minLength={5} /></label>
           <label>Rollback description<input name="rollback" required minLength={5} defaultValue="No external change is made; nothing to roll back." /></label>
+          {(sims.data?.items ?? []).length > 0 && (
+            <label>What-if runs you cite as context (optional)<select name="sims" multiple size={Math.min(4, sims.data.items.length)}>
+              {sims.data.items.map((r: any) => <option key={r.id} value={r.id}>{r.name} · {r.model_version}</option>)}</select></label>
+          )}
+          <p className="muted small">A cited what-if is your context for the reviewer. It does not create, change or approve the plan, and the policy check does not read it.</p>
           <button className="primary" disabled={act.busy}>Validate plan against policy</button>
         </form>
       )}</Async>}</Async>
@@ -389,7 +395,8 @@ function PlanDetail({ me, id }: { me: Me; id: string }) {
               <KV items={[["Rationale", p.rationale], ["Expected outcome", p.expected_outcome], ["Rollback", p.rollback_description], ["Targets", p.target_asset_ids.length],
                 ["Policy decision", p.policy_decision?.rule ? `${p.policy_decision.allow ? "allow" : "DENY"} · ${p.policy_decision.rule}: ${p.policy_decision.reason}` : "—"],
                 ["Policy version", p.policy_version], ["Scope hash", <code>{short(p.scope_hash, 16)}</code>], ["Expires", when(p.expires_at)],
-                ["Incident", p.incident_id ? <a href={`#/incidents/${p.incident_id}`}>{short(p.incident_id)}</a> : "—"]]} />
+                ["Incident", p.incident_id ? <a href={`#/incidents/${p.incident_id}`}>{short(p.incident_id)}</a> : "—"],
+                ["What-if runs cited by the author", (p.cited_simulations ?? []).length ? p.cited_simulations.map((c: any) => (c.stored ? `${c.name} (${c.model_version})` : `${short(c.id)} (no longer stored)`)).join("; ") : "none"]]} />
               {p.state === "VALIDATED" && isAnalyst(me) && <button className="primary" disabled={act.busy} onClick={() => act.run(async () => { await api(`/plans/${id}/simulate`, { method: "POST" }); q.reload(); })}>Run simulation</button>}
             </div>
             {sim && (

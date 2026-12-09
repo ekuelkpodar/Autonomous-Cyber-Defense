@@ -269,3 +269,42 @@ def test_api_contract_errors_pagination_and_catalogs(tenant_a):
     r = tenant_a.post("/connectors/synthetic-advisories/sync", role="tenant_admin")
     assert r.status_code == 200 and r.json()["status"] == "unchanged"
     assert tenant_a.post("/connectors/nope/sync", role="tenant_admin").status_code == 404
+
+
+def test_a_plan_can_cite_what_if_runs_as_context_and_nothing_else_changes(tenant_a, tenant_b):
+    from packages.workflows.plans import approval_digest
+    tenant_a.seed()
+    tenant_b.seed()
+    ranking = tenant_a.post("/simulations/protection-options", {"name": "Which asset matters", "asset_failure_probability": 0.2,
+                                                                "trials": 200, "seed": 3}).json()
+    plain = to_review(tenant_a, key="plan-no-citation-1")
+    cited = to_review(tenant_a, key="plan-with-citation", simulation_run_ids=[ranking["id"]])
+    assert cited["simulation_run_ids"] == [ranking["id"]] and plain["simulation_run_ids"] == []
+    assert cited["policy_decision"] == plain["policy_decision"]                   # the policy decision does not read a citation
+    detail = tenant_a.get(f"/plans/{cited['id']}").json()
+    assert detail["cited_simulations"] == [{"id": ranking["id"], "name": "Which asset matters", "model_version": "protection-options-1.1",
+                                            "created_at": detail["cited_simulations"][0]["created_at"], "stored": True}]
+    # The reviewer approves the citation with the rest: the digest covers it, and a plan without one keeps its old digest.
+    with tenant_a.conn() as c:
+        from packages.core.db import one
+        row = one(c, "SELECT * FROM action_plans WHERE id = CAST(:i AS uuid)", i=cited["id"])
+        assert approval_digest(row) == cited["approval_digest"]
+        assert approval_digest({**row, "simulation_run_ids": []}) != cited["approval_digest"]
+        bare = one(c, "SELECT * FROM action_plans WHERE id = CAST(:i AS uuid)", i=plain["id"])
+        without_column = {k: v for k, v in bare.items() if k != "simulation_run_ids"}
+        assert approval_digest(without_column) == approval_digest(bare) == plain["approval_digest"]
+    r = tenant_a.post(f"/plans/{cited['id']}/review", {"decision": "approve", "digest": cited["approval_digest"]}, role="approver")
+    assert r.status_code == 200 and r.json()["outcome"] == "approved_verified"
+    # Another tenant's run, or one that does not exist, makes the plan invalid; it is never silently dropped.
+    foreign = tenant_b.post("/simulations/outage", {"name": "other tenant run", "asset_failure_probability": 0.1, "trials": 50, "seed": 1}).json()
+    for n, bad in enumerate((foreign["id"], "00000000-0000-0000-0000-000000000000")):
+        p = tenant_a.post("/plans", body(tenant_a, key=f"plan-bad-citation-{n}", simulation_run_ids=[bad])).json()
+        assert p["state"] == "INVALID"
+    assert tenant_a.post("/plans", body(tenant_a, key="plan-too-many-cites", simulation_run_ids=[ranking["id"]] * 11)).status_code == 422
+    # Citing a favourable run does not get a denied action through.
+    denied = tenant_a.post("/plans", body(tenant_a, action="isolate_endpoint", key="plan-denied-cited", simulation_run_ids=[ranking["id"]])).json()
+    assert denied["state"] == "DENIED"
+    # Same key, same request: the same plan. Same key with a citation added: a conflict, not a quiet change.
+    again = tenant_a.post("/plans", body(tenant_a, key="plan-no-citation-1"))
+    assert again.status_code == 200 and again.json()["id"] == plain["id"]
+    assert tenant_a.post("/plans", body(tenant_a, key="plan-no-citation-1", simulation_run_ids=[ranking["id"]])).status_code == 409

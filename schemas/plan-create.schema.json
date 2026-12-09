@@ -49,6 +49,16 @@
    "title": "Rollback Description",
    "type": "string"
   },
+  "simulation_run_ids": {
+   "default": [],
+   "items": {
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "type": "string"
+   },
+   "maxItems": 10,
+   "title": "Simulation Run Ids",
+   "type": "array"
+  },
   "supporting_evidence_ids": {
    "default": [],
    "items": {

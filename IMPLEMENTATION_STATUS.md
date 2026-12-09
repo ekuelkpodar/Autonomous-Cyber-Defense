@@ -25,8 +25,8 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **295 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **41 passed** (216 deselected) |
+| Python tests | `make test` | **301 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **42 passed** (258 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |

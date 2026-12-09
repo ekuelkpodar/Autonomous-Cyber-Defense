@@ -97,3 +97,9 @@
   unmapped to a technique, and do not widen it to sources other than the parsers' without an owner decision.
 - Protection ranking (`packages/simulation/options.py`) orders what-ifs: keep it exhaustive and paired by seed,
   keep "not distinguishable from the next" visible, never word it as a recommendation, and never create a plan from it.
+- A plan's `simulation_run_ids` are the author's context: the policy engine must never read them, they stay inside
+  the approval digest (only when non-empty, so older digests hold), and nothing may add one except the plan's author.
+- Retrieval reads shared advisories only by exact identifier from the question, and dependents only for an asset
+  the question names, from the PostgreSQL snapshot. Do not match words against reference data.
+- Under RLS a non-leakproof operator (`@@`, `LIKE`) cannot use an index: never add a query that word-matches a
+  large tenant table without a bound (see `EVENT_WORD_WINDOW`), and never work around it by leaving RLS.

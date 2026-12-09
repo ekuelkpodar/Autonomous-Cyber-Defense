@@ -283,6 +283,11 @@ def get_plan(plan_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
     plan = get_or_404(ctx.conn, "action_plans", plan_id, "Plan")
     plan["reviews"] = rows(ctx.conn, "SELECT reviewer_id, decision, outcome, comment, created_at FROM plan_reviews "
                                      "WHERE plan_id = :p ORDER BY created_at", p=plan["id"])
+    cited = plan.get("simulation_run_ids") or []
+    found = {str(r["id"]): r for r in rows(ctx.conn, "SELECT id, name, model_version, created_at FROM risk_scenarios "
+                                                     "WHERE id = ANY(CAST(:i AS uuid[]))", i=cited)} if cited else {}
+    # Derived on read. A run the author cited may have been removed since (retention); say so, do not hide it.
+    plan["cited_simulations"] = [found.get(i) | {"stored": True} if i in found else {"id": i, "stored": False} for i in cited]
     return plan
 
 

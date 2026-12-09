@@ -78,6 +78,10 @@ class MockProvider:
         "alert": "An alert from rule {rule_id} (version {rule_version}) on asset {asset} has severity {severity} "
                  "and status {status}.",
         "finding": "Finding {vulnerability} on asset {asset} is {status} (match basis: {match_basis}; listed in KEV: {kev_listed}).",
+        "advisory": "Advisory {external_id} (namespace {namespace}) is in the loaded reference data; listed in KEV: {kev_listed}; "
+                    "CVSS score: {cvss_score}. The loaded data is a subset, and this record alone does not say whether you are affected.",
+        "dependency": "According to declared dependencies, {services_count} service(s) rely on asset {asset}, directly or through "
+                      "other services: {services} ({listed} listed). An undeclared dependency is not shown.",
         "control": "Control {control_ref} of {framework} {framework_version} is in the catalog (label: {data_label}). Its "
                    "status is derived from evidence on the Controls page and is not restated here.",
         "obligation": "Obligation {obligation_ref} (version {obligation_version}, kind {kind}) has applicability "

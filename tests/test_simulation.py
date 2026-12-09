@@ -239,7 +239,7 @@ def test_ranking_orders_single_protections_and_matches_separate_paired_runs():
     assert hub["distinguishable_from_next"] is True and spare["distinguishable_from_next"] is None
     assert options.rank(s, **kw) == out                         # reproducible
     assert "per_trial" not in json.dumps(out) and "not a recommendation" in out["disclaimer"]
-    assert "combinations are not searched" in out["search"]
+    assert "combinations are not searched exhaustively" in out["search"]
 
 
 def test_ranking_reports_no_effect_and_indistinguishable_options_instead_of_inventing_an_order():
@@ -279,7 +279,7 @@ def test_ranking_api_records_a_run_and_changes_nothing_else(tenant_a, tenant_b):
     r = tenant_a.post("/simulations/protection-options", body)
     assert r.status_code == 201, r.text
     out = r.json()
-    assert out["model_version"] == "protection-options-1.0" and len(out["options"]) == out["snapshot"]["assets"] >= 2
+    assert out["model_version"] == "protection-options-1.1" and len(out["options"]) == out["snapshot"]["assets"] >= 2
     assert tenant_a.post("/simulations/protection-options", body).json()["options"] == out["options"]
     got = tenant_a.get(f"/simulations/{out['id']}").json()
     assert got["result"]["options"] == out["options"] and got["network_unchanged"] is True
@@ -290,3 +290,76 @@ def test_ranking_api_records_a_run_and_changes_nothing_else(tenant_a, tenant_b):
     assert tenant_a.get(f"/simulations/compare?a={out['id']}&b={plain['id']}").status_code == 422      # a ranking is not a run to compare
     with tenant_a.conn() as c:
         assert {t: scalar(c, f"SELECT count(*) FROM {t}") for t in before} == before                    # noqa: S608
+
+
+def together() -> Snapshot:
+    """Five services each need a, b and d; three need only c. Protecting c is the best single step (3 x 0.3 = 0.9 against
+    5 x 0.3 x 0.49 = 0.735) but the best pair is two of a, b, d (5 x 0.357 = 1.785 against 0.9 + 0.735 = 1.635)."""
+    s = Snapshot()
+    for a in ("a", "b", "c", "d"):
+        s.add_node(a, kind="asset", name=a)
+    for svc in ("x1", "x2", "x3", "x4", "x5"):
+        for a in ("a", "b", "d"):
+            s.add_edge(svc, a, "supported_by")
+    for svc in ("y1", "y2", "y3"):
+        s.add_edge(svc, "c", "supported_by")
+    return s
+
+
+def test_pairs_are_searched_exhaustively_and_the_greedy_sequence_is_labelled_and_can_be_worse():
+    from packages.simulation import options
+    s, kw = together(), dict(trials=3000, seed=5, asset_failure_probability=0.3)
+    pairs = options.rank(s, **kw, set_size=2, greedy_steps=2)
+    assert len(pairs["options"]) == 6 and all(len(o["asset_ids"]) == 2 and o["asset_id"] is None for o in pairs["options"])
+    best = pairs["options"][0]
+    assert set(best["asset_ids"]) <= {"a", "b", "d"} and best["name"].count(" + ") == 1
+    alone = outage.run(s, **kw, protected=best["asset_ids"])
+    assert best["services_down_mean"] == alone["services_down"]["mean"]
+    # Exact: a pair from a, b, d leaves the five services down only when the third fails: 5 x (0.657 - 0.3) = 1.785.
+    assert best["reduction_interval"][0] - 0.05 <= 1.785 <= best["reduction_interval"][1] + 0.05
+    assert best["beyond_sum_of_singles"] > 0.05                      # the two help much more together than their single effects add up to
+    greedy = pairs["greedy"]
+    assert [g["step"] for g in greedy["steps"]] == [1, 2] and greedy["steps"][0]["added_asset_id"] == "c"
+    assert greedy["steps"][1]["reduction"] < best["reduction"]        # greedy took c first and missed the best pair
+    assert "not proven to find the best set" in greedy["method"] and greedy["steps"][0]["runner_up_name"]
+    assert options.rank(s, **kw, set_size=2, greedy_steps=2) == pairs and "_per" not in json.dumps(pairs) and "_added" not in json.dumps(pairs)
+    assert options.rank(s, **kw)["greedy"] is None
+    with pytest.raises(ValueError):
+        options.rank(s, **kw, set_size=3)
+    with pytest.raises(outage.RunTooLarge):
+        options.rank(s, trials=1000, seed=1, asset_failure_probability=0.1, set_size=2, max_node_trials=(4 + 6 + 1) * 4 * 1000 - 1)
+
+
+def test_partly_effective_protection_sits_between_none_and_full_and_stays_paired():
+    s = Snapshot()
+    s.add_node("a", kind="asset")
+    s.add_edge("svc", "a", "supported_by")
+    kw = dict(trials=4000, seed=9, asset_failure_probability=0.4, keep_trials=True)
+    none, half, full = (outage.run(s, **kw, protected=["a"], protection_effectiveness=e) for e in (0.0, 0.5, 1.0))
+    assert none["per_trial"] == outage.run(s, **kw)["per_trial"]                       # effectiveness 0 is no protection at all
+    assert full["services_down"]["mean"] == 0
+    assert all(f <= h <= n for f, h, n in zip(full["per_trial"], half["per_trial"], none["per_trial"], strict=True))   # trial by trial
+    lo, hi = half["services"][0]["p_down_interval"]
+    assert lo <= 0.4 * 0.5 <= hi and half["parameters"]["protection_effectiveness"] == 0.5
+    assert outage.MODEL_VERSION.endswith("1.2") and any("effectiveness the requester chose" in a for a in outage.ASSUMPTIONS)
+    with pytest.raises(ValueError):
+        outage.run(s, trials=10, seed=1, asset_failure_probability=0.1, protection_effectiveness=1.5)
+    old = {"id": "o", "name": "old", "result": {**full, "parameters": {k: v for k, v in full["parameters"].items() if k != "protection_effectiveness"}}}
+    new = {"id": "n", "name": "new", "result": half}
+    assert compare.compare(old, new)["changed_parameters"] == ["protection_effectiveness"]   # a run stored before 1.2 counts as fully effective
+
+
+def test_ranking_api_accepts_pairs_greedy_and_effectiveness(tenant_a):
+    tenant_a.seed()
+    body = {"name": "Pairs with half-effective protection", "asset_failure_probability": 0.2, "trials": 300, "seed": 4,
+            "set_size": 2, "greedy_steps": 2, "protection_effectiveness": 0.5}
+    out = tenant_a.post("/simulations/protection-options", body)
+    assert out.status_code == 201, out.text
+    out = out.json()
+    assert out["parameters"]["protection_effectiveness"] == 0.5 and out["parameters"]["set_size"] == 2
+    assert all(len(o["asset_ids"]) == 2 for o in out["options"]) and len(out["greedy"]["steps"]) == 2
+    assert tenant_a.post("/simulations/protection-options", {**body, "set_size": 3}).status_code == 422
+    assert tenant_a.post("/simulations/protection-options", {**body, "greedy_steps": 6}).status_code == 422
+    run = tenant_a.post("/simulations/outage", {"name": "half effective", "asset_failure_probability": 0.2, "trials": 300, "seed": 4,
+                                                "protected_asset_ids": [tenant_a.asset_id("demo-idp-01")], "protection_effectiveness": 0.5})
+    assert run.status_code == 201 and run.json()["parameters"]["protection_effectiveness"] == 0.5

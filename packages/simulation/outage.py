@@ -12,7 +12,7 @@ from typing import Any
 
 from packages.network_science.snapshot import SNAPSHOT_VERSION, Snapshot
 
-MODEL_VERSION = "dependency-outage-montecarlo-1.1"      # 1.1: assets assumed protected
+MODEL_VERSION = "dependency-outage-montecarlo-1.2"      # 1.1: assets assumed protected; 1.2: protection that works in part
 MAX_TRIALS = 10_000
 MAX_NODE_TRIALS = 2_000_000            # assets x trials in one request
 Z95 = 1.959963984540054
@@ -22,7 +22,8 @@ ASSUMPTIONS = [
     "A service is down when any asset that supports it, or any service it depends on without redundancy, is down.",
     "A redundant dependency degrades the dependent instead of taking it down; redundancy is taken as declared.",
     "No time, recovery, partial capacity or attacker behaviour is modelled.",
-    "An asset assumed protected never fails in the run. That is the mitigation working perfectly, which is an assumption too.",
+    "An asset assumed protected fails less often by the effectiveness the requester chose (1 means never). That number is an "
+    "assumption too, and the same for every protected asset.",
 ]
 
 
@@ -70,7 +71,7 @@ def propagate(hard: dict[str, list[str]], soft: dict[str, list[str]], failed: li
 
 def run(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: float, fixed_failures: list[str] | None = None,
         honor_redundancy: bool = True, max_node_trials: int | None = None, protected: list[str] | None = None,
-        keep_trials: bool = False) -> dict[str, Any]:
+        keep_trials: bool = False, protection_effectiveness: float = 1.0) -> dict[str, Any]:
     fixed = sorted(set(fixed_failures or []))
     shielded = set(protected or [])
     missing = [f for f in fixed if f not in s.nodes] + sorted(p for p in shielded if s.nodes.get(p, {}).get("kind") != "asset")
@@ -78,7 +79,7 @@ def run(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: float
         raise ValueError("a node cannot be both fixed as failed and assumed protected")
     if missing:
         raise KeyError(missing[0])
-    if not 1 <= trials <= MAX_TRIALS or not 0.0 <= asset_failure_probability <= 1.0:
+    if not 1 <= trials <= MAX_TRIALS or not 0.0 <= asset_failure_probability <= 1.0 or not 0.0 <= protection_effectiveness <= 1.0:
         raise ValueError("trials or probability out of range")
     assets = sorted(n for n, a in s.nodes.items() if a["kind"] == "asset")
     services = sorted(n for n, a in s.nodes.items() if a["kind"] == "service")
@@ -93,13 +94,17 @@ def run(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: float
 
     rng = random.Random(seed)                     # noqa: S311  a reproducible simulation, not a secret
     p = asset_failure_probability
+    # A protected asset fails when its draw falls under the reduced chance. Using the asset's one draw for both
+    # cases keeps runs paired: whatever fails with protection also fails without it.
+    p_protected = p * (1.0 - protection_effectiveness)
     down_count = dict.fromkeys(services, 0)
     degraded_count = dict.fromkeys(services, 0)
     per_trial: list[int] = []
     for _ in range(trials):
         # One draw per asset per trial in sorted order, protected or not, so two runs with the same seed see the
         # same failures everywhere else and can be compared trial by trial.
-        failed = fixed + [a for a in assets if (rng.random() < p) and a not in shielded]
+        draws = [(a, rng.random()) for a in assets]
+        failed = fixed + [a for a, u in draws if u < (p_protected if a in shielded else p)]
         down, degraded = propagate(hard, soft, failed) if failed else (set(), set())
         n_down = 0
         for svc in services:
@@ -121,7 +126,7 @@ def run(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: float
         "model_version": MODEL_VERSION, "deterministic": True, "seed": seed, "trials": trials,
         "generator": "Python random.Random (Mersenne Twister), one draw per asset per trial in sorted id order",
         "parameters": {"asset_failure_probability": p, "honor_redundancy": honor_redundancy, "fixed_failures": fixed,
-                       "protected": sorted(shielded)},
+                       "protected": sorted(shielded), "protection_effectiveness": protection_effectiveness},
         "snapshot": {"version": SNAPSHOT_VERSION, "sha256": s.sha256(), "nodes": len(s.nodes), "edges": len(s.edges),
                      "assets": len(assets), "services": len(services)},
         "services": rows,

@@ -186,6 +186,36 @@ its whole duration. The answer queries scan text without an index: at this size 
 no index was added. The cost grows with the number of rows per record kind and has not been measured beyond
 this size.
 
+## Beyond 10,000 assets
+
+Measured on 2026-12-09 on a new 40,000-asset, 400,000-event synthetic tenant (44,000 components, 2,001
+findings, 2,394 alerts), nothing else running. One run each.
+
+| Step | Result |
+|---|---|
+| Import inventory / worker afterwards | 99 s / 42 s |
+| Import events / worker afterwards | 80 s / 88 s |
+| `GET /overview`, `/assets?q=`, `/events?q=` (50 samples) | p50 63 to 70 ms |
+| `GET /alerts`, `/findings`, `/risk/assessments` | p50 25 to 49 ms |
+| Answer queries before the fix below | about 2,200 ms for common words or no match |
+| Answer queries after the fix (timed on the query path, not over HTTP) | 135 to 230 ms |
+
+Two things did not hold at this size:
+
+- **The graph projection of the whole inventory failed.** One `graph.project` message exceeded Neo4j's
+  transaction memory (512 MB heap) on all five attempts and was dead-lettered; the graph held 5,295 nodes
+  and the neighbourhood queries returned 404. The projection writes a tenant in one transaction; it needs
+  batching before a tenant of this size can be projected with this heap. Not fixed. The same error appeared
+  in the 10,000-asset run above while tests shared the database, so that size is close to the limit too.
+- **Answers scanned every event.** Under row-level security PostgreSQL cannot use the full-text index for a
+  word match (the operator is not leakproof, so the tenant filter runs first). The same holds for
+  `GET /events?q=`, which stays fast only because it stops at the first page of matches. Fixed for answers
+  by bounding the work: words are matched among the newest 20,000 events, and events of an asset the
+  question names are found across all time through an ordinary index.
+
+Dependency passages, network measures and simulations refuse a network over 5,000 nodes, so they were not
+exercised at this size.
+
 ## What this does not show
 
 - A realistic deployment: clients on other machines, several tenants competing, longer runs, or

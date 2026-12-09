@@ -23,6 +23,7 @@ from packages.agents import gateway
 from packages.agents.contracts import AgentOutput, AgentRequest, EvidenceItem
 from packages.agents.providers import Provider
 from packages.core.db import rows
+from packages.network_science import snapshot
 
 RETRIEVAL_VERSION = "lexical-1"
 MAX_TERMS = 12
@@ -60,12 +61,6 @@ SOURCES: dict[str, str] = {
         FROM incidents i
         WHERE lower(concat_ws(' ', i.title, i.status, i.severity)) LIKE ANY(:p)
         ORDER BY i.created_at DESC, i.id LIMIT :n""",
-    "event": """
-        SELECT e.id, e.source, e.event_class, e.outcome, e.severity, e.observed_at, s.external_id AS asset,
-               concat_ws(' ', e.source, e.event_class, e.outcome, e.severity, s.external_id) AS hay
-        FROM events e JOIN assets s ON s.id = e.asset_id
-        WHERE lower(concat_ws(' ', e.source, e.event_class, e.outcome, e.severity, s.external_id)) LIKE ANY(:p)
-        ORDER BY e.observed_at DESC, e.id LIMIT :n""",
     # A control's or obligation's status is derived on every read and is deliberately not a passage field.
     "control": """
         SELECT c.id, c.control_ref, c.framework, c.framework_version, c.data_label,
@@ -85,7 +80,29 @@ SOURCES: dict[str, str] = {
         WHERE lower(concat_ws(' ', e.description, e.classification, e.sha256)) LIKE ANY(:p)
         ORDER BY e.created_at DESC, e.id LIMIT :n""",
 }
-KIND_ORDER = {k: i for i, k in enumerate(("incident", "alert", "finding", "asset", "control", "obligation", "evidence", "event"))}
+# Events are too many to scan, and under row-level security PostgreSQL cannot use the full-text index for a word match
+# (the operator is not leakproof, so the tenant filter runs first). So events are found in two bounded ways: by whole
+# words among the newest EVENT_WORD_WINDOW events, and, across all time, by the assets the question matched (an
+# ordinary index). :w is the question's words as one quoted, or-joined search string; :assets are ids the asset query
+# just returned, never caller input.
+EVENT_WORD_WINDOW = 20_000
+_EVENT_COLS = "e.id, e.source, e.event_class, e.outcome, e.severity, e.observed_at, e.asset_id, e.event_id, e.attributes"
+_EVENT = """
+    SELECT e.id, e.source, e.event_class, e.outcome, e.severity, e.observed_at, s.external_id AS asset,
+           concat_ws(' ', e.source, e.event_class, e.outcome, e.severity, s.external_id, e.event_id, e.attributes::text) AS hay
+    FROM {src} e JOIN assets s ON s.id = e.asset_id """
+EVENTS_BY_WORD = (f"WITH recent AS MATERIALIZED (SELECT {_EVENT_COLS}, e.search FROM events e "
+                  f"ORDER BY e.observed_at DESC, e.id LIMIT {EVENT_WORD_WINDOW})" + _EVENT.format(src="recent")
+                  + "WHERE e.search @@ websearch_to_tsquery('simple', :w) ORDER BY e.observed_at DESC, e.id LIMIT :n")
+EVENTS_BY_ASSET = (_EVENT.format(src="events")
+                   + "WHERE e.asset_id = ANY(CAST(:assets AS uuid[])) ORDER BY e.observed_at DESC, e.id LIMIT :n")
+# Shared reference data, not tenant data. Matched only on an exact identifier from the question (indexed), never by words.
+ADVISORY = """
+    SELECT v.id, v.external_id, v.namespace, v.kev_listed, v.cvss_score, v.external_id AS hay
+    FROM vulnerabilities v WHERE v.external_id = ANY(:ids) ORDER BY v.external_id LIMIT :n"""
+MAX_DEPENDENTS_LISTED = 10
+KIND_ORDER = {k: i for i, k in enumerate(("incident", "alert", "finding", "asset", "dependency", "advisory", "control", "obligation",
+                                          "evidence", "event"))}
 OWN_ID = {"asset": "external_id", "alert": "rule_id", "finding": "vulnerability", "control": "control_ref",
           "obligation": "obligation_ref"}   # the field that names the record itself
 
@@ -113,11 +130,44 @@ def terms_of(question: str) -> list[str]:
 
 
 def _data(kind: str, r: dict[str, Any]) -> dict[str, Any]:
-    d = {k: v for k, v in r.items() if k not in ("id", "hay") and v is not None}
+    d = {k: (float(v) if k == "cvss_score" else v) for k, v in r.items() if k not in ("id", "hay") and v is not None}
     for k in ("observed_at", "collected_at"):
         if k in d:
             d[k] = d[k].isoformat()
     return d
+
+
+def _dependencies(conn: Connection, named_assets: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
+    """For each asset the question names: the services that rely on it, directly or through other services,
+    according to declared dependencies. Read from PostgreSQL on the tenant connection, like every network measure."""
+    if not named_assets:
+        return [], False
+    try:
+        snap = snapshot.load(conn, max_nodes=snapshot.MAX_NODES, max_edges=snapshot.MAX_EDGES)
+    except snapshot.SnapshotTooLarge:
+        return [], True
+    dependents: dict[str, list[str]] = {}
+    for src, dst, _ in snap.edges:                       # src relies on dst
+        dependents.setdefault(dst, []).append(src)
+    out = []
+    for p in named_assets:
+        start = p["id"].split(":", 1)[1]
+        if start not in snap.nodes:
+            continue
+        seen: set[str] = set()
+        stack = [start]
+        while stack:
+            for d in dependents.get(stack.pop(), ()):
+                if d not in seen:
+                    seen.add(d)
+                    stack.append(d)
+        names = sorted(str(snap.nodes[n]["external_id"]) for n in seen if snap.nodes[n]["kind"] == "service")
+        out.append({"id": f"dependency:{start}", "kind": "dependency", "matched_terms": p["matched_terms"], "score": p["score"],
+                    "named_by_question": True,
+                    "data": {"asset": p["data"]["external_id"], "services_count": len(names),
+                             "services": ", ".join(names[:MAX_DEPENDENTS_LISTED]) or "none",
+                             "listed": min(len(names), MAX_DEPENDENTS_LISTED)}})
+    return out, False
 
 
 def retrieve(conn: Connection, question: str) -> dict[str, Any]:
@@ -125,12 +175,29 @@ def retrieve(conn: Connection, question: str) -> dict[str, Any]:
     if not terms:
         return {"terms": [], "unmatched_terms": [], "passages": [], "candidates_limited": []}
     patterns = [f"%{t}%" for t in terms]
-    found, limited = [], []
-    for kind, sql in SOURCES.items():
-        got = rows(conn, sql, p=patterns, n=PER_SOURCE)
-        if len(got) == PER_SOURCE:
+    found: list[dict[str, Any]] = []
+    limited: list[str] = []
+    seen_events: set[Any] = set()
+
+    def results() -> Any:
+        asset_ids: list[str] = []
+        for kind, sql in SOURCES.items():
+            got = rows(conn, sql, p=patterns, n=PER_SOURCE)
+            if kind == "asset":
+                asset_ids = [str(r["id"]) for r in got]
+            yield kind, got
+        yield "event", rows(conn, EVENTS_BY_WORD, w=" or ".join(f'"{t}"' for t in terms), n=PER_SOURCE)
+        if asset_ids:
+            yield "event", rows(conn, EVENTS_BY_ASSET, assets=asset_ids, n=PER_SOURCE)
+
+    for kind, got in results():
+        if len(got) == PER_SOURCE and kind not in limited:
             limited.append(kind)
         for r in got:
+            if kind == "event":
+                if r["id"] in seen_events:
+                    continue
+                seen_events.add(r["id"])
             hay = (r["hay"] or "").lower()
             matched = [t for t in terms if t in hay]
             if matched:
@@ -138,9 +205,19 @@ def retrieve(conn: Connection, question: str) -> dict[str, Any]:
                 named = str(r.get(OWN_ID.get(kind, ""), "")).lower() in terms
                 found.append({"id": f"{kind}:{r['id']}", "kind": kind, "matched_terms": matched,
                               "score": len(matched) + (1 if named else 0), "named_by_question": named, "data": _data(kind, r)})
+    # Identifiers in the question, as advisories write them (upper case). Words are never matched against reference data.
+    ids = [t.upper() for t in terms if "-" in t and any(c.isdigit() for c in t)]
+    for r in rows(conn, ADVISORY, ids=ids, n=PER_SOURCE) if ids else []:
+        found.append({"id": f"advisory:{r['id']}", "kind": "advisory", "matched_terms": [r["external_id"].lower()], "score": 2,
+                      "named_by_question": True, "data": _data("advisory", r)})
+    deps, too_large = _dependencies(conn, [p for p in found if p["kind"] == "asset" and p["named_by_question"]])
+    found += deps
+    if too_large:
+        limited.append("dependency (network over the request limit; not read)")
     passages = select(found)
     hit = {t for p in passages for t in p["matched_terms"]}
     return {"terms": terms, "unmatched_terms": [t for t in terms if t not in hit], "passages": passages,
+            "event_word_window": EVENT_WORD_WINDOW,
             "matching_records": len(found), "candidates_limited": limited}
 
 
@@ -168,10 +245,14 @@ def answer(conn: Connection, tenant_id: str, actor_id: str, question: str, provi
     found = retrieve(conn, question)
     base = {"retrieval": {"method": RETRIEVAL_VERSION, "terms": found["terms"], "unmatched_terms": found["unmatched_terms"],
                           "matching_records": found.get("matching_records", 0), "passages_used": len(found["passages"]),
-                          "candidates_limited": found["candidates_limited"]},
+                          "candidates_limited": found["candidates_limited"],
+                          "event_word_window": found.get("event_word_window", EVENT_WORD_WINDOW)},
             "passages": found["passages"], "provider": provider.name, "model": provider.model, "claims": [],
             "note": "Matching is by words in the question, over assets, alerts, findings, incidents, controls, obligations, evidence and "
-                    "events of this tenant. An answer lists what matching records say. It is not a conclusion and nothing acts on it."}
+                    "events of this tenant, plus loaded advisories and declared dependencies when the question names one. "
+                    "Events are matched by whole words among the newest "
+                    f"{EVENT_WORD_WINDOW:,} only, and across all time for an asset the question names. "
+                    "An answer lists what matching records say. It is not a conclusion and nothing acts on it."}
 
     def abstain(reason: str, problems: list[str] | None = None) -> dict[str, Any]:
         return {"status": "abstained", "reason": reason, "problems": problems or [], **base}

@@ -305,7 +305,7 @@ try {
   await page.getByLabel("Trials").fill("200");
   await page.getByRole("button", { name: "Run what-if" }).click();
   const outage = page.getByTestId("outage-result");
-  await outage.getByText(/200 trials, seed 1, model dependency-outage-montecarlo-1\.1/).waitFor();
+  await outage.getByText(/200 trials, seed 1, model dependency-outage-montecarlo-1\.2/).waitFor();
   await outage.getByText(/Not a prediction/).waitFor();
   await outage.getByRole("cell", { name: "Customer Portal (synthetic)" }).waitFor();
   await page.getByRole("table", { name: "Recorded simulation runs" }).getByRole("cell", { name: "Random asset outage what-if" }).waitFor();
@@ -326,7 +326,7 @@ try {
   const ranking = page.getByTestId("protection-ranking");
   await ranking.getByText(/Not a prediction and not a recommendation to act/).waitFor();
   await ranking.getByRole("table", { name: "Single protections ranked" }).getByRole("cell", { name: "Demo web server 01" }).waitFor();
-  await ranking.getByText(/combinations are not searched/).waitFor();
+  await ranking.getByText(/combinations are not searched exhaustively/).waitFor();
   await shot("07e-ranking");
 
   step("audit chain verifies");

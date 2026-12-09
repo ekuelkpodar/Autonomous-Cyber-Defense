@@ -3,11 +3,14 @@
 Status: first slice (M4.1). Tested on small hand-checked networks and the demo tenant. No model here has
 been calibrated against real outages, and none should be read as a forecast.
 
-## The model (`dependency-outage-montecarlo-1.1`)
+## The model (`dependency-outage-montecarlo-1.2`)
 
 Input: the tenant's dependency snapshot (see [network-science.md](network-science.md)), a chance that an
 asset is down, a number of trials and a seed. Optionally, nodes fixed as failed in every trial and,
-since 1.1, assets assumed protected, which never fail in the run.
+since 1.1, assets assumed protected. Since 1.2 the requester also sets how well protection works, from 0 to 1
+(default 1: a protected asset never fails). A protected asset fails when its draw falls under the chance
+multiplied by one minus that number; it uses the asset's one draw, so runs stay paired and whatever fails
+with protection also fails without it. The number is one assumption for all protected assets.
 
 Each trial:
 
@@ -72,22 +75,29 @@ Timing, one run on the development container: 1,600 assets, 1,250 trials (the fu
 
 ## Not built
 
-Correlated failures, per-asset probabilities, recovery time, cost, partly effective mitigations,
+Correlated failures, per-asset probabilities, per-asset effectiveness, recovery time, cost,
 more than two runs side by side, sensitivity analysis, percolation thresholds, any attack-path or adversary model, and
 any digital twin beyond the snapshot digest.
 
-## Ranking single protections
+## Ranking protections
 
-`POST /api/v1/simulations/protection-options` (model `protection-options-1.0`) assumes each asset protected in
+`POST /api/v1/simulations/protection-options` (model `protection-options-1.1`) assumes each asset, or each pair of assets, protected in
 turn, reruns the outage what-if with the same seed, and orders the assets by how much the mean number of
 services down per trial falls. Because the seed is shared, each option sees exactly the baseline's failures
 minus that asset's, so the per-trial difference is never negative.
 
-- **Search:** exhaustive over single assets (at most 200 candidates, and at most 2,000,000 asset-trials in
-  all; over that it is refused). Combinations are not searched, and two protections do not simply add up.
+- **Search:** exhaustive over single assets or over pairs (at most 200 options, and at most 2,000,000
+  asset-trials in all; over that it is refused). For a pair the result also shows how far it is from the sum
+  of its two single effects, because protections do not simply add up.
+- **Greedy sequence (optional, up to 5 steps):** at each step the single asset that helps most, given those
+  already taken, is added. It is labelled as greedy: it is not proven to find the best set, and a test shows
+  a network where it misses the best pair. Each step names the runner-up and whether the two can be told apart.
 - **Objective:** mean services down per trial. No cost, effort or criticality is weighed.
 - **Uncertainty:** a 95% normal-approximation interval on the paired difference. In a check over 200 seeds
   on a network with known answers the interval covered the exact value 94 to 96.5% of the time. Each option
   also says whether it is distinguishable from the next one; where it is not, the order means nothing.
-- **What it is not:** a recommendation or a prediction. "Protected" is a mitigation that works perfectly. It
-  creates no plan and changes no score or alert. The ranking is recorded like any run.
+- **What it is not:** a recommendation or a prediction. How well protection works is the requester's assumption.
+  It creates no plan and changes no score or alert. The ranking is recorded like any run.
+- **Citing it in a plan:** a person who drafts a plan can name up to 10 recorded runs as context. The list is
+  covered by the approval digest, so a reviewer approves it with the rest. The policy decision does not read
+  it, a run from another tenant makes the plan invalid, and no run creates, changes or approves a plan.

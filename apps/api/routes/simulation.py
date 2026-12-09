@@ -40,7 +40,7 @@ def run_outage(body: OutageSimulationCreate, ctx: Ctx = Depends(get_ctx, scope="
     try:
         result = outage.run(snap, trials=body.trials, seed=body.seed, asset_failure_probability=body.asset_failure_probability,
                             fixed_failures=body.fixed_failure_ids, protected=body.protected_asset_ids,
-                            honor_redundancy=body.honor_redundancy,
+                            honor_redundancy=body.honor_redundancy, protection_effectiveness=body.protection_effectiveness,
                             max_node_trials=outage.MAX_NODE_TRIALS)
     except outage.RunTooLarge as e:
         raise ApiError(413, "simulation_too_large",
@@ -71,11 +71,12 @@ def rank_protection_options(body: ProtectionOptionsCreate, ctx: Ctx = Depends(ge
     try:
         result = options.rank(snap, trials=body.trials, seed=body.seed, asset_failure_probability=body.asset_failure_probability,
                               fixed_failures=body.fixed_failure_ids, candidates=body.candidate_asset_ids,
-                              honor_redundancy=body.honor_redundancy, max_node_trials=outage.MAX_NODE_TRIALS)
+                              honor_redundancy=body.honor_redundancy, max_node_trials=outage.MAX_NODE_TRIALS, set_size=body.set_size,
+                              greedy_steps=body.greedy_steps, protection_effectiveness=body.protection_effectiveness)
     except outage.RunTooLarge as e:
         raise ApiError(413, "simulation_too_large",
                        f"Ranking needs {e.node_trials} asset-trials, over the limit of {outage.MAX_NODE_TRIALS} for a request (and at most "
-                       f"{options.MAX_CANDIDATES} candidates). Use fewer trials or name the candidates. Nothing was computed.",
+                       f"{options.MAX_CANDIDATES} options). Use fewer trials, name fewer candidates or rank single assets. Nothing was computed.",
                        {"asset_trials": e.node_trials, "limit": outage.MAX_NODE_TRIALS}) from e
     row = one(ctx.conn, """INSERT INTO risk_scenarios (tenant_id, name, request, result, model_version, actor_id)
                            VALUES (:t, :n, CAST(:rq AS jsonb), CAST(:rs AS jsonb), :mv, :a) RETURNING id, created_at""",

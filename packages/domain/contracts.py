@@ -172,6 +172,7 @@ class PlanCreate(Strict):
     target_asset_ids: list[Uuid] = Field(min_length=1, max_length=50)
     rationale: str = Field(min_length=10, max_length=5000)
     supporting_evidence_ids: list[Uuid] = Field(default=[], max_length=100)
+    simulation_run_ids: list[Uuid] = Field(default=[], max_length=10)    # recorded what-ifs the author cites as context
     expected_outcome: str = Field(min_length=5, max_length=2000)
     rollback_description: str = Field(min_length=5, max_length=2000)
     idempotency_key: str = Field(min_length=8, max_length=200)
@@ -209,6 +210,7 @@ class OutageSimulationCreate(Strict):
     seed: int = Field(default=0, ge=0, le=2**31 - 1)
     fixed_failure_ids: list[Uuid] = Field(default_factory=list, max_length=20)
     protected_asset_ids: list[Uuid] = Field(default_factory=list, max_length=20)
+    protection_effectiveness: float = Field(default=1.0, ge=0.0, le=1.0)   # 1: a protected asset never fails
     honor_redundancy: bool = True
 
 
@@ -221,6 +223,9 @@ class ProtectionOptionsCreate(Strict):
     fixed_failure_ids: list[Uuid] = Field(default_factory=list, max_length=20)
     candidate_asset_ids: list[Uuid] = Field(default_factory=list, max_length=200)   # empty: every asset in the network
     honor_redundancy: bool = True
+    set_size: Literal[1, 2] = 1                                      # rank single assets or pairs, exhaustively
+    greedy_steps: int = Field(default=0, ge=0, le=5)                 # also build a set one asset at a time (not proven best)
+    protection_effectiveness: float = Field(default=1.0, ge=0.0, le=1.0)
 
 
 class RuleReplay(Strict):

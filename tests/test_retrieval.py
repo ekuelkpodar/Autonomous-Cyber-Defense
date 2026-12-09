@@ -128,6 +128,11 @@ def test_permissions_and_limits(tenant_a):
 def test_retrieval_queries_are_constants_bound_only_to_patterns_and_a_limit():
     for sql in retrieval.SOURCES.values():
         assert sql.count(":p") == 1 and sql.count(":n") == 1 and "{" not in sql and "%" not in sql
+    for sql, name in ((retrieval.EVENTS_BY_WORD, ":w"), (retrieval.EVENTS_BY_ASSET, ":assets")):
+        assert sql.count(name) == 1 and sql.count(":n") == 1 and "LIKE" not in sql and "{" not in sql and "%" not in sql
+    assert f"LIMIT {retrieval.EVENT_WORD_WINDOW}" in retrieval.EVENTS_BY_WORD      # the word match never walks the whole table
+    a = retrieval.ADVISORY
+    assert a.count(":ids") == 1 and a.count(":n") == 1 and "LIKE" not in a and "{" not in a      # exact identifiers only
 
 
 def test_many_records_of_one_kind_do_not_crowd_out_the_record_the_question_names():
@@ -149,3 +154,33 @@ def test_controls_and_obligations_are_sources_and_no_status_is_restated(tenant_a
     assert "Obligation SYN-POLICY-1" in text["obligation"] and "synthetic" in text["control"]
     assert all("status" not in p["data"] for p in out["passages"] if p["kind"] in ("control", "obligation"))
     assert "inventory" in ask(tenant_a, "who reviews the inventory").json()["retrieval"]["terms"]   # matches a control's title
+
+
+def test_a_named_advisory_and_the_declared_dependents_of_a_named_asset_are_sources(tenant_a, tenant_b):
+    tenant_a.seed()
+    out = ask(tenant_a, "What about FIXTURE-ADV-0001 and demo-idp-01?").json()
+    assert out["status"] == "answered", out
+    text = {c["citations"][0].split(":")[0]: c["text"] for c in out["claims"]}
+    assert "Advisory FIXTURE-ADV-0001 (namespace synthetic)" in text["advisory"] and "does not say whether you are affected" in text["advisory"]
+    # demo-idp-01 supports the identity service, and the customer portal depends on that service.
+    assert "2 service(s) rely on asset demo-idp-01" in text["dependency"] and "svc-customer-portal, svc-identity" in text["dependency"]
+    assert "undeclared dependency is not shown" in text["dependency"]
+    dep = next(p for p in out["passages"] if p["kind"] == "dependency")
+    assert dep["id"] == "dependency:" + tenant_a.asset_id("demo-idp-01")
+    # A word never matches reference data, and another tenant gets no dependency passage for an asset it does not have.
+    assert all(p["kind"] != "advisory" for p in ask(tenant_a, "synthetic advisory vulnerability").json()["passages"])
+    other = ask(tenant_b, "FIXTURE-ADV-0001 demo-idp-01").json()
+    assert {p["kind"] for p in other["passages"]} == {"advisory"}          # shared reference data only; none of tenant A's records
+
+
+def test_events_are_found_by_whole_words_and_by_the_asset_the_question_names(tenant_a):
+    tenant_a.seed()
+    by_word = ask(tenant_a, "authentication failure").json()
+    assert {p["kind"] for p in by_word["passages"]} >= {"event"}
+    by_asset = ask(tenant_a, "demo-workstation-01").json()
+    events = [p for p in by_asset["passages"] if p["kind"] == "event"]
+    assert events and all(p["data"]["asset"] == "demo-workstation-01" for p in events)
+    odd = ask(tenant_a, 'x" or "authentication').json()                    # quotes and operators in a question are not search syntax
+    assert odd["retrieval"]["terms"] == ["authentication"]
+    assert by_word["retrieval"]["event_word_window"] == 20_000 and "newest 20,000" in by_word["note"]
+    assert "attributes" not in json.dumps(by_word["passages"])               # attribute text is matched on, never passed on

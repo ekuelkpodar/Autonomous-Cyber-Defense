@@ -42,7 +42,9 @@ def approval_digest(plan: dict[str, Any]) -> str:
     return sha256_json({k: p[k] for k in (
         "id", "tenant_id", "action_type", "registry_version", "target_asset_ids", "rationale",
         "supporting_evidence_ids", "preconditions", "expected_outcome", "rollback_description",
-        "scope_hash", "policy_version", "requested_by", "expires_at")} | {"simulation": sim})
+        "scope_hash", "policy_version", "requested_by", "expires_at")} | {"simulation": sim}
+        # Only present when the author cited a run, so the digest of every plan without one is what it always was.
+        | ({"simulation_run_ids": p["simulation_run_ids"]} if p.get("simulation_run_ids") else {}))
 
 
 def _targets(conn: Connection, ids: list[str]) -> list[dict[str, Any]]:
@@ -97,7 +99,9 @@ def _expire_if_needed(conn: Connection, tenant_id: str, plan: dict[str, Any], ac
 
 def create_plan(conn: Connection, tenant_id: str, actor_id: str, role: str, body: PlanCreate) -> tuple[dict[str, Any], bool]:
     """Returns (plan, created). Re-submitting the same idempotency key returns the same plan."""
-    request_hash = sha256_json(body.model_dump(mode="json", exclude={"expires_in_minutes"}))
+    cited = sorted(set(body.simulation_run_ids))
+    # A plan that cites nothing hashes as it did before the field existed, so an old idempotency key still matches.
+    request_hash = sha256_json(body.model_dump(mode="json", exclude={"expires_in_minutes"} | (set() if cited else {"simulation_run_ids"})))
     existing = one(conn, "SELECT * FROM action_plans WHERE idempotency_key = :k", k=body.idempotency_key)
     if existing:
         if existing["provenance"].get("request_hash") != request_hash:
@@ -108,16 +112,18 @@ def create_plan(conn: Connection, tenant_id: str, actor_id: str, role: str, body
     row = one(conn, """
         INSERT INTO action_plans (tenant_id, incident_id, action_type, registry_version, target_asset_ids,
            rationale, supporting_evidence_ids, preconditions, expected_outcome, scope_hash, policy_version,
-           requested_by, approval_requirements, expires_at, idempotency_key, rollback_description, state, provenance)
+           requested_by, approval_requirements, expires_at, idempotency_key, rollback_description, state, provenance,
+           simulation_run_ids)
         VALUES (:t, :inc, :at, :rv, CAST(:tg AS jsonb), :ra, CAST(:ev AS jsonb), CAST(:pre AS jsonb), :eo, :sh, :pv,
-           :rb, '{}'::jsonb, :exp, :ik, :rd, 'DRAFT', CAST(:prov AS jsonb))
+           :rb, '{}'::jsonb, :exp, :ik, :rd, 'DRAFT', CAST(:prov AS jsonb), CAST(:sims AS jsonb))
         ON CONFLICT (tenant_id, idempotency_key) DO NOTHING RETURNING *""",
               t=tenant_id, inc=body.incident_id, at=body.action_type, rv=REGISTRY_VERSION, tg=jdump(target_ids),
               ra=body.rationale, ev=jdump(sorted(set(body.supporting_evidence_ids))),
               pre=jdump(list(action.preconditions) if action else []), eo=body.expected_outcome,
               sh=scope_hash(tenant_id, body.action_type, target_ids), pv=POLICY_VERSION, rb=actor_id,
               exp=datetime.now(UTC) + timedelta(minutes=body.expires_in_minutes), ik=body.idempotency_key,
-              rd=body.rollback_description, prov=jdump({"request_hash": request_hash, "mode": "simulation-only"}))
+              rd=body.rollback_description, prov=jdump({"request_hash": request_hash, "mode": "simulation-only"}),
+              sims=jdump(cited))
     if row is None:  # concurrent duplicate submission
         return one(conn, "SELECT * FROM action_plans WHERE idempotency_key = :k", k=body.idempotency_key) or {}, False
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="plan.draft", object_type="action_plan",
@@ -129,6 +135,9 @@ def create_plan(conn: Connection, tenant_id: str, actor_id: str, role: str, body
     if ev_count != len(row["supporting_evidence_ids"]):
         return _transition(conn, tenant_id, row, "INVALID", actor_id,
                            "supporting evidence not found in tenant", "deny"), True
+    if cited and scalar(conn, "SELECT count(*) FROM risk_scenarios WHERE id = ANY(CAST(:i AS uuid[]))", i=cited) != len(cited):
+        return _transition(conn, tenant_id, row, "INVALID", actor_id, "cited simulation run not found in tenant", "deny"), True
+    # A cited run is context for people. The policy decision below does not read it.
     decision = _policy(conn, tenant_id, row, role)
     if not decision.allow:
         return _transition(conn, tenant_id, row, "DENIED", actor_id, f"{decision.rule}: {decision.reason}",

@@ -816,6 +816,13 @@
       "title": "Protected Asset Ids",
       "type": "array"
      },
+     "protection_effectiveness": {
+      "default": 1.0,
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Protection Effectiveness",
+      "type": "number"
+     },
      "seed": {
       "default": 0,
       "maximum": 2147483647.0,
@@ -887,6 +894,16 @@
       "minLength": 5,
       "title": "Rollback Description",
       "type": "string"
+     },
+     "simulation_run_ids": {
+      "default": [],
+      "items": {
+       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+       "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Simulation Run Ids",
+      "type": "array"
      },
      "supporting_evidence_ids": {
       "default": [],
@@ -1039,6 +1056,13 @@
       "title": "Fixed Failure Ids",
       "type": "array"
      },
+     "greedy_steps": {
+      "default": 0,
+      "maximum": 5.0,
+      "minimum": 0.0,
+      "title": "Greedy Steps",
+      "type": "integer"
+     },
      "honor_redundancy": {
       "default": true,
       "title": "Honor Redundancy",
@@ -1050,11 +1074,27 @@
       "title": "Name",
       "type": "string"
      },
+     "protection_effectiveness": {
+      "default": 1.0,
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Protection Effectiveness",
+      "type": "number"
+     },
      "seed": {
       "default": 0,
       "maximum": 2147483647.0,
       "minimum": 0.0,
       "title": "Seed",
+      "type": "integer"
+     },
+     "set_size": {
+      "default": 1,
+      "enum": [
+       1,
+       2
+      ],
+      "title": "Set Size",
       "type": "integer"
      },
      "trials": {

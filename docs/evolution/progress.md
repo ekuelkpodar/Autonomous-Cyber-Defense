@@ -2,20 +2,40 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
-## Continuation record (state after the tenth entry)
+## Continuation record (state after the eleventh entry)
 
-Verified on the last commit: see the tenth entry. 23 capabilities fixture-only, 77 planned. Next, in order:
+Verified on the last commit (2026-12-09): lint clean, 301 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned. Next, in order:
 
-1. Combinations of protections (pairs, then a stated greedy search) and partly effective mitigations in the
-   outage model; a record that links a ranking to a plan a person writes (M7), with no execution path.
-2. Rules over the stored network events beyond relaying (needs labelled data or an owner-chosen pattern).
-3. Split background validation into bounded steps so it does not hold one transaction for minutes.
-4. Retrieval: reference advisories and graph paths as sources; measure beyond 10,000 assets.
-5. M1.2 alignment review and M5 catalogue import stay blocked on decision D-1.
+1. **Batch the graph projection.** At 40,000 assets one whole-tenant `graph.project` message exceeds Neo4j's
+   transaction memory and is dead-lettered (`docs/performance.md`, Beyond 10,000 assets). Project in bounded
+   batches, keep reconciliation exact, re-measure at 40,000.
+2. Per-asset protection effectiveness and cost in the ranking; rankings of three or more only if asked for.
+3. Sensor import beyond 5,000 lines from the console (today: the script).
+4. Bound or index the word match of assets, alerts and findings before tenants much larger than 40,000 assets.
 
-Open owner decisions D-1 to D-8 are unchanged (`implementation-roadmap.md`). One new choice was made by
-default and can be reversed: the first rule over sensor events only relays the sensor's own high or
-critical alert (`sensor-high-severity`).
+Waiting on the owner: D-1 to D-8 as before; **D-9** (how background validation may be split) and **D-10**
+(which pattern the first interpreting rule over network or file events should detect), both in
+`implementation-roadmap.md`.
+
+## 2026-12-09 (eleventh entry): pairs and partial protection, plans citing runs, more answer sources, 40,000-asset run
+
+**Done**
+
+- Outage model 1.2: protection that works in part (one assumed number; same draw, so runs stay paired).
+- Ranking 1.1: exhaustive over pairs as well as single assets, with the distance from the sum of the single
+  effects; an optional greedy sequence labelled as not proven best (a test shows it missing the best pair).
+- Migration 0021: a plan's author can cite recorded what-if runs. The citation is inside the approval
+  digest (only when present, so earlier digests hold), the policy decision does not read it, and a run of
+  another tenant makes the plan invalid.
+- Answers read a loaded advisory named exactly in the question and the declared dependents of a named asset.
+- 40,000-asset run: answers took about 2.2 s because every event was scanned; under RLS the full-text
+  index cannot be used. Bounded to the newest 20,000 events plus an indexed lookup by named asset: 135 to
+  230 ms.
+
+**Found, not fixed**: the whole-tenant graph projection fails on Neo4j transaction memory at 40,000 assets.
+
+**Not built, needs a decision**: splitting background validation (D-9); a rule that interprets network
+events (D-10).
 
 ## 2026-12-08 (tenth entry): relay rule, sensor import page, more answer sources, timings, protection ranking
 
