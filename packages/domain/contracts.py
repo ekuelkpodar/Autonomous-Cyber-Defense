@@ -235,6 +235,7 @@ class ProtectionOptionsCreate(Strict):
     # The requester's assumed cost of protecting an asset, in a unit of their choosing. Never read from anywhere else.
     assumed_cost_by_asset: dict[Uuid, AssumedCost] = Field(default_factory=dict, max_length=200)
     order_by: Literal["reduction", "reduction_per_cost"] = "reduction"
+    cost_budget: AssumedCost | None = None      # only sets whose assumed cost fits are ranked; needs a cost for every candidate
 
 
 class RuleReplay(Strict):

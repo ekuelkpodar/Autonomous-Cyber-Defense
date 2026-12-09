@@ -282,7 +282,7 @@ def test_a_plan_can_cite_what_if_runs_as_context_and_nothing_else_changes(tenant
     assert cited["simulation_run_ids"] == [ranking["id"]] and plain["simulation_run_ids"] == []
     assert cited["policy_decision"] == plain["policy_decision"]                   # the policy decision does not read a citation
     detail = tenant_a.get(f"/plans/{cited['id']}").json()
-    assert detail["cited_simulations"] == [{"id": ranking["id"], "name": "Which asset matters", "model_version": "protection-options-1.2",
+    assert detail["cited_simulations"] == [{"id": ranking["id"], "name": "Which asset matters", "model_version": "protection-options-1.3",
                                             "created_at": detail["cited_simulations"][0]["created_at"], "stored": True}]
     # The reviewer approves the citation with the rest: the digest covers it, and a plan without one keeps its old digest.
     with tenant_a.conn() as c:

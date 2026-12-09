@@ -187,7 +187,7 @@ export function OutageSimulation({ me }: { me: Me }) {
     setCostError("");
     act.run(async () => {
       setRanking(await api("/simulations/protection-options", { method: "POST", body: {
-        assumed_cost_by_asset: cost, protection_effectiveness_by_asset: eff, order_by: fd.get("order_by"),
+        assumed_cost_by_asset: cost, protection_effectiveness_by_asset: eff, order_by: fd.get("order_by"), cost_budget: fd.get("budget") ? Number(fd.get("budget")) : null,
         name: `${fd.get("name")} (ranking)`, asset_failure_probability: Number(fd.get("p")) / 100, trials: Number(fd.get("trials")), seed: Number(fd.get("seed")),
         protection_effectiveness: Number(fd.get("eff")) / 100, set_size: Number(fd.get("set_size")), greedy_steps: Number(fd.get("greedy")) } }));
       runs.reload();
@@ -213,6 +213,7 @@ export function OutageSimulation({ me }: { me: Me }) {
             <textarea name="costs" rows={3} placeholder="demo-idp-01, 5, 50" /></label>
           <label>Ranking ordered by<select name="order_by" defaultValue="reduction"><option value="reduction">reduction</option>
             <option value="reduction_per_cost">reduction per unit of your assumed cost (needs a cost for every asset)</option></select></label>
+          <label>Ranking: budget in your cost unit (optional; needs a cost for every asset)<input name="budget" type="number" min={0} step="any" /></label>
           {costError && <div className="banner" role="alert">{costError}</div>}
           <button className="primary" disabled={act.busy}>Run what-if</button>
           <button type="button" disabled={act.busy} onClick={(e) => rankOptions(e.currentTarget.form)}>Rank single protections</button>
@@ -256,18 +257,18 @@ export function OutageSimulation({ me }: { me: Me }) {
               <h3>{ranking.name}</h3>
               <div className="banner" role="note">{ranking.disclaimer}</div>
               <p className="muted small">Each asset in turn is assumed protected and the what-if is rerun with the same seed ({ranking.seed}, {ranking.trials} trials). Without any protection, {ranking.baseline.services_down.mean} service(s) are down per trial on average. Objective: {ranking.objective} Search: {ranking.search}.</p>
-              <Table caption="Single protections ranked" rows={ranking.options.map((o: any) => ({ ...o, id: o.asset_id }))} cols={[
+              <Table caption="Single protections ranked" rows={ranking.options.map((o: any) => ({ ...o, id: o.asset_ids.join("+") }))} cols={[
                 { h: "Rank", r: (o: any) => o.rank }, { h: "Assumed protected", r: (o: any) => o.name ?? o.external_id },
                 { h: "Fewer services down per trial", r: (o: any) => (o.trials_changed === 0 ? "no effect in these trials" : `${o.reduction} (${o.reduction_interval[0]} to ${o.reduction_interval[1]})`) },
                 { h: "Trials it changed", r: (o: any) => o.trials_changed },
                 { h: "Your assumed cost", r: (o: any) => o.assumed_cost ?? "not stated" },
                 { h: "Reduction per unit of cost", r: (o: any) => o.reduction_per_cost ?? "—" },
                 { h: "Clearly ahead of the next?", r: (o: any) => (o.distinguishable_from_next === null ? "—" : o.distinguishable_from_next ? "yes" : "no: order not meaningful") }]} />
-              <p className="muted small">{ranking.interval} Protection is assumed to work {Math.round(ranking.parameters.protection_effectiveness * 100)}% of the time{Object.keys(ranking.parameters.protection_effectiveness_by_asset ?? {}).length ? `, except on ${Object.keys(ranking.parameters.protection_effectiveness_by_asset).length} asset(s) where you stated another figure` : ""}. Costs are the numbers you entered; the platform holds no cost data.</p>
+              <p className="muted small">{ranking.interval} Protection is assumed to work {Math.round(ranking.parameters.protection_effectiveness * 100)}% of the time{Object.keys(ranking.parameters.protection_effectiveness_by_asset ?? {}).length ? `, except on ${Object.keys(ranking.parameters.protection_effectiveness_by_asset).length} asset(s) where you stated another figure` : ""}. Costs are the numbers you entered; the platform holds no cost data.{ranking.parameters.cost_budget != null ? ` Only sets within your budget of ${ranking.parameters.cost_budget} are listed; ${ranking.over_budget} did not fit.` : ""}</p>
               {ranking.greedy && (
                 <>
                   <h4>Greedy sequence</h4>
-                  <p className="muted small">{ranking.greedy.method}</p>
+                  <p className="muted small">{ranking.greedy.method}{ranking.greedy.stopped ? ` Stopped early: ${ranking.greedy.stopped}.` : ""}</p>
                   <ol>{ranking.greedy.steps.map((g: any) => <li key={g.step}>Add {g.added_name}: {g.reduction} fewer services down per trial in total ({g.reduction_interval[0]} to {g.reduction_interval[1]}){g.distinguishable_from_runner_up === false ? `; not clearly ahead of ${g.runner_up_name}` : ""}.</li>)}</ol>
                 </>
               )}

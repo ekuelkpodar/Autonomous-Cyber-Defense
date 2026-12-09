@@ -227,6 +227,39 @@ of this kind (a unit test shrinks it instead).
 Dependency passages, network measures and simulations refuse a network over 5,000 nodes, so they were not
 exercised at this size.
 
+## Above 100,000 assets
+
+Measured on 2026-12-09 on a new 120,000-asset, 200,000-event synthetic tenant (132,000 components, 6,062
+findings, 6,099 alerts), one run, nothing else running except two short test runs during the import.
+
+| Step | Result |
+|---|---|
+| Import inventory / worker afterwards | 206 s / 133 s |
+| Import events / worker afterwards | 50 s / 15 s |
+| Graph projected | 265,569 nodes, 277,898 edges, in batches; no message retried or dead-lettered |
+| `GET /graph/reconcile` comparison (paged) | consistent; 34 s; the process peaked at 1.3 GB |
+| Neighbourhood queries | p50 32 to 93 ms |
+| `GET /overview` | p50 209 ms |
+| `GET /alerts`, `/findings`, `/risk/assessments` | p50 59 to 125 ms |
+| Answers on the query path, best of three | 170 ms (common words), 312 ms (no match), 429 ms (one asset named) |
+| Clearing the tenant, graph included | 37 s |
+
+What this run showed:
+
+- **The batched projection held** at three times the size that failed before batching.
+- **Reconcile is slow and memory-heavy at this size.** Reading the graph in pages removed the single large
+  result from Neo4j, but what the source tables imply is still built whole in memory, and that is where the
+  1.3 GB goes. Not fixed.
+- **The 100,000 word window of answers was reached** for assets (154 ms for that source alone). The alert
+  and finding sources each took about 95 ms although they held only 6,000 rows, because their join reads
+  every asset; PostgreSQL chooses that plan while it is cheaper than one lookup per row. Not changed.
+- **List search is bounded per request.** `GET /assets?q=` and `GET /events?q=` now read at most 50,000 rows a
+  request and say when they stopped there. Measured on the query path: 75 to 155 ms a request for assets and
+  180 to 240 ms for events when nothing matches; a search with no match took 3 requests over 120,000 assets
+  and 5 over 200,000 events to reach "no match". Before, one request scanned everything (184 ms and 223 ms
+  here, growing with the tenant). With many matches a page took 5 to 13 ms.
+- **`GET /overview` grows with the tenant** (52 ms at 40,000 assets, 209 ms here). Not investigated.
+
 ## What this does not show
 
 - A realistic deployment: clients on other machines, several tenants competing, longer runs, or

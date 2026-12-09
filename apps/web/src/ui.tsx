@@ -34,7 +34,8 @@ export function Async({ q, children, empty }: { q: ReturnType<typeof useFetch<an
   return (
     <>
       {q.error && <div className="banner warn" role="alert">Showing data loaded at {q.at?.toLocaleTimeString()}; refresh failed: {q.error.message} <button onClick={q.reload}>Retry</button></div>}
-      {Array.isArray(items) && items.length === 0 && empty ? <p className="state">{empty}</p> : children(q.data)}
+      {Array.isArray(items) && items.length === 0 && empty
+        ? <p className="state">{q.data.search?.complete === false ? "No match among the records searched so far." : empty}</p> : children(q.data)}
     </>
   );
 }
@@ -83,7 +84,13 @@ export function Table<T extends { id?: string }>({ cols, rows, onRow, caption, s
 }
 
 export function More({ q, onMore }: { q: { data?: any }; onMore: (cursor: string) => void }) {
-  return q.data?.next_cursor ? <button className="more" onClick={() => onMore(q.data.next_cursor)}>Next page</button> : null;
+  const partial = q.data?.search && q.data.search.complete === false;
+  return (
+    <>
+      {partial && <p className="state" role="status">{q.data.search.note}</p>}
+      {q.data?.next_cursor ? <button className="more" onClick={() => onMore(q.data.next_cursor)}>{partial ? "Search older records" : "Next page"}</button> : null}
+    </>
+  );
 }
 
 export function Page({ title, sub, actions, children }: { title: string; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {

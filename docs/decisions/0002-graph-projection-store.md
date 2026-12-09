@@ -47,6 +47,9 @@ because of the ordering. `GET /graph/reconcile` reports that state as not consis
 it (`test_large_projection_is_written_in_bounded_transactions_and_a_stop_is_repaired`). Atomicity for large
 writes is given up; the alternative was a larger heap per tenant size, which only moves the limit.
 
+Since the same date the projection and `GET /graph/reconcile` read the graph in pages of 5,000 nodes (each
+with the edges that start at them) instead of one result; reconcile keeps no copy of the graph.
+
 **Consequences.** One more service to run, secure and monitor. Neo4j is not backed up: it is rebuilt
 with `make graph-rebuild`. Bounded neighbourhood queries still issue one statement per hop; native
 variable-length path queries and graph algorithms are now possible but not yet used.

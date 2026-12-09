@@ -279,7 +279,7 @@ def test_ranking_api_records_a_run_and_changes_nothing_else(tenant_a, tenant_b):
     r = tenant_a.post("/simulations/protection-options", body)
     assert r.status_code == 201, r.text
     out = r.json()
-    assert out["model_version"] == "protection-options-1.2" and len(out["options"]) == out["snapshot"]["assets"] >= 2
+    assert out["model_version"] == "protection-options-1.3" and len(out["options"]) == out["snapshot"]["assets"] >= 2
     assert tenant_a.post("/simulations/protection-options", body).json()["options"] == out["options"]
     got = tenant_a.get(f"/simulations/{out['id']}").json()
     assert got["result"]["options"] == out["options"] and got["network_unchanged"] is True
@@ -421,7 +421,7 @@ def test_ranking_api_takes_costs_as_the_requesters_assumption_and_refuses_a_part
     out = tenant_a.post("/simulations/protection-options", body)
     assert out.status_code == 201, out.text
     out = out.json()
-    assert out["model_version"] == "protection-options-1.2" and out["parameters"]["assumed_cost_by_asset"] == {idp: 5, web: 1}
+    assert out["model_version"] == "protection-options-1.3" and out["parameters"]["assumed_cost_by_asset"] == {idp: 5, web: 1}
     assert all(o["reduction_per_cost"] is not None for o in out["options"])
     stored = tenant_a.get(f"/simulations/{out['id']}").json()
     assert stored["request"]["assumed_cost_by_asset"] == {idp: 5, web: 1}                 # recorded with the run, nowhere else
@@ -435,3 +435,46 @@ def test_ranking_api_takes_costs_as_the_requesters_assumption_and_refuses_a_part
            "protection_effectiveness_by_asset": {idp: 0.5}}
     assert tenant_a.post("/simulations/outage", run).status_code == 422
     assert tenant_a.post("/simulations/outage", {**run, "protected_asset_ids": [idp]}).status_code == 201
+
+
+def test_a_budget_ranks_only_what_fits_and_says_what_it_did_not_search():
+    from packages.simulation import options
+    s, kw = fan(), dict(trials=2000, seed=7, asset_failure_probability=0.3)
+    cost = {"hub": 10.0, "leaf": 1.0, "spare": 1.0}
+    free = options.rank(s, **kw, set_size=2, cost_by_asset=cost)
+    assert free["over_budget"] == 0 and free["parameters"]["cost_budget"] is None and len(free["options"]) == 3
+    # Budget 2: hub and every pair with hub are out of reach; the two cheap assets and their pair remain, ranked together.
+    out = options.rank(s, **kw, set_size=2, cost_by_asset=cost, cost_budget=2.0, greedy_steps=3)
+    assert [tuple(o["asset_ids"]) for o in out["options"]] == [("leaf", "spare"), ("leaf",), ("spare",)]
+    assert out["over_budget"] == 3 and all(o["assumed_cost"] <= 2.0 for o in out["options"])
+    assert "fits the budget" in out["search"] and "not searched exhaustively" in out["search"]
+    pair = out["options"][0]
+    assert pair["reduction"] == next(o["reduction"] for o in free["options"] if o["asset_ids"] == ["leaf", "spare"])   # same paired run
+    assert "beyond_sum_of_singles" in pair and "beyond_sum_of_singles" not in out["options"][1]
+    # The greedy sequence stops when nothing else fits and says so; it never takes hub.
+    steps = out["greedy"]["steps"]
+    assert [g["added_asset_id"] for g in steps] == ["leaf", "spare"] and out["greedy"]["stopped"] == "no remaining asset fits the budget"
+    assert steps[-1]["assumed_cost"] == 2.0
+    # Budget 1 with single assets: hub, the largest reduction, is not offered.
+    one = options.rank(s, **kw, cost_by_asset=cost, cost_budget=1.0)
+    assert [o["asset_id"] for o in one["options"]] == ["leaf", "spare"] and one["over_budget"] == 1
+    nothing = options.rank(s, **kw, cost_by_asset=cost, cost_budget=0.5)
+    assert nothing["options"] == [] and nothing["over_budget"] == 3 and nothing["no_effect"] == 0
+    for bad in (dict(cost_by_asset={"hub": 1.0}, cost_budget=5.0), dict(cost_by_asset=cost, cost_budget=0.0)):
+        with pytest.raises(ValueError):
+            options.rank(s, **kw, **bad)
+
+
+def test_ranking_api_takes_a_budget_only_with_a_full_price_list(tenant_a):
+    tenant_a.seed()
+    idp, web = tenant_a.asset_id("demo-idp-01"), tenant_a.asset_id("demo-web-01")
+    body = {"name": "Under a budget", "asset_failure_probability": 0.2, "trials": 300, "seed": 4, "set_size": 2,
+            "candidate_asset_ids": [idp, web], "assumed_cost_by_asset": {idp: 5, web: 1}, "cost_budget": 5}
+    out = tenant_a.post("/simulations/protection-options", body)
+    assert out.status_code == 201, out.text
+    out = out.json()
+    assert out["model_version"] == "protection-options-1.3" and out["parameters"]["cost_budget"] == 5 and out["over_budget"] == 1
+    assert sorted(len(o["asset_ids"]) for o in out["options"]) == [1, 1]
+    missing = tenant_a.post("/simulations/protection-options", {**body, "assumed_cost_by_asset": {idp: 5}})
+    assert missing.status_code == 422 and missing.json()["error"]["code"] == "cost_missing"
+    assert tenant_a.post("/simulations/protection-options", {**body, "cost_budget": 0}).status_code == 422

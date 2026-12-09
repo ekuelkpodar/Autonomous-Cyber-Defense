@@ -17,7 +17,7 @@ from typing import Any
 from packages.network_science.snapshot import Snapshot
 from packages.simulation import outage
 
-MODEL_VERSION = "protection-options-1.2"      # 1.1: pairs, greedy, protection in part; 1.2: per-asset effectiveness, assumed cost
+MODEL_VERSION = "protection-options-1.3"      # 1.1: pairs, greedy, partial protection; 1.2: per-asset effectiveness, cost; 1.3: budget
 MAX_CANDIDATES = 200                          # options evaluated in one exhaustive ranking
 MAX_GREEDY_STEPS = 5
 
@@ -84,7 +84,7 @@ def rank(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: floa
          honor_redundancy: bool = True, candidates: list[str] | None = None, max_node_trials: int | None = None,
          set_size: int = 1, protection_effectiveness: float = 1.0, greedy_steps: int = 0,
          effectiveness_by_asset: dict[str, float] | None = None, cost_by_asset: dict[str, float] | None = None,
-         order_by: str = "reduction") -> dict[str, Any]:
+         order_by: str = "reduction", cost_budget: float | None = None) -> dict[str, Any]:
     assets = sorted(n for n, a in s.nodes.items() if a["kind"] == "asset")
     fixed = set(fixed_failures or [])
     chosen = sorted(set(candidates)) if candidates else [a for a in assets if a not in fixed]
@@ -102,8 +102,10 @@ def rank(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: floa
         raise ValueError("unknown order, or an effectiveness or cost for an asset that is not a candidate")
     if any(not 0.0 <= e <= 1.0 for e in effectiveness.values()) or any(not c > 0 for c in cost.values()):
         raise ValueError("an effectiveness or cost is out of range")
-    if per_cost and set(chosen) - set(cost):
-        raise ValueError("ordering by reduction per cost needs an assumed cost for every candidate")
+    if (per_cost or cost_budget is not None) and set(chosen) - set(cost):
+        raise ValueError("ordering by reduction per cost, or a budget, needs an assumed cost for every candidate")
+    if cost_budget is not None and not cost_budget > 0:
+        raise ValueError("a budget must be positive")
     sets = [(c,) for c in chosen] + (list(combinations(chosen, 2)) if set_size == 2 else [])
     steps = min(greedy_steps, len(chosen))
     greedy_runs = sum(len(chosen) - i for i in range(steps))
@@ -116,9 +118,12 @@ def rank(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: floa
                  honor_redundancy=honor_redundancy, max_node_trials=budget, protection_effectiveness=protection_effectiveness)
     evaluated = [runs.option(ids) for ids in sets]
     single = {o["asset_id"]: o["reduction"] for o in evaluated if o["asset_id"]}
-    options = [o for o in evaluated if len(o["asset_ids"]) == set_size]
+    # Without a budget: sets of exactly the size asked for. With one: every single asset and pair that fits it,
+    # ranked together, because a pair can be out of reach where one of its assets is not.
+    options = [o for o in evaluated if (len(o["asset_ids"]) == set_size if cost_budget is None else o["assumed_cost"] <= cost_budget)]
+    over_budget = 0 if cost_budget is None else len(evaluated) - len(options)
     for o in options:
-        if set_size == 2:           # how far the pair is from the sum of its two single effects
+        if len(o["asset_ids"]) == 2:           # how far the pair is from the sum of its two single effects
             o["beyond_sum_of_singles"] = round(o["reduction"] - sum(single[i] for i in o["asset_ids"]), 6)
     _order(options, per_cost)
 
@@ -128,10 +133,12 @@ def rank(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: floa
         sequence = []
         zero = [0] * trials
         now, now_d = 0.0, zero                 # the reduction of the set taken so far
+        stopped = None
         for _ in range(steps):
             trial_sets = []
+            spent = sum(cost[i] for i in picked) if cost_budget is not None else 0.0
             for c in chosen:
-                if c in picked:
+                if c in picked or (cost_budget is not None and spent + cost[c] > cost_budget):
                     continue
                 o = runs.option(tuple(sorted((*picked, c)))) | {"_added": c}
                 # What this asset adds to the set so far, per trial; per unit of its own assumed cost when ordered so.
@@ -139,6 +146,9 @@ def rank(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: floa
                 o["_w"] = 1.0 / cost[c] if per_cost else 1.0
                 o["_gain"] = (o["reduction"] - now) * o["_w"]
                 trial_sets.append(o)
+            if not trial_sets:
+                stopped = "no remaining asset fits the budget"
+                break
             trial_sets.sort(key=lambda o: (-o["_gain"], str(s.nodes[o["_added"]]["name"]), o["_added"]))
             best, runner = trial_sets[0], trial_sets[1] if len(trial_sets) > 1 else None
             picked = tuple(sorted((*picked, best["_added"])))
@@ -150,17 +160,20 @@ def rank(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: floa
                              "runner_up_name": runner and s.nodes[runner["_added"]]["name"],
                              "distinguishable_from_runner_up": None if runner is None else _differ(
                                  best["_gain_d"], runner["_gain_d"], best["_w"], runner["_w"])})
-        greedy = {"steps": sequence,
+        greedy = {"steps": sequence, "stopped": stopped,
                   "method": ("At each step the single asset that lowers the outage most per unit of its assumed cost" if per_cost else
                              "At each step the single asset that lowers the outage most") + ", given the assets already taken, is added. "
                             "This is not proven to find the best set: assets that only help together can be missed."}
     for o in options:
         del o["_d"]
     kinds = "single asset(s)" if set_size == 1 else "pair(s) of assets"
+    if cost_budget is not None:
+        kinds = ("single asset(s)" if set_size == 1 else "single asset(s) and pair(s)") + " whose assumed cost fits the budget"
     return {
         "model_version": MODEL_VERSION, "based_on": outage.MODEL_VERSION, "deterministic": True, "seed": seed, "trials": trials,
         "parameters": runs.base["parameters"] | {"protected": [], "set_size": set_size, "greedy_steps": steps, "order_by": order_by,
-                                                 "protection_effectiveness_by_asset": effectiveness, "assumed_cost_by_asset": cost},
+                                                 "cost_budget": cost_budget, "protection_effectiveness_by_asset": effectiveness,
+                                                 "assumed_cost_by_asset": cost},
         "snapshot": runs.base["snapshot"],
         "baseline": {"services_down": runs.base["services_down"]},
         "objective": ("mean number of services down per trial; lower is better. " + (
@@ -169,6 +182,7 @@ def rank(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: floa
             + "No effort or criticality is weighed, and no cost other than one the requester stated."),
         "search": f"exhaustive over {len(options)} {kinds}; larger combinations are not searched exhaustively and effects do not simply add up",
         "options": options,
+        "over_budget": over_budget,
         "no_effect": sum(1 for o in options if o["trials_changed"] == 0),
         "greedy": greedy,
         "interval": "95% normal-approximation interval on the paired per-trial difference; it reflects the number of trials only, "

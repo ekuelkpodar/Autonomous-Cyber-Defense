@@ -91,12 +91,29 @@ def encode_cursor(row: dict[str, Any], col: str) -> str:
     return base64.urlsafe_b64encode(json.dumps([row[col].isoformat(), str(row["id"])]).encode()).decode()
 
 
+# Rows one text-search request reads. Under row-level security a word match cannot use an index, so without a
+# bound a search with few matches reads the whole table of the tenant.
+SEARCH_WINDOW = 50_000
+
+
 def paginate(conn: Connection, sql: str, params: dict[str, Any], limit: int, cursor: str | None,
-             col: str = "created_at", alias: str = "") -> dict[str, Any]:
-    """Keyset pagination on (col DESC, id DESC). ``sql`` must end in a WHERE clause."""
+             col: str = "created_at", alias: str = "", scan: str | None = None) -> dict[str, Any]:
+    """Keyset pagination on (col DESC, id DESC). ``sql`` must end in a WHERE clause.
+
+    With ``scan`` (a table name from the route, never from the caller) ``sql`` reads that table as ``{src}`` and the
+    request looks at no more than SEARCH_WINDOW of its rows, newest first from the cursor on. When the window ends
+    before a page is full the response says so and its cursor continues from the end of the window, so nothing
+    is unreachable and nothing is reported as absent that was only not looked at."""
     limit = max(1, min(limit, 200))
     p = dict(params)
     a = f"{alias}." if alias else ""
+    window = ""
+    if scan:
+        after = ""
+        if cursor:
+            after = f" WHERE ({col}, id) < (:_cts, CAST(:_cid AS uuid))"
+        window = f"(SELECT * FROM {scan}{after} ORDER BY {col} DESC, id DESC LIMIT {SEARCH_WINDOW})"
+        sql = sql.replace("{src}", window)
     if cursor:
         try:
             ts, cid = json.loads(base64.urlsafe_b64decode(cursor.encode()))
@@ -109,7 +126,18 @@ def paginate(conn: Connection, sql: str, params: dict[str, Any], limit: int, cur
     items = [dict(r) for r in conn.execute(text(sql), p).mappings().all()]
     more = len(items) > limit
     items = items[:limit]
-    return {"items": items, "next_cursor": encode_cursor(items[-1], col) if more and items else None}
+    out = {"items": items, "next_cursor": encode_cursor(items[-1], col) if more and items else None}
+    if scan:
+        out["search"] = {"window": SEARCH_WINDOW, "complete": True}
+        if not more:                       # the window ended first: was it the end of the table, or only of the window?
+            end = conn.execute(text(f"WITH w AS {window} SELECT (SELECT count(*) FROM w) AS n, {col}, id FROM w "
+                                    f"ORDER BY {col}, id LIMIT 1"), {k: v for k, v in p.items() if k in ("_cts", "_cid")}).mappings().first()
+            if end and end["n"] == SEARCH_WINDOW:
+                out["next_cursor"] = encode_cursor(dict(end), col)
+                out["search"] = {"window": SEARCH_WINDOW, "complete": False,
+                                 "note": f"Searched {SEARCH_WINDOW:,} records from this position, newest first. Older records were not "
+                                         "searched; continue with next_cursor."}
+    return out
 
 
 def get_or_404(conn: Connection, table: str, object_id: str, what: str) -> dict[str, Any]:

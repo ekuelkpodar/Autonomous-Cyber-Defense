@@ -2,21 +2,37 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
-## Continuation record (state after the twelfth entry)
+## Continuation record (state after the thirteenth entry)
 
-Verified on the last commit (2026-12-09): lint clean, 305 tests passed (42 security), ontology validation and
-the browser test passed. 23 capabilities fixture-only, 77 planned. Next, in order:
+Verified on the last commit (2026-12-09): lint clean, 310 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned.
+Next, in order:
 
-1. Measure a tenant above 100,000 assets once (projection in batches, the 100,000 word window, reconcile
-   time); nothing above 40,000 has been run.
-2. `GET /assets?q=` and `GET /events?q=` still scan under RLS and are fast only while a first page of matches
-   exists; bound them the way answers are bounded, or say so in the response.
-3. Reconcile reads the whole graph into memory (8 s at 40,000 assets); compare in pages before larger tenants.
-4. Ranking: sets of three or more exhaustively only if asked for; a budget ("best set under cost X") is not built.
+1. Reconcile builds the whole source side in memory (1.3 GB, 34 s at 120,000 assets): compare by owner or by
+   key range on both sides.
+2. `GET /overview` grows with the tenant (209 ms at 120,000 assets): find which count and keep it by trigger
+   or bound it, as was done for the event count.
+3. Inventory import and the worker after it are the slowest steps at 120,000 assets (206 s and 133 s): profile.
+4. Ranking: exhaustive sets of three under a budget only if asked for.
 
 Waiting on the owner: D-1 to D-8 as before; **D-9** (how background validation may be split) and **D-10**
 (which pattern the first interpreting rule over network or file events should detect), both in
 `implementation-roadmap.md`.
+
+## 2026-12-09 (thirteenth entry): 120,000-asset run, bounded list search, paged graph reads, budget in ranking
+
+**Done**
+
+- Measured a 120,000-asset tenant once (`docs/performance.md`, Above 100,000 assets): the batched projection
+  held (265,569 nodes), nothing dead-lettered.
+- `GET /assets?q=` and `GET /events?q=` read at most 50,000 rows a request; the response carries
+  `search.complete` and, when the window ended first, a cursor that continues from there. The console says
+  "No match among the records searched so far" and offers "Search older records".
+- The projection and reconcile read the graph in pages of 5,000 nodes; results are identical (tested in
+  consistent and drifted states).
+- Ranking 1.3: a budget in the requester's cost unit; singles and pairs that fit are ranked together, those
+  that do not are counted, the greedy sequence stops when nothing fits.
+
+**Found, not fixed**: reconcile memory and time at 120,000 assets; `/overview` growing with the tenant.
 
 ## 2026-12-09 (twelfth entry): batched graph projection, cost and per-asset effectiveness, long sensor files, bounded word match
 

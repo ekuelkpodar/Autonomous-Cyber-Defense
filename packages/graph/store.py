@@ -30,6 +30,14 @@ SCHEMA = (
 Q_NODE_STATE = "MATCH (n:Entity {tenant_id: $t}) RETURN n.node_key AS node_key, n.state AS state"
 Q_EDGE_STATE = ("MATCH (a:Entity {tenant_id: $t})-[r {tenant_id: $t}]->(b:Entity {tenant_id: $t}) "
                 "RETURN a.node_key AS src_key, type(r) AS rel, b.node_key AS dst_key, r.state AS state")
+# The same in pages by node key, so a large tenant's graph is never read as one result. An edge belongs to the
+# page of its source node.
+Q_NODE_STATE_PAGE = ("MATCH (n:Entity {tenant_id: $t}) WHERE n.node_key > $after "
+                     "RETURN n.node_key AS node_key, n.state AS state ORDER BY n.node_key LIMIT $n")
+Q_EDGE_STATE_PAGE = ("MATCH (a:Entity {tenant_id: $t})-[r {tenant_id: $t}]->(b:Entity {tenant_id: $t}) "
+                     "WHERE a.node_key > $after AND a.node_key <= $upto "
+                     "RETURN a.node_key AS src_key, type(r) AS rel, b.node_key AS dst_key, r.state AS state")
+STATE_PAGE = 5000
 Q_UPSERT_NODES = """UNWIND $rows AS row
 MERGE (n:Entity {uid: $t + '|' + row.node_key, tenant_id: $t, node_key: row.node_key})
 SET n = {uid: $t + '|' + row.node_key, tenant_id: $t, node_key: row.node_key, label: row.label, ref_id: row.ref_id,
@@ -140,7 +148,8 @@ ORDER BY path LIMIT $lim"""
 PATH_QUERIES = (Q_DEPENDENTS, Q_DEPENDENCIES, Q_PATHS)
 TENANT_QUERIES = (Q_SUPPORTED, Q_DEPENDENTS, Q_DEPENDENCIES, Q_PATHS, Q_SUPPORTING_ASSETS, Q_ASSET_OPEN_FINDINGS,
                   Q_ASSET_OPEN_ALERTS, Q_ASSET_IDENTITIES, Q_NODE_STATE_OWNED, Q_EDGE_STATE_OWNED, Q_NODE_STATE_KEYS,
-                  Q_EDGE_STATE_SHARED, Q_DELETE_ORPHANS, Q_STALE_VERSION, Q_NODE_STATE, Q_EDGE_STATE, Q_UPSERT_NODES,
+                  Q_EDGE_STATE_SHARED, Q_DELETE_ORPHANS, Q_STALE_VERSION, Q_NODE_STATE, Q_EDGE_STATE, Q_NODE_STATE_PAGE,
+                  Q_EDGE_STATE_PAGE, Q_UPSERT_NODES,
                   Q_SET_LABEL, Q_UPSERT_EDGES, Q_DELETE_EDGES,
                   Q_DELETE_NODES, Q_DELETE_TENANT_BATCH, Q_NODE_EXISTS, Q_FRONTIER, Q_NODES, Q_SEARCH, Q_COUNTS)
 

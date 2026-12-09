@@ -81,7 +81,7 @@ any digital twin beyond the snapshot digest.
 
 ## Ranking protections
 
-`POST /api/v1/simulations/protection-options` (model `protection-options-1.2`) assumes each asset, or each pair of assets, protected in
+`POST /api/v1/simulations/protection-options` (model `protection-options-1.3`) assumes each asset, or each pair of assets, protected in
 turn, reruns the outage what-if with the same seed, and orders the assets by how much the mean number of
 services down per trial falls. Because the seed is shared, each option sees exactly the baseline's failures
 minus that asset's, so the per-trial difference is never negative.
@@ -99,6 +99,10 @@ minus that asset's, so the per-trial difference is never negative.
   cost for every candidate (a partial list is refused, not filled in). A pair costs the sum of its two
   assets; a set with an unpriced asset shows no cost. "Clearly ahead of the next" is then tested on the
   per-cost difference, and the greedy sequence adds the asset with the largest gain per unit of its cost.
+- **Budget (optional, since 1.3):** a number in the same unit, needing a cost for every candidate. Only single
+  assets and pairs whose assumed cost fits are ranked, together, and the result counts those that did not
+  fit. This is exhaustive up to pairs only: an affordable set of three or more may do better and is not
+  searched. The greedy sequence skips what no longer fits and says when it stopped for that reason.
 - **Effectiveness per asset (optional, since 1.2):** overrides the common figure for the assets named.
 - **Uncertainty:** a 95% normal-approximation interval on the paired difference. In a check over 200 seeds
   on a network with known answers the interval covered the exact value 94 to 96.5% of the time. Each option

@@ -29,8 +29,9 @@ def list_assets(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, 
                (SELECT count(*) FROM alerts al WHERE al.asset_id = a.id AND al.status <> 'closed') AS active_alerts,
                (SELECT coalesce(json_agg(s.name ORDER BY s.name), '[]') FROM asset_services x
                   JOIN business_services s ON s.id = x.service_id WHERE x.asset_id = a.id) AS services
-        FROM assets a WHERE (CAST(:q AS text) IS NULL OR a.name ILIKE '%' || :q || '%' OR a.external_id ILIKE '%' || :q || '%')
-          AND (CAST(:ty AS text) IS NULL OR a.asset_type = :ty)""", {"q": q, "ty": asset_type}, limit, cursor, alias="a")
+        FROM {src} a WHERE (CAST(:q AS text) IS NULL OR a.name ILIKE '%' || :q || '%' OR a.external_id ILIKE '%' || :q || '%')
+          AND (CAST(:ty AS text) IS NULL OR a.asset_type = :ty)""".replace("{src}", "{src}" if q else "assets"),
+                    {"q": q, "ty": asset_type}, limit, cursor, alias="a", scan="assets" if q else None)
 
 
 @router.get("/assets/{asset_id}")
@@ -169,12 +170,13 @@ def list_events(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, 
         SELECT e.id, e.event_id, e.source, e.schema_version, e.observed_at, e.ingested_at, e.event_class, e.outcome,
                e.severity, e.asset_id, a.name AS asset_name, a.external_id AS asset_external_id, e.attributes,
                e.evidence_ref, e.classification, e.raw_sha256, e.created_at
-        FROM events e JOIN assets a ON a.id = e.asset_id
+        FROM {src} e JOIN assets a ON a.id = e.asset_id
         WHERE (CAST(:q AS text) IS NULL OR e.search @@ plainto_tsquery('simple', :q))
           AND (CAST(:c AS text) IS NULL OR e.event_class = :c)
           AND (CAST(:o AS text) IS NULL OR e.outcome = :o)
-          AND (CAST(:a AS text) IS NULL OR e.asset_id::text = :a)""",
-                    {"q": q, "c": event_class, "o": outcome, "a": asset_id}, limit, cursor, col="observed_at", alias="e")
+          AND (CAST(:a AS text) IS NULL OR e.asset_id::text = :a)""".replace("{src}", "{src}" if q else "events"),
+                    {"q": q, "c": event_class, "o": outcome, "a": asset_id}, limit, cursor, col="observed_at", alias="e",
+                    scan="events" if q else None)
 
 
 @router.get("/vulnerabilities")

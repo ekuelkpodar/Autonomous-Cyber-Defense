@@ -525,3 +525,34 @@ def test_large_projection_is_written_in_bounded_transactions_and_a_stop_is_repai
         execute(c, "UPDATE assets SET name = 'One more name (synthetic)' WHERE external_id = 'demo-web-01'")
         assert project_tenant(c, tenant_a.id)["transactions"] == 1
         assert project_tenant(c, tenant_a.id)["transactions"] == 0
+
+
+def test_reconcile_and_projection_read_the_graph_in_pages_with_the_same_result(tenant_a, monkeypatch):
+    from packages.graph import store as gs
+    tenant_a.seed()
+    store = gs.get_store()
+
+    def both():
+        with tenant_a.conn() as c:
+            monkeypatch.setattr(gs, "STATE_PAGE", 5000)
+            whole = reconcile(c, tenant_a.id)
+            monkeypatch.setattr(gs, "STATE_PAGE", 3)
+            paged = reconcile(c, tenant_a.id)
+        assert paged == whole
+        return paged
+
+    assert both()["consistent"]
+    edges = store.read(tenant_a.id, gs.Q_EDGE_STATE)
+    assert len(edges) > 9                                      # several pages of three nodes, with edges in each
+    store.write_all(tenant_a.id, [
+        (gs.Q_DELETE_EDGES, {"rows": edges[:2]}),
+        (gs.Q_UPSERT_NODES, {"rows": [{"node_key": "Asset:zz-stale", "label": "Asset", "ref_id": None, "namespace": None, "data_label": "synthetic",
+                                       "name": "stale (synthetic)", "props_json": "{}", "state": "x", "projection_version": "x", "owner": None,
+                                       "status": None}]}),
+        ("MATCH (n:Entity {tenant_id: $t, node_key: $k}) SET n.state = 'changed'", {"k": edges[5]["src_key"]})])
+    drift = both()
+    assert not drift["consistent"] and drift["missing_edges"] == 2 and drift["stale_nodes"] == 1 and drift["outdated"] == 1
+    with tenant_a.conn() as c:                                 # the projection reads the same pages and repairs all three
+        stats = project_tenant(c, tenant_a.id)
+        assert stats["edges_written"] == 2 and stats["nodes_deleted"] == 1 and stats["nodes_written"] == 1
+    assert both()["consistent"]

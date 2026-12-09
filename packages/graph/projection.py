@@ -13,15 +13,14 @@ from sqlalchemy import Connection
 from packages.core.db import execute, jdump, plain, rows
 from packages.core.hashing import sha256_json
 from packages.detection.attack import RULE_TECHNIQUES
+from packages.graph import store as gs
 from packages.graph.store import (
     Q_DELETE_EDGES,
     Q_DELETE_NODES,
     Q_DELETE_ORPHANS,
     Q_DELETE_UNREFERENCED,
-    Q_EDGE_STATE,
     Q_EDGE_STATE_OWNED,
     Q_EDGE_STATE_SHARED,
-    Q_NODE_STATE,
     Q_NODE_STATE_KEYS,
     Q_NODE_STATE_OWNED,
     Q_SET_LABEL,
@@ -268,9 +267,28 @@ def _chunks(items: list[Any], size: int = 5000) -> list[list[Any]]:
     return [items[i:i + size] for i in range(0, len(items), size)]
 
 
+def _projected_pages(store: GraphStore, tenant_id: str) -> Any:
+    """What Neo4j holds for the tenant, a page of nodes at a time with the edges that start at them."""
+    after = ""
+    while True:
+        page = store.read(tenant_id, gs.Q_NODE_STATE_PAGE, after=after, n=gs.STATE_PAGE)
+        if not page:
+            return
+        upto = page[-1]["node_key"]
+        edges = store.read(tenant_id, gs.Q_EDGE_STATE_PAGE, after=after, upto=upto)
+        yield ({r["node_key"]: r["state"] for r in page},
+               {(r["src_key"], r["rel"], r["dst_key"]): r["state"] for r in edges})
+        if len(page) < gs.STATE_PAGE:
+            return
+        after = upto
+
+
 def _projected(store: GraphStore, tenant_id: str) -> tuple[dict[str, Any], dict[tuple[str, str, str], Any]]:
-    have_nodes = {r["node_key"]: r["state"] for r in store.read(tenant_id, Q_NODE_STATE)}
-    have_edges = {(r["src_key"], r["rel"], r["dst_key"]): r["state"] for r in store.read(tenant_id, Q_EDGE_STATE)}
+    have_nodes: dict[str, Any] = {}
+    have_edges: dict[tuple[str, str, str], Any] = {}
+    for n, e in _projected_pages(store, tenant_id):
+        have_nodes.update(n)
+        have_edges.update(e)
     return have_nodes, have_edges
 
 
@@ -358,18 +376,30 @@ def project_tenant(conn: Connection, tenant_id: str, store: GraphStore | None = 
 
 
 def reconcile(conn: Connection, tenant_id: str, store: GraphStore | None = None) -> dict[str, Any]:
-    """Compare what the source tables imply with what Neo4j holds (read-only)."""
+    """Compare what the source tables imply with what Neo4j holds (read-only).
+
+    The graph is read and compared a page at a time and not kept; what the source tables imply is still built
+    whole in memory."""
     desired_nodes, desired_edges = _desired(conn)
     nodes, edges = _node_rows(desired_nodes), _edge_rows(desired_edges)
-    have_n, have_e = _projected(store or get_store(), tenant_id)
-    changed = sum(1 for k, n in nodes.items() if k in have_n and have_n[k] != n["state"]) + \
-        sum(1 for k, e in edges.items() if k in have_e and have_e[k] != e["state"])
-    return {"store": "neo4j", "source_nodes": len(nodes), "projected_nodes": len(have_n),
-            "source_edges": len(edges), "projected_edges": len(have_e),
-            "missing_nodes": len(nodes.keys() - have_n.keys()), "stale_nodes": len(have_n.keys() - nodes.keys()),
-            "missing_edges": len(edges.keys() - have_e.keys()), "stale_edges": len(have_e.keys() - edges.keys()),
+    have_n = have_e = stale_n = stale_e = changed = found_n = found_e = 0
+    for page_nodes, page_edges in _projected_pages(store or get_store(), tenant_id):
+        have_n += len(page_nodes)
+        have_e += len(page_edges)
+        for have, want, kind in ((page_nodes, nodes, "n"), (page_edges, edges, "e")):
+            for k, state in have.items():
+                w = want.get(k)
+                if w is None:
+                    stale_n, stale_e = stale_n + (kind == "n"), stale_e + (kind == "e")
+                else:
+                    found_n, found_e = found_n + (kind == "n"), found_e + (kind == "e")
+                    changed += w["state"] != state
+    missing_n, missing_e = len(nodes) - found_n, len(edges) - found_e
+    return {"store": "neo4j", "source_nodes": len(nodes), "projected_nodes": have_n,
+            "source_edges": len(edges), "projected_edges": have_e,
+            "missing_nodes": missing_n, "stale_nodes": stale_n, "missing_edges": missing_e, "stale_edges": stale_e,
             "outdated": changed,
-            "consistent": nodes.keys() == have_n.keys() and edges.keys() == have_e.keys() and changed == 0}
+            "consistent": not (missing_n or missing_e or stale_n or stale_e or changed)}
 
 
 def clear_tenant(tenant_id: str, store: GraphStore | None = None) -> None:

@@ -74,8 +74,8 @@ def rank_protection_options(body: ProtectionOptionsCreate, ctx: Ctx = Depends(ge
     if [n for n in named if snap.nodes.get(n, {}).get("kind") != "asset"] or (body.candidate_asset_ids and named - set(body.candidate_asset_ids)):
         raise ApiError(422, "contradictory_assumptions", "An effectiveness or a cost was given for an asset that is not a candidate.")
     candidates = set(body.candidate_asset_ids) or {n for n, a in snap.nodes.items() if a["kind"] == "asset"} - set(body.fixed_failure_ids)
-    if body.order_by == "reduction_per_cost" and candidates - set(body.assumed_cost_by_asset):
-        raise ApiError(422, "cost_missing", "Ordering by reduction per cost needs an assumed cost for every candidate.",
+    if (body.order_by == "reduction_per_cost" or body.cost_budget is not None) and candidates - set(body.assumed_cost_by_asset):
+        raise ApiError(422, "cost_missing", "Ordering by reduction per cost, or a budget, needs an assumed cost for every candidate.",
                        {"candidates_without_cost": len(candidates - set(body.assumed_cost_by_asset))})
     try:
         result = options.rank(snap, trials=body.trials, seed=body.seed, asset_failure_probability=body.asset_failure_probability,
@@ -83,7 +83,7 @@ def rank_protection_options(body: ProtectionOptionsCreate, ctx: Ctx = Depends(ge
                               honor_redundancy=body.honor_redundancy, max_node_trials=outage.MAX_NODE_TRIALS, set_size=body.set_size,
                               greedy_steps=body.greedy_steps, protection_effectiveness=body.protection_effectiveness,
                               effectiveness_by_asset=body.protection_effectiveness_by_asset, cost_by_asset=body.assumed_cost_by_asset,
-                              order_by=body.order_by)
+                              order_by=body.order_by, cost_budget=body.cost_budget)
     except outage.RunTooLarge as e:
         raise ApiError(413, "simulation_too_large",
                        f"Ranking needs {e.node_trials} asset-trials, over the limit of {outage.MAX_NODE_TRIALS} for a request (and at most "

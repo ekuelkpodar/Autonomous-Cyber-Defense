@@ -106,3 +106,5 @@
   large tenant table without a bound (see `EVENT_WORD_WINDOW`, `RECORD_WORD_WINDOW`), and never work around it by leaving RLS.
 - Graph writes above `ATOMIC_ROWS` are committed in batches, additions before removals (ADR 0002 amendment).
   Keep that order, keep every batch idempotent, and never add an unbounded whole-tenant write or delete.
+- A list endpoint with text search passes `scan=` to `paginate` (`SEARCH_WINDOW` rows per request). Keep the
+  `search.complete` flag and the continuing cursor: an empty page from a partial search is never "no match".
