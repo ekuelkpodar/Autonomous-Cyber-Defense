@@ -108,3 +108,6 @@
   Keep that order, keep every batch idempotent, and never add an unbounded whole-tenant write or delete.
 - A list endpoint with text search passes `scan=` to `paginate` (`SEARCH_WINDOW` rows per request). Keep the
   `search.complete` flag and the continuing cursor: an empty page from a partial search is never "no match".
+- The worker handles `graph.project` messages last in a batch, and a whole-tenant projection closes the tenant's
+  waiting projection messages in its own transaction. Keep both: closing them anywhere else, or before the
+  projection's transaction, could drop a change.

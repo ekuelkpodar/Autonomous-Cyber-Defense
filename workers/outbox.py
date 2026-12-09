@@ -37,6 +37,19 @@ def rematch(conn: Connection, tenant_id: str) -> None:
         enqueue(conn, tenant_id, topic, dedup_key=topic)
 
 
+def project(conn: Connection, tenant_id: str, payload: dict[str, Any]) -> None:
+    """Project the graph. A whole-tenant run first closes every projection message of the tenant that is
+    still waiting: each was queued by a transaction that had committed before this run read anything, so
+    what it asked for is in what this run reads. If the run fails, they go back to waiting with it."""
+    asset_ids = payload.get("asset_ids")
+    if not asset_ids:
+        covered = execute(conn, """UPDATE outbox SET status = 'done', processed_at = now(), updated_at = now(),
+                                     last_error = 'covered by a whole-tenant projection'
+                                   WHERE topic = 'graph.project' AND status = 'pending'""")
+        telemetry.count("acip.outbox.messages", covered, topic="graph.project", outcome="covered")
+    project_tenant(conn, tenant_id, asset_ids=asset_ids)
+
+
 def scheduled_retention(conn: Connection, tenant_id: str) -> Callable[[], Any]:
     """Apply the tenant's retention periods (nothing under legal hold). The export files of deleted
     rows are removed by the returned step, which the worker calls only after the deletion has committed."""
@@ -62,7 +75,7 @@ HANDLERS: dict[str, Handler] = {
     "detect.events": lambda c, t, p: detect_events(c, t, p["import_job_id"]),
     "detect.findings": lambda c, t, p: detect_findings(c, t, p.get("asset_ids")),
     "risk.recompute": lambda c, t, p: recompute(c, t, p.get("asset_ids")),
-    "graph.project": lambda c, t, p: project_tenant(c, t, asset_ids=p.get("asset_ids")),
+    "graph.project": project,
     "findings.match": lambda c, t, p: rematch(c, t),
     "retention.run": lambda c, t, p: scheduled_retention(c, t),
     "semantic.validate": lambda c, t, p: semantic_jobs.run(c, t, p),
@@ -100,7 +113,9 @@ def run_once(engine: Engine, worker_id: str | None = None, limit: int = 20,
     with engine.begin() as conn:
         claimed = rows(conn, "SELECT * FROM claim_outbox(:w, :l, :s)", w=worker_id, l=limit, s=LEASE_SECONDS)
     done = 0
-    for msg in claimed:
+    # The graph is derived from everything else, so its messages go last in a batch: what the other handlers
+    # change and queue is then read by one projection instead of a second one.
+    for msg in sorted(claimed, key=lambda m: m["topic"] == "graph.project"):
         tenant_id = str(msg["tenant_id"])
         topic, started = msg["topic"], time.perf_counter()
         # A topic nobody handles is reported under one label, so a bad message cannot create series.

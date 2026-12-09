@@ -299,6 +299,51 @@ The asset figures of `GET /overview` are left as one pass over the tenant's asse
 count is, was considered and not done: it would add a statement trigger to every asset write, including
 imports, to save that pass. It is the next thing to change if the overview becomes slow for a tenant.
 
+## Second 120,000-asset run, and where the worker's time goes
+
+Measured on 2026-12-09 after a restart of PostgreSQL and Neo4j.
+
+**The second run.** Same command, same code as the run above; row counts identical again.
+
+| Step or request | First run | Second run | Run before these changes |
+|---|---|---|---|
+| Import inventory | 50.9 s | 82.6 s | 205.5 s |
+| Worker after inventory | 154.2 s | 164.6 s | 132.8 s |
+| `GET /overview` p50 | 149 ms | 127 ms | 209 ms |
+| `GET /findings` p50 | 113 ms | 118 ms | 88 ms |
+| `GET /events?q=` p50 | 69 ms | 68 ms | 47 ms |
+| `GET /risk/assessments` p50 | 159 ms | 124 ms | 125 ms |
+| Answer, one identifier, p50 | 431 ms | 365 ms | 366 ms |
+
+The import time itself varies a great deal between runs: 42.6, 50.9, 71.2 and 82.6 s were all measured
+with the same code on this machine (the two others in the profiling runs below). "About four times
+faster than 205 s at best, two and a half times at worst" is what the data supports, not one figure.
+Risk assessments and answers came back to their earlier level, so the difference in the first run was
+noise. `GET /findings` and `GET /events?q=` were about 30 and 20 ms slower in both later runs than in the
+one earlier run. No code in those paths changed between them; with one earlier run to compare against,
+this is not explained and is not called a regression or noise.
+
+**Where the worker's time went after an inventory import** (each queued message timed, 120,000 assets,
+one run): first graph projection 74.3 s, finding detection 24.6 s (6,062 alerts created, each with its
+own audit entry), a second whole-tenant projection 35.2 s, risk 3.3 s; 137.4 s in all. Of a full
+projection, about 59 s is Neo4j writes (measured separately on a rebuild: 265,569 nodes and 277,899
+edges in 419 transactions).
+
+The second projection existed only because detection raised alerts after the first had run, on more
+assets than a scoped message carries (500). Two changes removed it: projection messages are handled last
+in a claimed batch, and a whole-tenant projection closes the projection messages of the tenant still
+waiting when it starts, since it reads after they were queued (a failed run leaves them waiting). After
+the change, one run: risk 4.2 s, detection 31.2 s, one projection 78.4 s; 113.8 s in all, the graph
+consistent with the source afterwards. Detection was not changed: it writes one alert and one audit
+entry at a time, on purpose.
+
+**Answer sources.** The alert and finding sources of an answer named each record's asset through a join
+that read every asset of the tenant. The asset is now looked up per record, so the work is bounded by
+the records read (at most 100,000), not by the inventory. On the 120,000-asset tenant, four runs of the
+query each: findings 85 to 99 ms before, 33 to 38 ms after; alerts 92 to 113 ms before, 44 to 76 ms
+after. A tenant whose findings fill the window was not measured; there the per-record lookup may be
+slower than the join was. The asset source itself (136 to 165 ms) is unchanged.
+
 ## What this does not show
 
 - A realistic deployment: clients on other machines, several tenants competing, longer runs, or

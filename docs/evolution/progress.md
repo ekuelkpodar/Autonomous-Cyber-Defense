@@ -2,23 +2,40 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
-## Continuation record (state after the fifteenth entry)
+## Continuation record (state after the sixteenth entry)
 
-Verified on the last commit (2026-12-09): lint clean, 312 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned.
+Verified on the last commit (2026-12-09): lint clean, 313 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned.
 Next, in order:
 
-1. Run the 120,000-asset baseline a second time: read latencies were 10 to 30% higher in the last run with
-   no change in those paths, and one run cannot tell noise from a regression.
-2. The worker after an inventory import is now the slowest step (133 and 154 s at 120,000 assets): profile it
-   before changing anything.
-3. The alert and finding sources of an answer join every asset of the tenant (about 95 ms at 120,000 assets).
-4. `GET /overview` asset figures: one pass, 70 to 85 ms at 120,000 assets, accepted and stated in
-   `docs/performance.md`. Keep them by trigger only if a tenant makes it slow.
+1. `GET /findings` and `GET /events?q=` were 20 to 30 ms slower in two runs than in one earlier run, with no
+   change in their code: read their plans on a 120,000-asset tenant and either explain or fix it.
+2. The first projection after a large import is about 75 s at 120,000 assets, 59 s of it Neo4j writes in
+   transactions of 2,000: measure larger batches and the 512 MB heap before changing either.
+3. The asset source of an answer is the slowest of its queries (about 140 ms at 120,000 assets).
+4. Inventory import time varies between 43 and 83 s on the same code: find out what varies before
+   optimising further.
 5. Ranking: exhaustive sets of three under a budget only if asked for.
 
 Waiting on the owner: D-1 to D-8 as before; **D-9** (how background validation may be split) and **D-10**
 (which pattern the first interpreting rule over network or file events should detect), both in
 `implementation-roadmap.md`.
+
+## 2026-12-09 (sixteenth entry): second 120,000-asset run, one projection after an import, answer sources
+
+**Done** (figures in `docs/performance.md`, Second 120,000-asset run, and where the worker's time goes)
+
+- Ran the 120,000-asset baseline a second time. Risk assessments and answers returned to their earlier
+  level (noise); findings and event search stayed slower in both later runs (not explained). Import time
+  varies between 43 and 83 s on the same code, which the previous entry did not say.
+- Timed each queued message after an import. A second whole-tenant projection (35 s) is gone: projection
+  messages are handled last in a batch and a whole-tenant run closes the projection messages still
+  waiting. 137 s became 114 s (one run each).
+- The alert and finding sources of an answer look up each record's asset instead of joining every asset.
+
+**Not changed, on purpose**: finding detection writes one alert and one audit entry at a time (25 to 31 s
+for 6,062 alerts).
+
+**Not done**: sets of three in the ranking (only if asked for).
 
 ## 2026-12-09 (fifteenth entry): batched inventory import, reconcile hashed as read, 120,000 assets re-measured
 

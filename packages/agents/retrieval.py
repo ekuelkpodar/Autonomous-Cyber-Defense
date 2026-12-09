@@ -54,16 +54,19 @@ _ASSET = """
                concat_ws(' ', s.external_id, s.name, s.asset_type, s.environment, s.owner) AS hay
         FROM {src} s
         WHERE {where} ORDER BY s.created_at DESC, s.id LIMIT :n"""
+# The asset of an alert or finding is looked up row by row (OFFSET 0 keeps the lookup from being merged into a join):
+# joined freely, PostgreSQL read every asset of the tenant to name the assets of a few thousand records. The work is
+# now bounded by the records read (at most RECORD_WORD_WINDOW lookups), not by the size of the inventory.
 _ALERT = """
         SELECT a.id, a.rule_id, a.rule_version, a.severity, a.status, s.external_id AS asset,
                concat_ws(' ', a.rule_id, a.title, a.severity, a.status, s.external_id, s.name) AS hay
-        FROM {src} a LEFT JOIN assets s ON s.id = a.asset_id
+        FROM {src} a LEFT JOIN LATERAL (SELECT external_id, name FROM assets WHERE id = a.asset_id OFFSET 0) s ON true
         WHERE {where} ORDER BY a.created_at DESC, a.id LIMIT :n"""
 _FINDING = """
         SELECT f.id, v.external_id AS vulnerability, f.status, f.match_basis, v.kev_listed, s.external_id AS asset,
                concat_ws(' ', v.external_id, v.title, v.vendor, v.product, f.status, s.external_id, s.name) AS hay
         FROM {src} f JOIN vulnerabilities v ON v.id = f.vulnerability_id
-             JOIN assets s ON s.id = f.asset_id
+             JOIN LATERAL (SELECT external_id, name FROM assets WHERE id = f.asset_id OFFSET 0) s ON true
         WHERE {where} ORDER BY f.created_at DESC, f.id LIMIT :n"""
 SOURCES: dict[str, str] = {
     "asset": _ASSET.format(

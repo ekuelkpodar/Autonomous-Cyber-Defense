@@ -556,3 +556,50 @@ def test_reconcile_and_projection_read_the_graph_in_pages_with_the_same_result(t
         stats = project_tenant(c, tenant_a.id)
         assert stats["edges_written"] == 2 and stats["nodes_deleted"] == 1 and stats["nodes_written"] == 1
     assert both()["consistent"]
+
+
+def test_one_whole_tenant_projection_covers_what_the_rest_of_the_batch_queued(tenant_a):
+    """Projection messages go last in a batch, and a whole-tenant run closes the projection messages
+    still waiting, because it reads after they were queued. A failed run leaves them waiting."""
+    from packages.core.outbox import enqueue, enqueue_projection
+    from packages.graph.projection import reconcile
+    from workers import outbox as worker
+    tenant_a.seed()
+    tenant_a.drain()
+    order: list[str] = []
+    with tenant_a.conn() as c:
+        asset = str(scalar(c, "SELECT id FROM assets ORDER BY external_id LIMIT 1"))
+        enqueue_projection(c, tenant_a.id)                      # queued first, as an import does
+        enqueue(c, tenant_a.id, "risk.recompute", dedup_key="risk.recompute")
+
+    def change_and_queue(conn, tenant_id, payload):            # stands for detection raising alerts
+        order.append("other")
+        execute(conn, "UPDATE assets SET name = name || ' (renamed)' WHERE id = :a", a=asset)
+        enqueue_projection(conn, tenant_id)                     # a second whole-tenant message
+        enqueue_projection(conn, tenant_id, [asset])            # and a scoped one
+
+    def projecting(conn, tenant_id, payload):
+        order.append("scoped projection" if payload.get("asset_ids") else "project")
+        return worker.project(conn, tenant_id, payload)
+
+    def failing(conn, tenant_id, payload):
+        worker.project(conn, tenant_id, payload)
+        raise RuntimeError("stopped after the write")
+
+    handlers = {**worker.HANDLERS, "risk.recompute": change_and_queue}
+    assert worker.run_once(tenant_a.app, handlers={**handlers, "graph.project": failing}) == 1
+    with tenant_a.conn() as c:
+        # The failed run closed nothing: the two messages queued meanwhile still wait (the failed one itself is
+        # superseded by the newer whole-tenant message, as before this change).
+        assert scalar(c, "SELECT count(*) FROM outbox WHERE topic = 'graph.project' AND status = 'pending'") == 2
+        enqueue(c, tenant_a.id, "risk.recompute", dedup_key="risk.recompute")   # newest message of the next batch
+    order.clear()
+    worker.run_once(tenant_a.app, handlers={**handlers, "graph.project": projecting})
+    with tenant_a.conn() as c:
+        left = rows(c, "SELECT status, attempts, last_error FROM outbox WHERE topic = 'graph.project' ORDER BY created_at")
+        assert not [m for m in left if m["status"] == "pending"]
+        covered = [m for m in left if m["last_error"] == "covered by a whole-tenant projection"]
+        assert covered and all(m["attempts"] == 0 and m["status"] == "done" for m in covered)
+        assert reconcile(c, tenant_a.id)["consistent"]          # the rename is in the graph
+    # One whole-tenant run, after the other handler; the scoped message claimed in the same batch still runs.
+    assert order[0] == "other" and sorted(order[1:]) == ["project", "scoped projection"]
