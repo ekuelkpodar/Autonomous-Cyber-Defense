@@ -190,8 +190,17 @@ def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, bun
         _quarantine(conn, tenant_id, f"inventory:{kind}", reason, raw, job_id)
         quarantined += 1
 
+    # Ids found or created by this import, by table and external id. The import is one transaction and deletes
+    # nothing, so an id seen once stays right; a miss is asked again, because a later row may create the record.
+    known: dict[tuple[str, str], Any] = {}
+
     def lookup(table: str, ext: str) -> Any:
-        return scalar(conn, f"SELECT id FROM {table} WHERE external_id = :e", e=ext)
+        found = known.get((table, ext))
+        if found is None:
+            found = scalar(conn, f"SELECT id FROM {table} WHERE external_id = :e", e=ext)
+            if found is not None:
+                known[(table, ext)] = found
+        return found
 
     for raw in sections["services"]:
         try:
@@ -233,6 +242,7 @@ def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, bun
                   c=a.criticality, lc=a.lifecycle, tags=jdump(a.tags), ie=a.internet_exposed,
                   sc=a.safety_class, l=label, p=prov)
         touched.add(str(asset_id))
+        known[("assets", a.external_id)] = asset_id
         for s in a.services:
             execute(conn, """INSERT INTO asset_services (tenant_id, asset_id, service_id, provenance)
                              VALUES (:t, :a, :s, CAST(:p AS jsonb)) ON CONFLICT DO NOTHING""",
@@ -304,7 +314,8 @@ def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, bun
         accepted += 1
 
     matches = match_findings(conn, tenant_id, sorted(touched))
-    enqueue(conn, tenant_id, "detect.findings", dedup_key="detect.findings")
+    # Only the touched assets' findings can have changed here; a very large set falls back to the whole tenant.
+    enqueue_for_assets(conn, tenant_id, "detect.findings", touched)
     enqueue_for_assets(conn, tenant_id, "risk.recompute", touched)
     # Services, dependencies and identities belong to the tenant, not to one asset: project everything.
     # So does a bundle that touched nothing, which costs one comparison and keeps the behaviour simple.
@@ -377,7 +388,7 @@ def import_sbom(conn: Connection, tenant_id: str, actor_id: str | None, asset_ex
                                  AND NOT (id = ANY(:k))""", a=asset_id, k=kept)
     differences += _hash_differences_elsewhere(conn, asset_id, parsed["components"])
     matches = match_findings(conn, tenant_id, [str(asset_id)])
-    enqueue(conn, tenant_id, "detect.findings", dedup_key="detect.findings")
+    enqueue_for_assets(conn, tenant_id, "detect.findings", [str(asset_id)])
     enqueue_for_assets(conn, tenant_id, "risk.recompute", [str(asset_id)])
     enqueue_projection(conn, tenant_id, [str(asset_id)])
     stated = sum(1 for c in parsed["components"] if c["hashes"])

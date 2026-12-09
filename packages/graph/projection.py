@@ -234,27 +234,39 @@ def _desired(conn: Connection, owners: list[str] | None = None, store: GraphStor
     return nodes, edges
 
 
+def _node_row(key: str, n: dict[str, Any]) -> dict[str, Any]:
+    props = plain(n["props"])
+    row = {"node_key": key, "label": n["label"], "ref_id": n["ref_id"], "namespace": n["namespace"],
+           "data_label": n["data_label"], "name": str(props.get("name") or ""), "props_json": jdump(props),
+           "owner": n["owner"], "status": props.get("status"),
+           "projection_version": PROJECTION_VERSION}
+    return {**row, "state": sha256_json(row)}
+
+
+def _edge_row(key: tuple[str, str, str], e: dict[str, Any]) -> dict[str, Any]:
+    src, rel, dst = key
+    observed = e["observed_at"].isoformat() if e["observed_at"] is not None else None
+    row = {"src_key": src, "rel": rel, "dst_key": dst, "observed_at": observed, "confidence": float(e["confidence"]),
+           "asserted": bool(e["asserted"]), "rule": e.get("rule"), "owner": str(e["owner"]) if e.get("owner") else None,
+           "redundant": e.get("redundant"), "dependency_type": e.get("dependency_type"),
+           "status": "asserted" if e["asserted"] else "inferred", "projection_version": PROJECTION_VERSION}
+    return {**row, "state": sha256_json(row)}
+
+
 def _node_rows(nodes: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    out = {}
-    for key, n in nodes.items():
-        props = plain(n["props"])
-        row = {"node_key": key, "label": n["label"], "ref_id": n["ref_id"], "namespace": n["namespace"],
-               "data_label": n["data_label"], "name": str(props.get("name") or ""), "props_json": jdump(props),
-               "owner": n["owner"], "status": props.get("status"),
-               "projection_version": PROJECTION_VERSION}
-        out[key] = {**row, "state": sha256_json(row)}
-    return out
+    return {key: _node_row(key, n) for key, n in nodes.items()}
 
 
 def _edge_rows(edges: dict[tuple[str, str, str], dict[str, Any]]) -> dict[tuple[str, str, str], dict[str, Any]]:
-    out = {}
-    for (src, rel, dst), e in edges.items():
-        observed = e["observed_at"].isoformat() if e["observed_at"] is not None else None
-        row = {"src_key": src, "rel": rel, "dst_key": dst, "observed_at": observed, "confidence": float(e["confidence"]),
-               "asserted": bool(e["asserted"]), "rule": e.get("rule"), "owner": str(e["owner"]) if e.get("owner") else None,
-               "redundant": e.get("redundant"), "dependency_type": e.get("dependency_type"),
-               "status": "asserted" if e["asserted"] else "inferred", "projection_version": PROJECTION_VERSION}
-        out[(src, rel, dst)] = {**row, "state": sha256_json(row)}
+    return {key: _edge_row(key, e) for key, e in edges.items()}
+
+
+def _states(desired: dict[Any, dict[str, Any]], row: Any) -> dict[Any, str]:
+    """Key to state hash, emptying ``desired`` as it goes so the full rows are never held next to it."""
+    out: dict[Any, str] = {}
+    while desired:
+        key, value = desired.popitem()
+        out[key] = row(key, value)["state"]
     return out
 
 
@@ -378,10 +390,10 @@ def project_tenant(conn: Connection, tenant_id: str, store: GraphStore | None = 
 def reconcile(conn: Connection, tenant_id: str, store: GraphStore | None = None) -> dict[str, Any]:
     """Compare what the source tables imply with what Neo4j holds (read-only).
 
-    The graph is read and compared a page at a time and not kept; what the source tables imply is still built
-    whole in memory."""
+    The graph is read and compared a page at a time and not kept. What the source tables imply is built whole,
+    then reduced to one hash per node and edge before the comparison."""
     desired_nodes, desired_edges = _desired(conn)
-    nodes, edges = _node_rows(desired_nodes), _edge_rows(desired_edges)
+    nodes, edges = _states(desired_nodes, _node_row), _states(desired_edges, _edge_row)
     have_n = have_e = stale_n = stale_e = changed = found_n = found_e = 0
     for page_nodes, page_edges in _projected_pages(store or get_store(), tenant_id):
         have_n += len(page_nodes)
@@ -393,7 +405,7 @@ def reconcile(conn: Connection, tenant_id: str, store: GraphStore | None = None)
                     stale_n, stale_e = stale_n + (kind == "n"), stale_e + (kind == "e")
                 else:
                     found_n, found_e = found_n + (kind == "n"), found_e + (kind == "e")
-                    changed += w["state"] != state
+                    changed += w != state
     missing_n, missing_e = len(nodes) - found_n, len(edges) - found_e
     return {"store": "neo4j", "source_nodes": len(nodes), "projected_nodes": have_n,
             "source_edges": len(edges), "projected_edges": have_e,

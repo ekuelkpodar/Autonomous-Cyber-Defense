@@ -301,3 +301,37 @@ def test_case_plan_and_control_changes_project_only_what_changed(tenant_a):
     assert tenant_a.post(f"/obligations/{ob['id']}/review", {**review, "reviewed_control_ids": []}, role="approver").status_code == 200
     settled(ob["id"])
     assert (f"Obligation:{ob['id']}", f"Control:{sc1}") not in edges("REQUIRES")
+
+
+def test_finding_detection_after_an_import_is_scoped_to_the_touched_assets(tenant_a):
+    from packages.detection.engine import detect_findings
+    with tenant_a.conn() as c:
+        sync_feed(c, tenant_a.id, get_connector("nvd-cve"))
+        sync_feed(c, tenant_a.id, get_connector("cisa-kev"))
+    assert tenant_a.post("/imports/assets", INV).status_code == 201
+    with tenant_a.conn() as c:
+        first = rows(c, "SELECT payload FROM outbox WHERE status = 'pending' AND topic = 'detect.findings'")
+    ids = {a["external_id"]: a["id"] for a in tenant_a.get("/assets").json()["items"]}
+    assert [sorted(q["payload"]["asset_ids"]) for q in first] == [sorted(ids.values())]            # the three imported assets, not the tenant
+    tenant_a.drain()
+    alerts = lambda: {(a["asset_external_id"], a["rule_id"]) for a in tenant_a.get("/alerts").json()["items"]}  # noqa: E731
+    kev = {a for a in alerts() if a[1] == "kev-finding"}
+    assert {a[0] for a in kev} == {"s0", "s1", "s2"}, "each asset has a KEV-listed finding and so an alert"
+    # A new asset with the same vulnerable component: its alert comes from a message that names only that asset.
+    more = {"assets": [{"external_id": "s9", "name": "s9", "asset_type": "server", "criticality": 3}],
+            "components": [{"asset": "s9", "name": "httpd", "vendor": "apache", "product": "http_server", "version": "2.4.49"}]}
+    assert tenant_a.post("/imports/assets", more).status_code == 201
+    s9 = next(a["id"] for a in tenant_a.get("/assets").json()["items"] if a["external_id"] == "s9")
+    with tenant_a.conn() as c:
+        queued = rows(c, "SELECT payload, dedup_key FROM outbox WHERE status = 'pending' AND topic = 'detect.findings'")
+        assert [q["payload"] for q in queued] == [{"asset_ids": [s9]}] and queued[0]["dedup_key"].startswith("detect.findings:")
+        scoped = detect_findings(c, tenant_a.id, [s9])
+        assert scoped["created"] >= 1 and scoped["unchanged"] == 0                                  # the others were not looked at
+        whole = detect_findings(c, tenant_a.id)
+        assert whole["created"] == 0 and whole["unchanged"] >= 4                                    # and nothing was missed
+    tenant_a.drain()
+    assert ("s9", "kev-finding") in alerts()
+    # A bundle that touches no asset queues no finding detection at all.
+    assert tenant_a.post("/imports/assets", {"services": [{"external_id": "svc-x", "name": "X", "criticality": 2}]}).status_code == 201
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM outbox WHERE status = 'pending' AND topic = 'detect.findings'") == 0

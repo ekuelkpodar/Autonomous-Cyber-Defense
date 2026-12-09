@@ -260,6 +260,22 @@ What this run showed:
   here, growing with the tenant). With many matches a page took 5 to 13 ms.
 - **`GET /overview` grows with the tenant** (52 ms at 40,000 assets, 209 ms here). Not investigated.
 
+## After profiling the slow steps (40,000 assets)
+
+Measured on 2026-12-09 on new 40,000-asset synthetic tenants, one or two runs each, same machine as above.
+
+| Step | Before | After | What changed |
+|---|---|---|---|
+| Import inventory | 86 and 89 s | 44 and 48 s | The import asked the database for the same service and asset ids again for every row (about 125,000 lookups of 280,000 statements). Ids found or created during one import are now remembered for that import. It still writes one row per statement |
+| Worker after a one-asset change | 1.2 to 1.3 s | 0.19 s (query path) | Finding detection after an import re-evaluated every open KEV finding of the tenant. It now reads the findings of the assets the import touched; a change of reference data still evaluates the whole tenant |
+| Reconcile, peak memory of the process | 548 MB | 340 MB | The source side is reduced to one hash per node and edge before the comparison. Time unchanged (9 s). The source side is still read whole |
+| `GET /overview`, asset figures only (query path) | 67 ms | 33 ms | Three passes over the tenant's assets became one. It still grows with the tenant |
+
+`GET /overview` over HTTP did not show the gain in the one run made afterwards (p50 68 ms against 52 ms
+earlier; other steps of that run were slower too), so the improvement is established for the query only.
+A run under a profiler is not comparable with the others and is not listed. Nothing here was re-measured at
+120,000 assets.
+
 ## What this does not show
 
 - A realistic deployment: clients on other machines, several tenants competing, longer runs, or

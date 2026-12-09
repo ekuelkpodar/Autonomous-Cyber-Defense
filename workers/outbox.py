@@ -60,7 +60,7 @@ def schedule_retention(engine: Engine, interval_seconds: int = SCHEDULE_INTERVAL
 Handler = Callable[[Connection, str, dict[str, Any]], Any]
 HANDLERS: dict[str, Handler] = {
     "detect.events": lambda c, t, p: detect_events(c, t, p["import_job_id"]),
-    "detect.findings": lambda c, t, p: detect_findings(c, t),
+    "detect.findings": lambda c, t, p: detect_findings(c, t, p.get("asset_ids")),
     "risk.recompute": lambda c, t, p: recompute(c, t, p.get("asset_ids")),
     "graph.project": lambda c, t, p: project_tenant(c, t, asset_ids=p.get("asset_ids")),
     "findings.match": lambda c, t, p: rematch(c, t),

@@ -2,21 +2,39 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
-## Continuation record (state after the thirteenth entry)
+## Continuation record (state after the fourteenth entry)
 
-Verified on the last commit (2026-12-09): lint clean, 310 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned.
+Verified on the last commit (2026-12-09): lint clean, 311 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned.
 Next, in order:
 
-1. Reconcile builds the whole source side in memory (1.3 GB, 34 s at 120,000 assets): compare by owner or by
-   key range on both sides.
-2. `GET /overview` grows with the tenant (209 ms at 120,000 assets): find which count and keep it by trigger
-   or bound it, as was done for the event count.
-3. Inventory import and the worker after it are the slowest steps at 120,000 assets (206 s and 133 s): profile.
-4. Ranking: exhaustive sets of three under a budget only if asked for.
+1. Inventory import still writes one row per statement (44 to 48 s for 40,000 assets): write validated rows
+   in batches while keeping per-row quarantine reasons.
+2. Reconcile still reads the whole source side (340 MB at 40,000 assets, not re-measured at 120,000): build it
+   per source query and compare as it goes.
+3. `GET /overview` asset figures still grow with the tenant: keep them by trigger like the event count, or
+   accept and state it.
+4. Re-measure 120,000 assets after 1 to 3.
+5. Ranking: exhaustive sets of three under a budget only if asked for.
 
 Waiting on the owner: D-1 to D-8 as before; **D-9** (how background validation may be split) and **D-10**
 (which pattern the first interpreting rule over network or file events should detect), both in
 `implementation-roadmap.md`.
+
+## 2026-12-09 (fourteenth entry): profiled import, scoped finding detection, lighter reconcile and overview
+
+**Done** (figures in `docs/performance.md`, After profiling the slow steps)
+
+- Inventory import: ids found or created during an import are remembered for that import; 86 to 89 s became
+  44 to 48 s at 40,000 assets.
+- Finding detection after an inventory or SBOM import is queued for the touched assets only (it was a
+  whole-tenant message, against this repository's own working note); a test shows nothing is missed.
+- Reconcile keeps one hash per node and edge of the source side; peak memory 548 MB to 340 MB at 40,000 assets.
+- Overview reads its three asset figures in one pass.
+
+**Checked and found to be noise**: one run showed the worker after a one-asset change at 4.4 s; a rerun and a
+profile showed 1.3 s, all of it finding detection, which led to the scoping above.
+
+**Not done**: sets of three in the ranking (only if asked for).
 
 ## 2026-12-09 (thirteenth entry): 120,000-asset run, bounded list search, paged graph reads, budget in ranking
 

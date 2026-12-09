@@ -210,10 +210,14 @@ def overview(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
     c = ctx.conn
     grouped = lambda sql: {r["k"]: r["n"] for r in rows(c, sql)}  # noqa: E731
+    # One pass over assets for its three figures: each separate count read the tenant's whole table.
+    assets = rows(c, """SELECT data_label AS k, count(*) AS n,
+                               count(*) FILTER (WHERE owner IS NOT NULL AND criticality IS NOT NULL) AS complete
+                        FROM assets GROUP BY 1""")
     return {
         "generated_at": datetime.now(UTC),
-        "assets": scalar(c, "SELECT count(*) FROM assets"),
-        "assets_with_owner_and_criticality": scalar(c, "SELECT count(*) FROM assets WHERE owner IS NOT NULL AND criticality IS NOT NULL"),
+        "assets": sum(r["n"] for r in assets),
+        "assets_with_owner_and_criticality": sum(r["complete"] for r in assets),
         "services": scalar(c, "SELECT count(*) FROM business_services"),
         # Kept by triggers on events (migration 0011): counting the table on every request did not scale.
         "events": scalar(c, "SELECT events FROM tenant_counters") or 0,
@@ -227,7 +231,7 @@ def overview(ctx: Ctx = Depends(get_ctx, scope="function")):
         "quarantined_unresolved": scalar(c, "SELECT count(*) FROM quarantine WHERE NOT resolved"),
         "outbox_backlog": scalar(c, "SELECT count(*) FROM outbox WHERE status IN ('pending','processing')"),
         "outbox_dead": scalar(c, "SELECT count(*) FROM outbox WHERE status = 'dead'"),
-        "data_labels": grouped("SELECT data_label AS k, count(*) AS n FROM assets GROUP BY 1"),
+        "data_labels": {r["k"]: r["n"] for r in assets},
         "emergency_stop": ctx.tenant["emergency_stop"],
         "policy_version": POLICY_VERSION,
         "reference_datasets": _datasets(ctx),

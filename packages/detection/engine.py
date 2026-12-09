@@ -125,12 +125,16 @@ def detect_events(conn: Connection, tenant_id: str, import_job_id: str) -> dict[
     return out
 
 
-def detect_findings(conn: Connection, tenant_id: str) -> dict[str, int]:
+def detect_findings(conn: Connection, tenant_id: str, asset_ids: list[str] | None = None) -> dict[str, int]:
+    """Evaluate the finding rules. With ``asset_ids`` only the findings of those assets, which is right when
+    only their findings changed (an import); a change of reference data needs the whole tenant."""
     out = {"created": 0, "updated": 0, "unchanged": 0, "suppressed": 0}
     changed: set[str] = set()
+    scope = "" if not asset_ids else " AND f.asset_id = ANY(CAST(:assets AS uuid[]))"
+    params = {} if not asset_ids else {"assets": sorted({str(a) for a in asset_ids})}
     for f in rows(conn, """SELECT f.*, v.external_id, v.kev_listed, v.kev_date_added, v.namespace AS vuln_namespace
                            FROM vulnerability_findings f JOIN vulnerabilities v ON v.id = f.vulnerability_id
-                           WHERE f.status = 'open' AND v.kev_listed"""):
+                           WHERE f.status = 'open' AND v.kev_listed""" + scope, **params):
         cand = R.eval_kev_finding(tenant_id, f)
         if cand:
             status = upsert_alert(conn, tenant_id, cand)
