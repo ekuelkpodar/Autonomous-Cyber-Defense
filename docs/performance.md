@@ -276,6 +276,29 @@ earlier; other steps of that run were slower too), so the improvement is establi
 A run under a profiler is not comparable with the others and is not listed. Nothing here was re-measured at
 120,000 assets.
 
+## Batched import, re-measured at 120,000 assets
+
+Measured on 2026-12-09, one run of `scripts/perf_baseline.py --assets 120000 --events 200000` against
+the earlier run in "Above 100,000 assets". Row counts are identical in both runs (265,569 graph nodes,
+277,898 edges, 6,062 findings, 6,099 alerts).
+
+| Step | Earlier run | This run | What changed |
+|---|---|---|---|
+| Import inventory | 205.5 s | 50.9 s | Rows are validated, then written in batches of 1,000 with the same statements; ids are resolved with one query per batch. Quarantine reasons and the result for a repeated row are the same whatever the batch size (a test compares batch sizes 2 and 1,000) |
+| Worker after a one-asset change | 4.4 s | 0.75 s | Scoped finding detection, from the previous section |
+| Reconcile | 34 s, peak 1.3 GB | 30.7 s, peak 379 MB | Each source row is reduced to its hash as it is read, so the full source rows are never held together. The hashes of both sides are still held |
+| `GET /overview` | p50 209 ms | p50 149 ms | One pass over assets, from the previous section |
+
+Not improved, and one run each, so differences of this size are not findings: worker after the inventory
+import (133 s, then 154 s), event import (50 s, then 56 s), and most read latencies, which were 10 to 30%
+higher in this run (`GET /findings` p50 88 then 113 ms; answers for one identifier p50 366 then 431 ms).
+Nothing changed in those paths; a second run would be needed to tell noise from a regression.
+
+The asset figures of `GET /overview` are left as one pass over the tenant's assets: 70 to 85 ms at
+120,000 assets (query only, three runs), growing in proportion. Keeping them by trigger, as the event
+count is, was considered and not done: it would add a statement trigger to every asset write, including
+imports, to save that pass. It is the next thing to change if the overview becomes slow for a tenant.
+
 ## What this does not show
 
 - A realistic deployment: clients on other machines, several tenants competing, longer runs, or

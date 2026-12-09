@@ -145,14 +145,27 @@ def _scoped(sql: str, owners: list[str] | None) -> str:
     return sql if owners is None else f"SELECT * FROM ({sql}) q WHERE q.owner = ANY(CAST(:owners AS uuid[]))"
 
 
+class _Hashed(dict):  # type: ignore[type-arg]
+    """A dict that keeps ``row(key, value)["state"]`` instead of the value it is given."""
+
+    def __init__(self, row: Any):
+        super().__init__()
+        self.row = row
+
+    def __setitem__(self, key: Any, value: Any) -> None:
+        super().__setitem__(key, self.row(key, value)["state"])
+
+
 def _desired(conn: Connection, owners: list[str] | None = None, store: GraphStore | None = None,
-             tenant_id: str | None = None) -> tuple[dict[str, dict[str, Any]], dict[tuple[str, str, str], dict[str, Any]]]:
+             tenant_id: str | None = None, states_only: bool = False) -> tuple[dict[str, Any], dict[tuple[str, str, str], Any]]:
     """The nodes and edges the source tables imply. With ``owners`` (ids of assets and of other
     owning records), only what those own, plus the shared reference nodes their findings and alerts
     point at."""
     params: dict[str, Any] = {} if owners is None else {"owners": owners}
     asset_filter = "" if owners is None else " WHERE {col} = ANY(CAST(:owners AS uuid[]))"
-    nodes: dict[str, dict[str, Any]] = {}
+    # With ``states_only`` each row is reduced to its state hash as it is read, so the full rows of a large
+    # tenant are never held together (reconcile needs no more than the hash).
+    nodes: dict[str, Any] = _Hashed(_node_row) if states_only else {}
     for label, sql in NODE_QUERIES.items():
         if owners is not None and "NULL::uuid AS owner" in sql:
             continue
@@ -173,7 +186,7 @@ def _desired(conn: Connection, owners: list[str] | None = None, store: GraphStor
             "props": {"name": r["external_id"], "title": r["title"], "kev_listed": r["kev_listed"],
                       "cvss_score": r["cvss_score"], "source": r["source_id"],
                       "dataset_version": r["dataset_version"], "retrieved_at": r["retrieved_at"]}}
-    edges: dict[tuple[str, str, str], dict[str, Any]] = {}
+    edges: dict[tuple[str, str, str], Any] = _Hashed(_edge_row) if states_only else {}
     for rel, sl, dl, sql in EDGE_QUERIES:
         if owners is not None and "NULL::uuid AS owner" in sql:
             continue
@@ -259,15 +272,6 @@ def _node_rows(nodes: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
 
 def _edge_rows(edges: dict[tuple[str, str, str], dict[str, Any]]) -> dict[tuple[str, str, str], dict[str, Any]]:
     return {key: _edge_row(key, e) for key, e in edges.items()}
-
-
-def _states(desired: dict[Any, dict[str, Any]], row: Any) -> dict[Any, str]:
-    """Key to state hash, emptying ``desired`` as it goes so the full rows are never held next to it."""
-    out: dict[Any, str] = {}
-    while desired:
-        key, value = desired.popitem()
-        out[key] = row(key, value)["state"]
-    return out
 
 
 # A difference up to this many rows is written atomically; above it, in transactions of BATCH_ROWS.
@@ -390,10 +394,9 @@ def project_tenant(conn: Connection, tenant_id: str, store: GraphStore | None = 
 def reconcile(conn: Connection, tenant_id: str, store: GraphStore | None = None) -> dict[str, Any]:
     """Compare what the source tables imply with what Neo4j holds (read-only).
 
-    The graph is read and compared a page at a time and not kept. What the source tables imply is built whole,
-    then reduced to one hash per node and edge before the comparison."""
-    desired_nodes, desired_edges = _desired(conn)
-    nodes, edges = _states(desired_nodes, _node_row), _states(desired_edges, _edge_row)
+    The graph is read and compared a page at a time and not kept. What the source tables imply is reduced to
+    one hash per node and edge as each source query is read."""
+    nodes, edges = _desired(conn, states_only=True)
     have_n = have_e = stale_n = stale_e = changed = found_n = found_e = 0
     for page_nodes, page_edges in _projected_pages(store or get_store(), tenant_id):
         have_n += len(page_nodes)

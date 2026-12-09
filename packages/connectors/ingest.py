@@ -174,6 +174,15 @@ def match_findings(conn: Connection, tenant_id: str, asset_ids: list[str] | None
     return counts
 
 
+IMPORT_BATCH = 1000
+_SINGULAR = {"services": "service", "assets": "asset", "dependencies": "dependency", "identities": "identity",
+             "components": "component"}
+
+
+def _parts(items: list[Any]) -> list[list[Any]]:
+    return [items[i:i + IMPORT_BATCH] for i in range(0, len(items), IMPORT_BATCH)]
+
+
 def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, bundle: dict[str, Any],
                      correlation_id: str | None = None) -> dict[str, Any]:
     label = bundle.get("data_label", "imported")
@@ -191,127 +200,130 @@ def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, bun
         quarantined += 1
 
     # Ids found or created by this import, by table and external id. The import is one transaction and deletes
-    # nothing, so an id seen once stays right; a miss is asked again, because a later row may create the record.
+    # nothing, so an id seen once stays right.
     known: dict[tuple[str, str], Any] = {}
 
-    def lookup(table: str, ext: str) -> Any:
-        found = known.get((table, ext))
-        if found is None:
-            found = scalar(conn, f"SELECT id FROM {table} WHERE external_id = :e", e=ext)
-            if found is not None:
-                known[(table, ext)] = found
-        return found
+    def resolve(table: str, exts: Any) -> None:
+        """Learn the ids of these external ids in one query. What is not found stays unknown."""
+        want = sorted({e for e in exts if (table, e) not in known})
+        for part in _parts(want):
+            for r in rows(conn, f"SELECT external_id, id FROM {table} WHERE external_id = ANY(:e)", e=part):
+                known[(table, r["external_id"])] = r["id"]
 
-    for raw in sections["services"]:
-        try:
-            s = ServiceIn.model_validate(raw)
-        except ValidationError as e:
-            bad("service", _reason(e), raw)
-            continue
-        execute(conn, """INSERT INTO business_services (tenant_id, external_id, name, owner, criticality,
-                           rto_minutes, rpo_minutes, data_label, provenance)
-                         VALUES (:t, :e, :n, :o, :c, :rto, :rpo, :l, CAST(:p AS jsonb))
-                         ON CONFLICT (tenant_id, external_id) DO UPDATE SET name = EXCLUDED.name,
-                           owner = EXCLUDED.owner, criticality = EXCLUDED.criticality,
-                           rto_minutes = EXCLUDED.rto_minutes, rpo_minutes = EXCLUDED.rpo_minutes,
-                           updated_at = now(), version = business_services.version + 1""",
-                t=tenant_id, e=s.external_id, n=s.name, o=s.owner, c=s.criticality, rto=s.rto_minutes,
-                rpo=s.rpo_minutes, l=label, p=prov)
-        accepted += 1
+    def parsed(kind: str, model: Any) -> list[tuple[Any, Any]]:
+        """The section's valid rows with their raw form, in order. Invalid rows are quarantined with their reason."""
+        out = []
+        for raw in sections[kind]:
+            try:
+                out.append((model.model_validate(raw), raw))
+            except ValidationError as e:
+                bad(_SINGULAR[kind], _reason(e), raw)
+        return out
 
-    for raw in sections["assets"]:
-        try:
-            a = AssetIn.model_validate(raw)
-        except ValidationError as e:
-            bad("asset", _reason(e), raw)
-            continue
-        missing = [s for s in a.services if not lookup("business_services", s)]
+    # Each section: validate, resolve the references it needs in one query, then write the rows a batch at a
+    # time. The statements are the ones a row-by-row import would run, in the same order.
+    services = parsed("services", ServiceIn)
+    execute_many(conn, """INSERT INTO business_services (tenant_id, external_id, name, owner, criticality,
+                            rto_minutes, rpo_minutes, data_label, provenance)
+                          VALUES (:t, :e, :n, :o, :c, :rto, :rpo, :l, CAST(:p AS jsonb))
+                          ON CONFLICT (tenant_id, external_id) DO UPDATE SET name = EXCLUDED.name,
+                            owner = EXCLUDED.owner, criticality = EXCLUDED.criticality,
+                            rto_minutes = EXCLUDED.rto_minutes, rpo_minutes = EXCLUDED.rpo_minutes,
+                            updated_at = now(), version = business_services.version + 1""",
+                 [dict(t=tenant_id, e=s.external_id, n=s.name, o=s.owner, c=s.criticality, rto=s.rto_minutes,
+                       rpo=s.rpo_minutes, l=label, p=prov) for s, _ in services])
+    accepted += len(services)
+
+    assets = parsed("assets", AssetIn)
+    resolve("business_services", (s for a, _ in assets for s in a.services))
+    good = []
+    for a, raw in assets:
+        missing = [s for s in a.services if ("business_services", s) not in known]
         if missing:
             bad("asset", f"unknown service reference(s): {len(missing)}", raw)
-            continue
-        asset_id = scalar(conn, """INSERT INTO assets (tenant_id, external_id, name, asset_type, environment,
+        else:
+            good.append(a)
+    for part in _parts(good):
+        execute_many(conn, """INSERT INTO assets (tenant_id, external_id, name, asset_type, environment,
                     owner, criticality, lifecycle, tags, internet_exposed, safety_class, data_label, provenance)
                   VALUES (:t, :e, :n, :ty, :env, :o, :c, :lc, CAST(:tags AS jsonb), :ie, :sc, :l, CAST(:p AS jsonb))
                   ON CONFLICT (tenant_id, external_id) DO UPDATE SET name = EXCLUDED.name,
                     asset_type = EXCLUDED.asset_type, environment = EXCLUDED.environment, owner = EXCLUDED.owner,
                     criticality = EXCLUDED.criticality, lifecycle = EXCLUDED.lifecycle, tags = EXCLUDED.tags,
                     internet_exposed = EXCLUDED.internet_exposed, safety_class = EXCLUDED.safety_class,
-                    updated_at = now(), version = assets.version + 1
-                  RETURNING id""",
-                  t=tenant_id, e=a.external_id, n=a.name, ty=a.asset_type, env=a.environment, o=a.owner,
-                  c=a.criticality, lc=a.lifecycle, tags=jdump(a.tags), ie=a.internet_exposed,
-                  sc=a.safety_class, l=label, p=prov)
-        touched.add(str(asset_id))
-        known[("assets", a.external_id)] = asset_id
-        for s in a.services:
-            execute(conn, """INSERT INTO asset_services (tenant_id, asset_id, service_id, provenance)
-                             VALUES (:t, :a, :s, CAST(:p AS jsonb)) ON CONFLICT DO NOTHING""",
-                    t=tenant_id, a=asset_id, s=lookup("business_services", s), p=prov)
-        accepted += 1
+                    updated_at = now(), version = assets.version + 1""",
+                     [dict(t=tenant_id, e=a.external_id, n=a.name, ty=a.asset_type, env=a.environment, o=a.owner,
+                           c=a.criticality, lc=a.lifecycle, tags=jdump(a.tags), ie=a.internet_exposed,
+                           sc=a.safety_class, l=label, p=prov) for a in part])
+        resolve("assets", (a.external_id for a in part))
+        touched.update(str(known[("assets", a.external_id)]) for a in part)
+        execute_many(conn, """INSERT INTO asset_services (tenant_id, asset_id, service_id, provenance)
+                              VALUES (:t, :a, :s, CAST(:p AS jsonb)) ON CONFLICT DO NOTHING""",
+                     [dict(t=tenant_id, a=known[("assets", a.external_id)], s=known[("business_services", s)], p=prov)
+                      for a in part for s in a.services])
+    accepted += len(good)
 
-    for raw in sections["dependencies"]:
-        try:
-            d = DependencyIn.model_validate(raw)
-        except ValidationError as e:
-            bad("dependency", _reason(e), raw)
-            continue
-        sid, did = lookup("business_services", d.service), lookup("business_services", d.depends_on)
+    dependencies = parsed("dependencies", DependencyIn)
+    resolve("business_services", (x for d, _ in dependencies for x in (d.service, d.depends_on)))
+    links = []
+    for d, raw in dependencies:
+        sid, did = known.get(("business_services", d.service)), known.get(("business_services", d.depends_on))
         if not sid or not did or sid == did:
             bad("dependency", "unknown or self-referencing service reference", raw)
-            continue
-        execute(conn, """INSERT INTO service_dependencies (tenant_id, service_id, depends_on_id, dependency_type,
-                           redundant, confidence, provenance)
-                         VALUES (:t, :s, :d, :ty, :r, :c, CAST(:p AS jsonb))
-                         ON CONFLICT (tenant_id, service_id, depends_on_id) DO UPDATE SET
-                           dependency_type = EXCLUDED.dependency_type, redundant = EXCLUDED.redundant,
-                           confidence = EXCLUDED.confidence, updated_at = now()""",
-                t=tenant_id, s=sid, d=did, ty=d.dependency_type, r=d.redundant, c=d.confidence, p=prov)
-        accepted += 1
+        else:
+            links.append(dict(t=tenant_id, s=sid, d=did, ty=d.dependency_type, r=d.redundant, c=d.confidence, p=prov))
+    for part in _parts(links):
+        execute_many(conn, """INSERT INTO service_dependencies (tenant_id, service_id, depends_on_id, dependency_type,
+                                redundant, confidence, provenance)
+                              VALUES (:t, :s, :d, :ty, :r, :c, CAST(:p AS jsonb))
+                              ON CONFLICT (tenant_id, service_id, depends_on_id) DO UPDATE SET
+                                dependency_type = EXCLUDED.dependency_type, redundant = EXCLUDED.redundant,
+                                confidence = EXCLUDED.confidence, updated_at = now()""", part)
+    accepted += len(links)
 
-    for raw in sections["identities"]:
-        try:
-            i = IdentityIn.model_validate(raw)
-        except ValidationError as e:
-            bad("identity", _reason(e), raw)
-            continue
-        asset_ids = [lookup("assets", x) for x in i.authorized_assets]
-        if not all(asset_ids):
+    identities = parsed("identities", IdentityIn)
+    resolve("assets", (x for i, _ in identities for x in i.authorized_assets))
+    people = []
+    for i, raw in identities:
+        if all(("assets", x) in known for x in i.authorized_assets):
+            people.append(i)
+        else:
             bad("identity", "unknown asset reference in authorized_assets", raw)
-            continue
-        iid = scalar(conn, """INSERT INTO identities (tenant_id, external_id, principal_type, display_name,
+    for part in _parts(people):
+        execute_many(conn, """INSERT INTO identities (tenant_id, external_id, principal_type, display_name,
                        status, roles, provenance)
                      VALUES (:t, :e, :pt, :dn, :st, CAST(:r AS jsonb), CAST(:p AS jsonb))
                      ON CONFLICT (tenant_id, external_id) DO UPDATE SET principal_type = EXCLUDED.principal_type,
                        display_name = EXCLUDED.display_name, status = EXCLUDED.status, roles = EXCLUDED.roles,
-                       updated_at = now(), version = identities.version + 1 RETURNING id""",
-                     t=tenant_id, e=i.external_id, pt=i.principal_type, dn=i.display_name, st=i.status,
-                     r=jdump(i.roles), p=prov)
-        for aid in asset_ids:
-            execute(conn, """INSERT INTO identity_assets (tenant_id, identity_id, asset_id, provenance)
-                             VALUES (:t, :i, :a, CAST(:p AS jsonb)) ON CONFLICT DO NOTHING""",
-                    t=tenant_id, i=iid, a=aid, p=prov)
-        accepted += 1
+                       updated_at = now(), version = identities.version + 1""",
+                     [dict(t=tenant_id, e=i.external_id, pt=i.principal_type, dn=i.display_name, st=i.status,
+                           r=jdump(i.roles), p=prov) for i in part])
+        resolve("identities", (i.external_id for i in part))
+        execute_many(conn, """INSERT INTO identity_assets (tenant_id, identity_id, asset_id, provenance)
+                              VALUES (:t, :i, :a, CAST(:p AS jsonb)) ON CONFLICT DO NOTHING""",
+                     [dict(t=tenant_id, i=known[("identities", i.external_id)], a=known[("assets", x)], p=prov)
+                      for i in part for x in i.authorized_assets])
+    accepted += len(people)
 
-    for raw in sections["components"]:
-        try:
-            c = ComponentIn.model_validate(raw)
-        except ValidationError as e:
-            bad("component", _reason(e), raw)
-            continue
-        aid = lookup("assets", c.asset)
+    components = parsed("components", ComponentIn)
+    resolve("assets", (c.asset for c, _ in components))
+    parts_ok = []
+    for c, raw in components:
+        aid = known.get(("assets", c.asset))
         if not aid:
             bad("component", "unknown asset reference", raw)
             continue
-        execute(conn, """INSERT INTO software_components (tenant_id, asset_id, name, vendor, product,
-                           component_version, purl, cpe, provenance)
-                         VALUES (:t, :a, :n, :v, :pr, :ver, :purl, :cpe, CAST(:p AS jsonb))
-                         ON CONFLICT (tenant_id, asset_id, name, vendor, product, component_version)
-                         DO UPDATE SET updated_at = now(), purl = EXCLUDED.purl, cpe = EXCLUDED.cpe,
-                           removed_at = NULL""",
-                t=tenant_id, a=aid, n=c.name, v=c.vendor, pr=c.product, ver=c.version, purl=c.purl,
-                cpe=c.cpe, p=prov)
+        parts_ok.append(dict(t=tenant_id, a=aid, n=c.name, v=c.vendor, pr=c.product, ver=c.version, purl=c.purl,
+                             cpe=c.cpe, p=prov))
         touched.add(str(aid))
-        accepted += 1
+    for part in _parts(parts_ok):
+        execute_many(conn, """INSERT INTO software_components (tenant_id, asset_id, name, vendor, product,
+                                component_version, purl, cpe, provenance)
+                              VALUES (:t, :a, :n, :v, :pr, :ver, :purl, :cpe, CAST(:p AS jsonb))
+                              ON CONFLICT (tenant_id, asset_id, name, vendor, product, component_version)
+                              DO UPDATE SET updated_at = now(), purl = EXCLUDED.purl, cpe = EXCLUDED.cpe,
+                                removed_at = NULL""", part)
+    accepted += len(parts_ok)
 
     matches = match_findings(conn, tenant_id, sorted(touched))
     # Only the touched assets' findings can have changed here; a very large set falls back to the whole tenant.

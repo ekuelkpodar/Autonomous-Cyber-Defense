@@ -161,3 +161,59 @@ def test_feed_fetch_refuses_urls_outside_the_allowlist():
                 "https://169.254.169.254/latest/meta-data", "file:///etc/passwd", "https://www.cisa.gov.evil.example/x"):
         with pytest.raises(FetchRefused):
             fetch_json_bytes(url, ("www.cisa.gov",))
+
+
+def test_batched_inventory_import_leaves_the_same_records_and_reasons_whatever_the_batch_size(tenant_a, tenant_b, monkeypatch):
+    """Rows are written a batch at a time. A batch boundary must not change what is stored, what is quarantined
+    and why, or how a repeated external id is handled (the later row wins, as it did row by row)."""
+    from packages.connectors import ingest
+    bundle = {
+        "services": [{"external_id": f"svc-{i}", "name": f"Service {i}", "criticality": 3} for i in range(5)] + [{"name": "no id"}],
+        "assets": [{"external_id": f"h{i}", "name": f"Host {i}", "asset_type": "server", "criticality": 2,
+                    "services": [f"svc-{i % 5}"]} for i in range(7)]
+                  + [{"external_id": "h3", "name": "Host 3 renamed", "asset_type": "server", "criticality": 5, "services": ["svc-0"]},
+                     {"external_id": "orphan", "name": "Orphan", "asset_type": "server", "services": ["svc-missing"]},
+                     {"external_id": "broken"}],
+        "dependencies": [{"service": "svc-0", "depends_on": "svc-1"}, {"service": "svc-2", "depends_on": "svc-2"},
+                         {"service": "svc-3", "depends_on": "svc-none"}],
+        "identities": [{"external_id": "id-1", "principal_type": "human", "display_name": "Synthetic user", "authorized_assets": ["h0", "h6"]},
+                       {"external_id": "id-2", "principal_type": "human", "display_name": "Synthetic user 2", "authorized_assets": ["nowhere"]}],
+        "components": [{"asset": f"h{i}", "name": "testlib", "vendor": "test-only-vendor", "product": "test_only_lib", "version": "1.0"}
+                       for i in range(7)] + [{"asset": "ghost", "name": "x", "vendor": "test-only-vendor", "product": "p", "version": "1"}],
+    }
+
+    def state(t):
+        with t.conn() as c:
+            return {
+                "assets": rows(c, "SELECT external_id, name, criticality, version FROM assets ORDER BY 1"),
+                "links": rows(c, """SELECT a.external_id AS a, s.external_id AS s FROM asset_services x JOIN assets a ON a.id = x.asset_id
+                                    JOIN business_services s ON s.id = x.service_id ORDER BY 1, 2"""),
+                "deps": rows(c, """SELECT s.external_id AS s, d.external_id AS d FROM service_dependencies x
+                                   JOIN business_services s ON s.id = x.service_id JOIN business_services d ON d.id = x.depends_on_id"""),
+                "ids": rows(c, """SELECT i.external_id AS i, a.external_id AS a FROM identity_assets x JOIN identities i ON i.id = x.identity_id
+                                  JOIN assets a ON a.id = x.asset_id ORDER BY 1, 2"""),
+                "components": rows(c, "SELECT a.external_id AS a, sc.name FROM software_components sc JOIN assets a ON a.id = sc.asset_id ORDER BY 1"),
+                "quarantine": rows(c, "SELECT kind, reason FROM quarantine ORDER BY 1, 2"),
+            }
+
+    one_batch = tenant_a.post("/imports/assets", bundle, role="tenant_admin")
+    monkeypatch.setattr(ingest, "IMPORT_BATCH", 2)
+    many = tenant_b.post("/imports/assets", bundle, role="tenant_admin")
+    assert one_batch.status_code == many.status_code == 201
+    a, b = state(tenant_a), state(tenant_b)
+    assert a == b, (a, b)
+    assert (one_batch.json()["accepted"], one_batch.json()["quarantined"]) == (many.json()["accepted"], many.json()["quarantined"]) == (22, 7)
+    h3 = next(x for x in b["assets"] if x["external_id"] == "h3")
+    assert (h3["name"], h3["criticality"], h3["version"]) == ("Host 3 renamed", 5, 2)             # the later row won, and both were applied
+    assert [x["a"] for x in b["links"] if x["a"] == "h3"] == ["h3", "h3"]                          # services of both rows
+    assert b["deps"] == [{"s": "svc-0", "d": "svc-1"}] and b["ids"] == [{"i": "id-1", "a": "h0"}, {"i": "id-1", "a": "h6"}]
+    kinds = [q["kind"] for q in b["quarantine"]]
+    assert sorted(set(kinds)) == ["inventory:asset", "inventory:component", "inventory:dependency", "inventory:identity", "inventory:service"]
+    assert {"unknown service reference(s): 1", "unknown asset reference", "unknown asset reference in authorized_assets",
+            "unknown or self-referencing service reference"} <= {q["reason"] for q in b["quarantine"]}
+    # Importing the same bundle again with yet another batch size changes versions, not records.
+    monkeypatch.setattr(ingest, "IMPORT_BATCH", 3)
+    assert tenant_b.post("/imports/assets", bundle, role="tenant_admin").status_code == 201
+    again = state(tenant_b)
+    assert [(x["external_id"], x["name"]) for x in again["assets"]] == [(x["external_id"], x["name"]) for x in b["assets"]]
+    assert again["links"] == b["links"] and again["components"] == b["components"] and again["ids"] == b["ids"]

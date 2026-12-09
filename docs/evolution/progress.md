@@ -2,23 +2,39 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
-## Continuation record (state after the fourteenth entry)
+## Continuation record (state after the fifteenth entry)
 
-Verified on the last commit (2026-12-09): lint clean, 311 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned.
+Verified on the last commit (2026-12-09): lint clean, 312 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned.
 Next, in order:
 
-1. Inventory import still writes one row per statement (44 to 48 s for 40,000 assets): write validated rows
-   in batches while keeping per-row quarantine reasons.
-2. Reconcile still reads the whole source side (340 MB at 40,000 assets, not re-measured at 120,000): build it
-   per source query and compare as it goes.
-3. `GET /overview` asset figures still grow with the tenant: keep them by trigger like the event count, or
-   accept and state it.
-4. Re-measure 120,000 assets after 1 to 3.
+1. Run the 120,000-asset baseline a second time: read latencies were 10 to 30% higher in the last run with
+   no change in those paths, and one run cannot tell noise from a regression.
+2. The worker after an inventory import is now the slowest step (133 and 154 s at 120,000 assets): profile it
+   before changing anything.
+3. The alert and finding sources of an answer join every asset of the tenant (about 95 ms at 120,000 assets).
+4. `GET /overview` asset figures: one pass, 70 to 85 ms at 120,000 assets, accepted and stated in
+   `docs/performance.md`. Keep them by trigger only if a tenant makes it slow.
 5. Ranking: exhaustive sets of three under a budget only if asked for.
 
 Waiting on the owner: D-1 to D-8 as before; **D-9** (how background validation may be split) and **D-10**
 (which pattern the first interpreting rule over network or file events should detect), both in
 `implementation-roadmap.md`.
+
+## 2026-12-09 (fifteenth entry): batched inventory import, reconcile hashed as read, 120,000 assets re-measured
+
+**Done** (figures in `docs/performance.md`, Batched import, re-measured at 120,000 assets)
+
+- Inventory import validates each section, then writes its rows in batches of 1,000 with the same
+  statements and resolves ids with one query per batch. Per-row quarantine reasons are unchanged; a test
+  compares batch sizes 2 and 1,000. 205.5 s became 50.9 s at 120,000 assets (one run each).
+- Reconcile reduces each source row to its hash as it is read: peak memory 1.3 GB to 379 MB at 120,000
+  assets, time 34 s to 30.7 s.
+- Overview asset figures: decided to keep the single pass and state its cost rather than add a trigger to
+  every asset write.
+
+**Not established**: most read latencies were higher in the one new run; nothing in those paths changed.
+
+**Not done**: sets of three in the ranking (only if asked for).
 
 ## 2026-12-09 (fourteenth entry): profiled import, scoped finding detection, lighter reconcile and overview
 
