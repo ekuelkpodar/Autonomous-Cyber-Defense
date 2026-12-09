@@ -45,6 +45,10 @@ still lists what was found.
   restated in an answer; open the Controls page for it.
 - An event older than the newest 20,000 is found only through an asset the question names. The window
   is fixed and is stated in every answer.
+- Assets, alerts and findings are matched by words among the newest 100,000 of each. An older asset is
+  found by its exact identifier (as typed, in lower or in upper case); an older alert or finding through an
+  asset the question matched; a finding also through the exact identifier of its advisory. A word of an
+  older record's name or title alone does not find it. No tenant of that size has been measured.
 - The text matching of the other record kinds is not indexed. Measured once each (see
   `docs/performance.md`): about 80 to 510 ms at 10,000 assets before the event change, and 135 to 230 ms at
   40,000 assets and 400,000 events after it. Larger tenants have not been measured.

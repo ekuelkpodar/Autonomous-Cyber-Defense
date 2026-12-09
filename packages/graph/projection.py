@@ -17,7 +17,6 @@ from packages.graph.store import (
     Q_DELETE_EDGES,
     Q_DELETE_NODES,
     Q_DELETE_ORPHANS,
-    Q_DELETE_TENANT,
     Q_DELETE_UNREFERENCED,
     Q_EDGE_STATE,
     Q_EDGE_STATE_OWNED,
@@ -260,6 +259,11 @@ def _edge_rows(edges: dict[tuple[str, str, str], dict[str, Any]]) -> dict[tuple[
     return out
 
 
+# A difference up to this many rows is written atomically; above it, in transactions of BATCH_ROWS.
+ATOMIC_ROWS = 5000
+BATCH_ROWS = 2000
+
+
 def _chunks(items: list[Any], size: int = 5000) -> list[list[Any]]:
     return [items[i:i + size] for i in range(0, len(items), size)]
 
@@ -278,9 +282,12 @@ def project_tenant(conn: Connection, tenant_id: str, store: GraphStore | None = 
                    asset_ids: list[str] | None = None) -> dict[str, Any]:
     """Reconcile the Neo4j projection with the PostgreSQL source tables for one tenant.
 
-    Only rows that differ are written, in one Neo4j transaction. The operation is idempotent, so a
-    crash on either side (Neo4j write, or the PostgreSQL commit that acknowledges the outbox
-    message) is repaired by replaying it.
+    Only rows that differ are written. Up to ``ATOMIC_ROWS`` changed rows go in one Neo4j transaction.
+    A larger difference (a first projection, a rebuild) is written in bounded transactions, additions
+    before removals, because one transaction over a large tenant exceeds Neo4j's transaction memory;
+    while it runs, and after a stop part-way, the graph can hold both old and new rows, which
+    ``reconcile`` reports. The operation is idempotent, so a crash on either side (Neo4j write, or the
+    PostgreSQL commit that acknowledges the outbox message) is repaired by replaying it.
 
     With ``asset_ids`` only what those records own is read and compared, so the cost follows the
     size of the change. Despite the name the ids may be assets, incidents, plans, controls,
@@ -315,25 +322,37 @@ def project_tenant(conn: Connection, tenant_id: str, store: GraphStore | None = 
     new_nodes = [n for k, n in nodes.items() if have_nodes.get(k) != n["state"]]
     new_edges = [e for k, e in edges.items() if have_edges.get(k) != e["state"]]
     stale_edges = [{"src_key": s, "rel": r, "dst_key": d} for s, r, d in stale_edge_keys]
-    statements: list[tuple[str, dict[str, Any]]] = []
-    statements += [(Q_DELETE_EDGES, {"rows": c}) for c in _chunks(stale_edges)]
-    statements += [(Q_DELETE_NODES, {"keys": c}) for c in _chunks(stale_nodes)]
-    statements += [(Q_UPSERT_NODES, {"rows": c}) for c in _chunks(new_nodes)]
+    changed = len(new_nodes) + len(new_edges) + len(stale_edges) + len(stale_nodes)
+    batched = changed > ATOMIC_ROWS
+    size = BATCH_ROWS if batched else 5000
+    removals: list[tuple[str, dict[str, Any]]] = []
+    removals += [(Q_DELETE_EDGES, {"rows": c}) for c in _chunks(stale_edges, size)]
+    removals += [(Q_DELETE_NODES, {"keys": c}) for c in _chunks(stale_nodes, size)]
+    additions: list[tuple[str, dict[str, Any]]] = []
     for label in sorted({n["label"] for n in new_nodes}):
+        # Rows and their label together, one label at a time, so a batch never leaves a node unlabelled.
         name = safe_name(label, NODE_LABELS)
-        statements.append((Q_SET_LABEL % (name, name), {"label": label}))
+        for c in _chunks([n for n in new_nodes if n["label"] == label], size):
+            additions += [(Q_UPSERT_NODES, {"rows": c}), (Q_SET_LABEL % (name, name), {"label": label})]
     for rel in sorted({e["rel"] for e in new_edges}):
         template = Q_UPSERT_EDGES % safe_name(rel, EDGE_TYPES)
-        statements += [(template, {"rows": c}) for c in _chunks([e for e in new_edges if e["rel"] == rel])]
+        additions += [(template, {"rows": c}) for c in _chunks([e for e in new_edges if e["rel"] == rel], size)]
+    # Batched: additions first, so a stop part-way never leaves less than the graph held before.
+    statements = additions + removals if batched else removals + additions
     if owners is not None and (stale_edges or stale_nodes):
         # After the new edges exist. A vulnerability or technique goes when no finding or alert points
         # at it any more, whatever reference data still relates to it. Then the countermeasures that
         # are left with neither a technique nor a control.
         statements.append((Q_DELETE_UNREFERENCED, {"labels": ["Vulnerability", "Technique"]}))
         statements.append((Q_DELETE_ORPHANS, {"labels": ["Countermeasure"]}))
-    if statements:
+    transactions = 0
+    if statements and batched:
+        transactions = store.write_each(tenant_id, statements)
+    elif statements:
         store.write_all(tenant_id, statements)
+        transactions = 1
     return {"scope": "tenant" if owners is None else "assets", "assets": len(owners or []),
+            "transactions": transactions,
             "nodes": len(nodes), "edges": len(edges), "nodes_written": len(new_nodes),
             "edges_written": len(new_edges), "nodes_deleted": len(stale_nodes), "edges_deleted": len(stale_edges)}
 
@@ -355,4 +374,4 @@ def reconcile(conn: Connection, tenant_id: str, store: GraphStore | None = None)
 
 def clear_tenant(tenant_id: str, store: GraphStore | None = None) -> None:
     """Remove one tenant's projection (used before a full rebuild and when a tenant is reset)."""
-    (store or get_store()).write_all(tenant_id, [(Q_DELETE_TENANT, {})])
+    (store or get_store()).delete_tenant(tenant_id)

@@ -90,16 +90,19 @@
   guess an asset (the operator's map decides; unmapped is rejected with a reason), and keep every line
   accounted for as parsed, skipped or rejected. The bundled files are synthetic and must stay labelled so.
 - Retrieval (`packages/agents/retrieval.py`): source queries are constants run on the tenant connection and
-  bound only to term patterns and a limit; never store the question or answer, never send records outside the
+  bound only to term patterns, the question's own words as exact identifiers, ids an earlier source query returned, and a limit; never store the question or answer, never send records outside the
   gateway, and keep every non-answer an explicit abstention with its reason. A claim without a checked
   citation is withheld. Do not call the lexical check verification of truth.
 - `sensor-high-severity` relays a sensor's own alert; keep its wording as "relayed" and "as reported", keep it
   unmapped to a technique, and do not widen it to sources other than the parsers' without an owner decision.
 - Protection ranking (`packages/simulation/options.py`) orders what-ifs: keep it exhaustive and paired by seed,
   keep "not distinguishable from the next" visible, never word it as a recommendation, and never create a plan from it.
+  A cost in a ranking is only ever the requester's stated assumption: never read, default or infer one.
 - A plan's `simulation_run_ids` are the author's context: the policy engine must never read them, they stay inside
   the approval digest (only when non-empty, so older digests hold), and nothing may add one except the plan's author.
 - Retrieval reads shared advisories only by exact identifier from the question, and dependents only for an asset
   the question names, from the PostgreSQL snapshot. Do not match words against reference data.
 - Under RLS a non-leakproof operator (`@@`, `LIKE`) cannot use an index: never add a query that word-matches a
-  large tenant table without a bound (see `EVENT_WORD_WINDOW`), and never work around it by leaving RLS.
+  large tenant table without a bound (see `EVENT_WORD_WINDOW`, `RECORD_WORD_WINDOW`), and never work around it by leaving RLS.
+- Graph writes above `ATOMIC_ROWS` are committed in batches, additions before removals (ADR 0002 amendment).
+  Keep that order, keep every batch idempotent, and never add an unbounded whole-tenant write or delete.

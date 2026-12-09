@@ -279,7 +279,7 @@ def test_ranking_api_records_a_run_and_changes_nothing_else(tenant_a, tenant_b):
     r = tenant_a.post("/simulations/protection-options", body)
     assert r.status_code == 201, r.text
     out = r.json()
-    assert out["model_version"] == "protection-options-1.1" and len(out["options"]) == out["snapshot"]["assets"] >= 2
+    assert out["model_version"] == "protection-options-1.2" and len(out["options"]) == out["snapshot"]["assets"] >= 2
     assert tenant_a.post("/simulations/protection-options", body).json()["options"] == out["options"]
     got = tenant_a.get(f"/simulations/{out['id']}").json()
     assert got["result"]["options"] == out["options"] and got["network_unchanged"] is True
@@ -322,7 +322,7 @@ def test_pairs_are_searched_exhaustively_and_the_greedy_sequence_is_labelled_and
     assert [g["step"] for g in greedy["steps"]] == [1, 2] and greedy["steps"][0]["added_asset_id"] == "c"
     assert greedy["steps"][1]["reduction"] < best["reduction"]        # greedy took c first and missed the best pair
     assert "not proven to find the best set" in greedy["method"] and greedy["steps"][0]["runner_up_name"]
-    assert options.rank(s, **kw, set_size=2, greedy_steps=2) == pairs and "_per" not in json.dumps(pairs) and "_added" not in json.dumps(pairs)
+    assert options.rank(s, **kw, set_size=2, greedy_steps=2) == pairs and '"_d"' not in json.dumps(pairs) and '"_added"' not in json.dumps(pairs)
     assert options.rank(s, **kw)["greedy"] is None
     with pytest.raises(ValueError):
         options.rank(s, **kw, set_size=3)
@@ -341,7 +341,7 @@ def test_partly_effective_protection_sits_between_none_and_full_and_stays_paired
     assert all(f <= h <= n for f, h, n in zip(full["per_trial"], half["per_trial"], none["per_trial"], strict=True))   # trial by trial
     lo, hi = half["services"][0]["p_down_interval"]
     assert lo <= 0.4 * 0.5 <= hi and half["parameters"]["protection_effectiveness"] == 0.5
-    assert outage.MODEL_VERSION.endswith("1.2") and any("effectiveness the requester chose" in a for a in outage.ASSUMPTIONS)
+    assert outage.MODEL_VERSION.endswith("1.3") and any("effectiveness the requester chose" in a for a in outage.ASSUMPTIONS)
     with pytest.raises(ValueError):
         outage.run(s, trials=10, seed=1, asset_failure_probability=0.1, protection_effectiveness=1.5)
     old = {"id": "o", "name": "old", "result": {**full, "parameters": {k: v for k, v in full["parameters"].items() if k != "protection_effectiveness"}}}
@@ -363,3 +363,75 @@ def test_ranking_api_accepts_pairs_greedy_and_effectiveness(tenant_a):
     run = tenant_a.post("/simulations/outage", {"name": "half effective", "asset_failure_probability": 0.2, "trials": 300, "seed": 4,
                                                 "protected_asset_ids": [tenant_a.asset_id("demo-idp-01")], "protection_effectiveness": 0.5})
     assert run.status_code == 201 and run.json()["parameters"]["protection_effectiveness"] == 0.5
+
+
+def test_per_asset_effectiveness_and_assumed_cost_change_the_order_only_as_stated():
+    from packages.simulation import options
+    s, kw = fan(), dict(trials=2000, seed=7, asset_failure_probability=0.3)
+    plain = options.rank(s, **kw)
+    assert all(o["assumed_cost"] is None and o["reduction_per_cost"] is None for o in plain["options"])
+    # The same numbers with a cost attached: the reductions do not move, only the order by cost does.
+    cost = {"hub": 10.0, "leaf": 1.0, "spare": 1.0}
+    stated = options.rank(s, **kw, cost_by_asset=cost)
+    assert [(o["asset_id"], o["reduction"]) for o in stated["options"]] == [(o["asset_id"], o["reduction"]) for o in plain["options"]]
+    by_cost = options.rank(s, **kw, cost_by_asset=cost, order_by="reduction_per_cost", greedy_steps=2)
+    assert [o["asset_id"] for o in by_cost["options"]] == ["leaf", "spare", "hub"]
+    reductions = {o["asset_id"]: o["reduction"] for o in plain["options"]}
+    for o in by_cost["options"]:
+        assert o["reduction"] == reductions[o["asset_id"]] and o["assumed_cost"] == cost[o["asset_id"]]
+        assert o["reduction_per_cost"] == pytest.approx(o["reduction"] / o["assumed_cost"], abs=1e-8)
+    assert by_cost["options"][0]["distinguishable_from_next"] is True            # 0.30 against 0.21 per unit, 2000 trials
+    assert "cost the requester assumed" in by_cost["objective"] and "not interpreted" in by_cost["objective"]
+    assert [g["added_asset_id"] for g in by_cost["greedy"]["steps"]] == ["leaf", "spare"]
+    assert by_cost["greedy"]["steps"][1]["assumed_cost"] == 2.0 and "per unit of its assumed cost" in by_cost["greedy"]["method"]
+    assert by_cost["parameters"]["assumed_cost_by_asset"] == cost and by_cost["parameters"]["order_by"] == "reduction_per_cost"
+    # A pair's cost is the sum; a pair with one unpriced asset has no cost rather than a guessed one.
+    pairs = options.rank(s, **kw, set_size=2, cost_by_asset={"hub": 10.0, "leaf": 1.0})
+    costs = {tuple(o["asset_ids"]): o["assumed_cost"] for o in pairs["options"]}
+    assert costs == {("hub", "leaf"): 11.0, ("hub", "spare"): None, ("leaf", "spare"): None}
+
+    # Effectiveness per asset: a protection assumed useless on hub changes nothing there and leaves the others as they were.
+    mixed = options.rank(s, **kw, effectiveness_by_asset={"hub": 0.0})
+    by = {o["asset_id"]: o for o in mixed["options"]}
+    assert by["hub"]["reduction"] == 0 and by["hub"]["trials_changed"] == 0
+    assert by["leaf"]["reduction"] == reductions["leaf"] and by["spare"]["reduction"] == reductions["spare"]
+    alone = outage.run(s, **kw, protected=["hub", "leaf"], protection_effectiveness=1.0, effectiveness_by_asset={"hub": 0.5})
+    assert alone["parameters"]["protection_effectiveness_by_asset"] == {"hub": 0.5}
+    full = outage.run(s, **kw, protected=["hub", "leaf"])
+    assert full["services_down"]["mean"] < alone["services_down"]["mean"] < outage.run(s, **kw, protected=["leaf"])["services_down"]["mean"]
+
+    for bad in (dict(cost_by_asset={"hub": 1.0}, order_by="reduction_per_cost"),      # a candidate without a cost
+                dict(cost_by_asset={"hub": 0.0}), dict(cost_by_asset={"nobody": 1.0}),
+                dict(effectiveness_by_asset={"hub": 1.2}), dict(order_by="criticality")):
+        with pytest.raises(ValueError):
+            options.rank(s, **kw, **bad)
+    with pytest.raises(ValueError):                                                    # effectiveness for an unprotected asset
+        outage.run(s, **kw, protected=["leaf"], effectiveness_by_asset={"hub": 0.5})
+    old = {"id": "o", "name": "old", "result": {**full, "parameters": {k: v for k, v in full["parameters"].items()
+                                                                       if k != "protection_effectiveness_by_asset"}}}
+    assert compare.compare(old, {"id": "n", "name": "new", "result": alone})["changed_parameters"] == ["protection_effectiveness_by_asset"]
+
+
+def test_ranking_api_takes_costs_as_the_requesters_assumption_and_refuses_a_partial_price_list(tenant_a):
+    tenant_a.seed()
+    idp, web = tenant_a.asset_id("demo-idp-01"), tenant_a.asset_id("demo-web-01")
+    body = {"name": "Two candidates with assumed costs", "asset_failure_probability": 0.2, "trials": 300, "seed": 4,
+            "candidate_asset_ids": [idp, web], "assumed_cost_by_asset": {idp: 5, web: 1}, "order_by": "reduction_per_cost",
+            "protection_effectiveness_by_asset": {idp: 0.5}}
+    out = tenant_a.post("/simulations/protection-options", body)
+    assert out.status_code == 201, out.text
+    out = out.json()
+    assert out["model_version"] == "protection-options-1.2" and out["parameters"]["assumed_cost_by_asset"] == {idp: 5, web: 1}
+    assert all(o["reduction_per_cost"] is not None for o in out["options"])
+    stored = tenant_a.get(f"/simulations/{out['id']}").json()
+    assert stored["request"]["assumed_cost_by_asset"] == {idp: 5, web: 1}                 # recorded with the run, nowhere else
+    partial = tenant_a.post("/simulations/protection-options", {**body, "assumed_cost_by_asset": {idp: 5}})
+    assert partial.status_code == 422 and partial.json()["error"]["code"] == "cost_missing"
+    for change in ({"assumed_cost_by_asset": {idp: 0, web: 1}}, {"assumed_cost_by_asset": {idp: -1, web: 1}},
+                   {"candidate_asset_ids": [web], "order_by": "reduction"},               # a cost for a non-candidate
+                   {"protection_effectiveness_by_asset": {idp: 1.5}}):
+        assert tenant_a.post("/simulations/protection-options", {**body, **change}).status_code == 422
+    run = {"name": "override without protection", "asset_failure_probability": 0.2, "trials": 100,
+           "protection_effectiveness_by_asset": {idp: 0.5}}
+    assert tenant_a.post("/simulations/outage", run).status_code == 422
+    assert tenant_a.post("/simulations/outage", {**run, "protected_asset_ids": [idp]}).status_code == 201

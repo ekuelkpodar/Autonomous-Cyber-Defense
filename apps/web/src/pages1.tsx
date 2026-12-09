@@ -7,6 +7,10 @@ type P = { me: Me; arg?: string };
 const canWrite = (me: Me) => ["analyst", "tenant_admin"].includes(me.user.role);
 const sum = (o: Record<string, number> = {}) => Object.values(o).reduce((a, b) => a + b, 0);
 
+const SENSOR_PART_LINES = 5000;        // the server's limit per request
+const SENSOR_PART_CHARS = 3_500_000;   // below the request's size limit
+const SENSOR_MAX_LINES = 100_000;
+
 export function Overview(_: P) {
   const q = useFetch("/overview");
   return (
@@ -176,11 +180,37 @@ export function Imports({ me }: P) {
     await act.run(async () => {
       let asset_map: unknown;
       try { asset_map = JSON.parse(sensorMap); } catch { throw new Error("The asset map is not valid JSON."); }
-      const r = await api("/imports/telemetry", { method: "POST", body: { format: sensorFormat, content: await file.text(), asset_map } });
+      // The server takes 5,000 lines a request. A longer file is sent in parts, in order, and the parts are
+      // added up here; if one fails, the ones before it stay imported and the message says where it stopped.
+      const lines = (await file.text()).split(/\r?\n/);
+      while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+      if (lines.length > SENSOR_MAX_LINES) throw new Error(`The file has ${lines.length} lines; the console sends at most ${SENSOR_MAX_LINES}. Use scripts/telemetry_import.py for a larger file. Nothing was sent.`);
+      const parts: { from: number; text: string }[] = [];
+      for (let i = 0, start = 0, chars = 0; i <= lines.length; i++) {
+        if (i === lines.length || i - start === SENSOR_PART_LINES || (i > start && chars + lines[i].length > SENSOR_PART_CHARS)) {
+          if (i > start) parts.push({ from: start, text: lines.slice(start, i).join("\n") });
+          start = i; chars = 0;
+        }
+        if (i < lines.length) chars += lines[i].length + 1;
+      }
+      const r: any = { lines: 0, rejected: 0, skipped_total: 0, skipped: {}, rejected_sample: [], import_job: { accepted: 0, duplicates: 0, quarantined: 0 } };
+      for (const [n, part] of parts.entries()) {
+        let one: any;
+        try { one = await api("/imports/telemetry", { method: "POST", body: { format: sensorFormat, content: part.text, asset_map } }); } catch (e: any) {
+          jobs.reload(); quarantine.reload();
+          throw new Error(`Part ${n + 1} of ${parts.length} (from line ${part.from + 1}) failed: ${e?.message ?? e}. ${n ? `The ${n} part(s) before it were imported (${r.import_job.accepted} stored); ` : ""}nothing after it was sent. Sending the file again is safe: events already stored are counted as such.`);
+        }
+        r.lines += one.lines; r.rejected += one.rejected; r.skipped_total += one.skipped_total;
+        for (const [k, v] of Object.entries(one.skipped)) r.skipped[k] = (r.skipped[k] ?? 0) + (v as number);
+        r.rejected_sample.push(...one.rejected_sample.map((x: any) => ({ ...x, line: x.line + part.from })));
+        for (const k of ["accepted", "duplicates", "quarantined"]) r.import_job[k] += one.import_job[k];
+      }
+      if (!parts.length) throw new Error("The file is empty.");
       jobs.reload(); quarantine.reload();
+      const sent = parts.length > 1 ? ` Sent in ${parts.length} parts of at most ${SENSOR_PART_LINES} lines, one import job each.` : "";
       const skipped = Object.entries(r.skipped).map(([k, v]) => `${v} ${k}`).join(", ");
       const rejected = r.rejected_sample.slice(0, 5).map((x: any) => `line ${x.line}: ${x.reason}`).join("; ");
-      return `Sensor file import finished: ${r.lines} lines, ${r.import_job.accepted} stored, ${r.import_job.duplicates} already stored, ${r.import_job.quarantined} quarantined, ${r.skipped_total} skipped${skipped ? ` (${skipped})` : ""}, ${r.rejected} rejected${rejected ? ` (${rejected}${r.rejected > 5 ? "; …" : ""})` : ""}.`;
+      return `Sensor file import finished: ${r.lines} lines, ${r.import_job.accepted} stored, ${r.import_job.duplicates} already stored, ${r.import_job.quarantined} quarantined, ${r.skipped_total} skipped${skipped ? ` (${skipped})` : ""}, ${r.rejected} rejected${rejected ? ` (${rejected}${r.rejected > 5 ? "; …" : ""})` : ""}.${sent}`;
     });
   };
   const uploadSbom = async (ev: React.ChangeEvent<HTMLInputElement>) => {
@@ -226,7 +256,7 @@ export function Imports({ me }: P) {
             </select></label>
             <label>Asset map (JSON)<textarea value={sensorMap} onChange={(e) => setSensorMap(e.target.value)} rows={3} placeholder={'{"10.20.0.11": "demo-web-01"}'} /></label>
             <label>Exported sensor file<input type="file" onChange={uploadSensor} disabled={act.busy || !sensorMap.trim()} /></label>
-            <span className="muted">The map says which address or agent name is which of your assets; a record with no mapped asset is rejected and nothing is guessed. Payloads and raw log lines are not stored. At most 5,000 lines. Parsers are tested on synthetic files only.</span>
+            <span className="muted">The map says which address or agent name is which of your assets; a record with no mapped asset is rejected and nothing is guessed. Payloads and raw log lines are not stored. A file over 5,000 lines is sent in parts (up to 100,000 lines here; larger with the script). Parsers are tested on synthetic files only.</span>
           </div>
           <label className="card">Control catalog (JSON)<input type="file" accept=".json" onChange={uploadCatalog} disabled={act.busy} /><span className="muted">Controls and obligations of one catalog version. See fixtures/synthetic/demo_compliance.json. Imported mappings are drafts until reviewed.</span></label>
         </div>

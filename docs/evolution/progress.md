@@ -2,20 +2,41 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
-## Continuation record (state after the eleventh entry)
+## Continuation record (state after the twelfth entry)
 
-Verified on the last commit (2026-12-09): lint clean, 301 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned. Next, in order:
+Verified on the last commit (2026-12-09): lint clean, 305 tests passed (42 security), ontology validation and
+the browser test passed. 23 capabilities fixture-only, 77 planned. Next, in order:
 
-1. **Batch the graph projection.** At 40,000 assets one whole-tenant `graph.project` message exceeds Neo4j's
-   transaction memory and is dead-lettered (`docs/performance.md`, Beyond 10,000 assets). Project in bounded
-   batches, keep reconciliation exact, re-measure at 40,000.
-2. Per-asset protection effectiveness and cost in the ranking; rankings of three or more only if asked for.
-3. Sensor import beyond 5,000 lines from the console (today: the script).
-4. Bound or index the word match of assets, alerts and findings before tenants much larger than 40,000 assets.
+1. Measure a tenant above 100,000 assets once (projection in batches, the 100,000 word window, reconcile
+   time); nothing above 40,000 has been run.
+2. `GET /assets?q=` and `GET /events?q=` still scan under RLS and are fast only while a first page of matches
+   exists; bound them the way answers are bounded, or say so in the response.
+3. Reconcile reads the whole graph into memory (8 s at 40,000 assets); compare in pages before larger tenants.
+4. Ranking: sets of three or more exhaustively only if asked for; a budget ("best set under cost X") is not built.
 
 Waiting on the owner: D-1 to D-8 as before; **D-9** (how background validation may be split) and **D-10**
 (which pattern the first interpreting rule over network or file events should detect), both in
 `implementation-roadmap.md`.
+
+## 2026-12-09 (twelfth entry): batched graph projection, cost and per-asset effectiveness, long sensor files, bounded word match
+
+**Done**
+
+- Graph projection: a difference above 5,000 rows is written in transactions of 2,000, additions before
+  removals; a tenant's graph is cleared in steps. ADR 0002 amended (large writes are no longer atomic).
+  The 40,000-asset tenant that dead-lettered before now projects completely and reconciles exactly.
+- Outage model 1.3 and ranking 1.2: effectiveness per asset; a cost per asset that only the requester
+  states (their unit, stored with the run only), reduction per unit of cost, ordering by it (refused when a
+  candidate has no cost), greedy by gain per cost.
+- Console: a sensor file over 5,000 lines is sent in parts of 5,000 (up to 100,000 lines) and added up;
+  line numbers stay those of the file; a failed part says what was imported before it.
+- Answers: the word match of assets, alerts and findings reads the newest 100,000 of each; an older asset
+  is found by exact identifier, its alerts and findings through it, a finding also through its advisory.
+
+**Measured** (`docs/performance.md`, Beyond 10,000 assets): projection complete at 40,000 assets in two runs;
+answers about 100 to 205 ms on the query path.
+
+**Not measured**: anything above 40,000 assets.
 
 ## 2026-12-09 (eleventh entry): pairs and partial protection, plans citing runs, more answer sources, 40,000-asset run
 

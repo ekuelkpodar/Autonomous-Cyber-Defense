@@ -198,20 +198,31 @@ findings, 2,394 alerts), nothing else running. One run each.
 | `GET /overview`, `/assets?q=`, `/events?q=` (50 samples) | p50 63 to 70 ms |
 | `GET /alerts`, `/findings`, `/risk/assessments` | p50 25 to 49 ms |
 | Answer queries before the fix below | about 2,200 ms for common words or no match |
-| Answer queries after the fix (timed on the query path, not over HTTP) | 135 to 230 ms |
+| Answer queries after the changes below (timed on the query path, not over HTTP) | about 100 to 205 ms |
 
-Two things did not hold at this size:
+Two things did not hold at this size in the first run. Both were changed the same day and measured again:
 
 - **The graph projection of the whole inventory failed.** One `graph.project` message exceeded Neo4j's
   transaction memory (512 MB heap) on all five attempts and was dead-lettered; the graph held 5,295 nodes
-  and the neighbourhood queries returned 404. The projection writes a tenant in one transaction; it needs
-  batching before a tenant of this size can be projected with this heap. Not fixed. The same error appeared
-  in the 10,000-asset run above while tests shared the database, so that size is close to the limit too.
+  and the neighbourhood queries returned 404. *Changed:* a difference of more than 5,000 rows is now written
+  in transactions of 2,000 rows, additions before removals (ADR 0002, amendment). *Measured again, two runs:*
+  no message dead-lettered, 92,817 nodes and 100,838 edges projected, `reconcile` consistent (8 s to
+  compare), worker after the inventory import 31 and 34 s, neighbourhood queries p50 20 to 67 ms. Clearing
+  that tenant, graph included, took 14 s. The price is that a large write is no longer atomic: while it
+  runs a reader can see old and new rows together.
 - **Answers scanned every event.** Under row-level security PostgreSQL cannot use the full-text index for a
   word match (the operator is not leakproof, so the tenant filter runs first). The same holds for
-  `GET /events?q=`, which stays fast only because it stops at the first page of matches. Fixed for answers
-  by bounding the work: words are matched among the newest 20,000 events, and events of an asset the
-  question names are found across all time through an ordinary index.
+  `GET /events?q=`, which stays fast only because it stops at the first page of matches. *Changed:* words
+  are matched among the newest 20,000 events, and events of an asset the question names are found across
+  all time through an ordinary index. The word match of assets, alerts and findings is bounded the same
+  way at the newest 100,000 of each, with indexed lookups by exact identifier and by matched asset; at
+  40,000 assets that bound is not reached. *Measured again on the query path (not over HTTP), best of
+  three:* about 100 to 110 ms for common words or no match, about 205 ms for a question naming one asset.
+  A first version of the 100,000 bound made answers slower (242 to 269 ms p50 over HTTP) because it
+  materialised the window and joined findings to advisories by text; both were replaced before commit.
+
+Not measured: any tenant above 40,000 assets, so the 100,000 bound itself has never been reached in a test
+of this kind (a unit test shrinks it instead).
 
 Dependency passages, network measures and simulations refuse a network over 5,000 nodes, so they were not
 exercised at this size.

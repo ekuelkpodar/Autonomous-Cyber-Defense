@@ -33,29 +33,48 @@ STOPWORDS = frozenset("""a about all an and any are as at be been by can did do 
 me my of on or our show tell that the their there these this those to us was we were what when where which who why will with
 you your list give many much most which""".split())
 _TOKEN = re.compile(r"[a-z0-9]+(?:[-._:][a-z0-9]+)*")
+_TOKEN_ANY_CASE = re.compile(_TOKEN.pattern, re.IGNORECASE)
 _SPECIFIC = re.compile(r"\b(?:CVE-\d{4}-\d{3,}|FIXTURE-[A-Z]+-\d+|(?:\d{1,3}\.){3}\d{1,3})\b", re.IGNORECASE)
 
 # Each query is a constant. :p is an array of '%term%' patterns built from characters [a-z0-9-._:] only.
-SOURCES: dict[str, str] = {
-    "asset": """
+# Assets, alerts and findings grow with the tenant, and under row-level security a word match cannot use an index
+# (see EVENT_WORD_WINDOW below), so their word match reads the newest RECORD_WORD_WINDOW rows. An older record is
+# still found through an index: an asset by its exact identifier, an alert or finding by an asset the question
+# matched, a finding by the exact identifier of its advisory (the EXACT queries).
+RECORD_WORD_WINDOW = 100_000
+
+
+def _recent(table: str, columns: str) -> str:
+    """The newest rows as a subquery. Its LIMIT keeps the word match outside, so the bound holds."""
+    return f"(SELECT id, created_at, {columns} FROM {table} ORDER BY created_at DESC, id LIMIT {RECORD_WORD_WINDOW})"
+
+
+_ASSET = """
         SELECT s.id, s.external_id, s.asset_type, s.environment, s.criticality, s.internet_exposed, s.lifecycle,
                concat_ws(' ', s.external_id, s.name, s.asset_type, s.environment, s.owner) AS hay
-        FROM assets s
-        WHERE lower(concat_ws(' ', s.external_id, s.name, s.asset_type, s.environment, s.owner)) LIKE ANY(:p)
-        ORDER BY s.created_at DESC, s.id LIMIT :n""",
-    "alert": """
+        FROM {src} s
+        WHERE {where} ORDER BY s.created_at DESC, s.id LIMIT :n"""
+_ALERT = """
         SELECT a.id, a.rule_id, a.rule_version, a.severity, a.status, s.external_id AS asset,
                concat_ws(' ', a.rule_id, a.title, a.severity, a.status, s.external_id, s.name) AS hay
-        FROM alerts a LEFT JOIN assets s ON s.id = a.asset_id
-        WHERE lower(concat_ws(' ', a.rule_id, a.title, a.severity, a.status, s.external_id, s.name)) LIKE ANY(:p)
-        ORDER BY a.created_at DESC, a.id LIMIT :n""",
-    "finding": """
+        FROM {src} a LEFT JOIN assets s ON s.id = a.asset_id
+        WHERE {where} ORDER BY a.created_at DESC, a.id LIMIT :n"""
+_FINDING = """
         SELECT f.id, v.external_id AS vulnerability, f.status, f.match_basis, v.kev_listed, s.external_id AS asset,
                concat_ws(' ', v.external_id, v.title, v.vendor, v.product, f.status, s.external_id, s.name) AS hay
-        FROM vulnerability_findings f JOIN vulnerabilities v ON v.id = f.vulnerability_id
+        FROM {src} f JOIN vulnerabilities v ON v.id = f.vulnerability_id
              JOIN assets s ON s.id = f.asset_id
-        WHERE lower(concat_ws(' ', v.external_id, v.title, v.vendor, v.product, f.status, s.external_id, s.name)) LIKE ANY(:p)
-        ORDER BY f.created_at DESC, f.id LIMIT :n""",
+        WHERE {where} ORDER BY f.created_at DESC, f.id LIMIT :n"""
+SOURCES: dict[str, str] = {
+    "asset": _ASSET.format(
+        src=_recent("assets", "external_id, name, asset_type, environment, owner, criticality, internet_exposed, lifecycle"),
+        where="lower(concat_ws(' ', s.external_id, s.name, s.asset_type, s.environment, s.owner)) LIKE ANY(:p)"),
+    "alert": _ALERT.format(
+        src=_recent("alerts", "rule_id, rule_version, title, severity, status, asset_id"),
+        where="lower(concat_ws(' ', a.rule_id, a.title, a.severity, a.status, s.external_id, s.name)) LIKE ANY(:p)"),
+    "finding": _FINDING.format(
+        src=_recent("vulnerability_findings", "status, match_basis, vulnerability_id, asset_id"),
+        where="lower(concat_ws(' ', v.external_id, v.title, v.vendor, v.product, f.status, s.external_id, s.name)) LIKE ANY(:p)"),
     "incident": """
         SELECT i.id, i.status, i.severity, concat_ws(' ', i.title, i.status, i.severity) AS hay
         FROM incidents i
@@ -96,6 +115,12 @@ EVENTS_BY_WORD = (f"WITH recent AS MATERIALIZED (SELECT {_EVENT_COLS}, e.search 
                   + "WHERE e.search @@ websearch_to_tsquery('simple', :w) ORDER BY e.observed_at DESC, e.id LIMIT :n")
 EVENTS_BY_ASSET = (_EVENT.format(src="events")
                    + "WHERE e.asset_id = ANY(CAST(:assets AS uuid[])) ORDER BY e.observed_at DESC, e.id LIMIT :n")
+# Across all time, through ordinary indexes. :ids are words of the question as typed, in lower and in upper case;
+# :assets and :vulns are ids the asset and advisory queries just returned, never caller input.
+ASSET_BY_ID = _ASSET.format(src="assets", where="s.external_id = ANY(:ids)")
+ALERTS_BY_ASSET = _ALERT.format(src="alerts", where="a.asset_id = ANY(CAST(:assets AS uuid[]))")
+FINDINGS_BY_ASSET = _FINDING.format(src="vulnerability_findings", where="f.asset_id = ANY(CAST(:assets AS uuid[]))")
+FINDINGS_BY_ADVISORY = _FINDING.format(src="vulnerability_findings", where="f.vulnerability_id = ANY(CAST(:vulns AS uuid[]))")
 # Shared reference data, not tenant data. Matched only on an exact identifier from the question (indexed), never by words.
 ADVISORY = """
     SELECT v.id, v.external_id, v.namespace, v.kev_listed, v.cvss_score, v.external_id AS hay
@@ -177,15 +202,27 @@ def retrieve(conn: Connection, question: str) -> dict[str, Any]:
     patterns = [f"%{t}%" for t in terms]
     found: list[dict[str, Any]] = []
     limited: list[str] = []
-    seen_events: set[Any] = set()
+    seen: set[tuple[str, Any]] = set()
+    # Identifiers in the question, as advisories write them (upper case). Words are never matched against reference data.
+    ids = [t.upper() for t in terms if "-" in t and any(c.isdigit() for c in t)]
+    advisories = rows(conn, ADVISORY, ids=ids, n=PER_SOURCE) if ids else []
+    typed = {m.group(0) for m in _TOKEN_ANY_CASE.finditer(question)}
+    exact = sorted(set(terms) | {t for t in typed if t.lower() in terms} | {t.upper() for t in terms})
 
     def results() -> Any:
         asset_ids: list[str] = []
         for kind, sql in SOURCES.items():
             got = rows(conn, sql, p=patterns, n=PER_SOURCE)
             if kind == "asset":
-                asset_ids = [str(r["id"]) for r in got]
+                by_id = rows(conn, ASSET_BY_ID, ids=exact, n=PER_SOURCE)
+                yield kind, by_id
+                asset_ids = sorted({str(r["id"]) for r in got + by_id})
             yield kind, got
+        if asset_ids:
+            yield "alert", rows(conn, ALERTS_BY_ASSET, assets=asset_ids, n=PER_SOURCE)
+            yield "finding", rows(conn, FINDINGS_BY_ASSET, assets=asset_ids, n=PER_SOURCE)
+        if advisories:
+            yield "finding", rows(conn, FINDINGS_BY_ADVISORY, vulns=[str(a["id"]) for a in advisories], n=PER_SOURCE)
         yield "event", rows(conn, EVENTS_BY_WORD, w=" or ".join(f'"{t}"' for t in terms), n=PER_SOURCE)
         if asset_ids:
             yield "event", rows(conn, EVENTS_BY_ASSET, assets=asset_ids, n=PER_SOURCE)
@@ -194,10 +231,9 @@ def retrieve(conn: Connection, question: str) -> dict[str, Any]:
         if len(got) == PER_SOURCE and kind not in limited:
             limited.append(kind)
         for r in got:
-            if kind == "event":
-                if r["id"] in seen_events:
-                    continue
-                seen_events.add(r["id"])
+            if (kind, r["id"]) in seen:
+                continue
+            seen.add((kind, r["id"]))
             hay = (r["hay"] or "").lower()
             matched = [t for t in terms if t in hay]
             if matched:
@@ -205,9 +241,7 @@ def retrieve(conn: Connection, question: str) -> dict[str, Any]:
                 named = str(r.get(OWN_ID.get(kind, ""), "")).lower() in terms
                 found.append({"id": f"{kind}:{r['id']}", "kind": kind, "matched_terms": matched,
                               "score": len(matched) + (1 if named else 0), "named_by_question": named, "data": _data(kind, r)})
-    # Identifiers in the question, as advisories write them (upper case). Words are never matched against reference data.
-    ids = [t.upper() for t in terms if "-" in t and any(c.isdigit() for c in t)]
-    for r in rows(conn, ADVISORY, ids=ids, n=PER_SOURCE) if ids else []:
+    for r in advisories:
         found.append({"id": f"advisory:{r['id']}", "kind": "advisory", "matched_terms": [r["external_id"].lower()], "score": 2,
                       "named_by_question": True, "data": _data("advisory", r)})
     deps, too_large = _dependencies(conn, [p for p in found if p["kind"] == "asset" and p["named_by_question"]])
@@ -217,7 +251,7 @@ def retrieve(conn: Connection, question: str) -> dict[str, Any]:
     passages = select(found)
     hit = {t for p in passages for t in p["matched_terms"]}
     return {"terms": terms, "unmatched_terms": [t for t in terms if t not in hit], "passages": passages,
-            "event_word_window": EVENT_WORD_WINDOW,
+            "event_word_window": EVENT_WORD_WINDOW, "record_word_window": RECORD_WORD_WINDOW,
             "matching_records": len(found), "candidates_limited": limited}
 
 
@@ -246,12 +280,15 @@ def answer(conn: Connection, tenant_id: str, actor_id: str, question: str, provi
     base = {"retrieval": {"method": RETRIEVAL_VERSION, "terms": found["terms"], "unmatched_terms": found["unmatched_terms"],
                           "matching_records": found.get("matching_records", 0), "passages_used": len(found["passages"]),
                           "candidates_limited": found["candidates_limited"],
-                          "event_word_window": found.get("event_word_window", EVENT_WORD_WINDOW)},
+                          "event_word_window": found.get("event_word_window", EVENT_WORD_WINDOW),
+                          "record_word_window": RECORD_WORD_WINDOW},
             "passages": found["passages"], "provider": provider.name, "model": provider.model, "claims": [],
             "note": "Matching is by words in the question, over assets, alerts, findings, incidents, controls, obligations, evidence and "
                     "events of this tenant, plus loaded advisories and declared dependencies when the question names one. "
                     "Events are matched by whole words among the newest "
                     f"{EVENT_WORD_WINDOW:,} only, and across all time for an asset the question names. "
+                    f"Assets, alerts and findings are matched by words among the newest {RECORD_WORD_WINDOW:,} of each; an older one "
+                    "is found by an asset's exact identifier, or through the asset or advisory it belongs to. "
                     "An answer lists what matching records say. It is not a conclusion and nothing acts on it."}
 
     def abstain(reason: str, problems: list[str] | None = None) -> dict[str, Any]:

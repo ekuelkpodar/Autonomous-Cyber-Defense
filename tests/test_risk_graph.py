@@ -474,3 +474,54 @@ def test_impact_separates_redundant_dependencies_and_relies_on_lists_what_is_ope
     assert {a["node_key"] for a in b_rel["assets"]} == {f"Asset:{tenant_b.asset_id(x)}" for x in ("demo-web-01", "demo-idp-01")}
     with pytest.raises(ValueError):
         gq.relies_on(tenant_a.id, "Alert:x")
+
+
+def test_large_projection_is_written_in_bounded_transactions_and_a_stop_is_repaired(tenant_a, monkeypatch):
+    """A difference above ATOMIC_ROWS is committed in batches, additions first. Stopping part-way leaves a
+    graph that reconcile reports as inconsistent and that never holds less than before; a replay repairs it."""
+    from packages.graph import projection
+    from packages.graph import store as gs
+    from packages.graph.projection import clear_tenant
+    tenant_a.seed()
+    store = gs.get_store()
+    with tenant_a.conn() as c:
+        whole = reconcile(c, tenant_a.id)
+    assert whole["consistent"]
+    counts = _graph_counts(tenant_a)
+    monkeypatch.setattr(projection, "ATOMIC_ROWS", 1)
+    monkeypatch.setattr(projection, "BATCH_ROWS", 1)
+    monkeypatch.setattr(gs, "DELETE_BATCH", 5)
+    clear_tenant(tenant_a.id)                      # more than one bounded delete
+    assert _graph_counts(tenant_a) == (0, 0)
+    with tenant_a.conn() as c:
+        stats = project_tenant(c, tenant_a.id)
+        assert stats["transactions"] > 5 and reconcile(c, tenant_a.id)["consistent"]
+    assert _graph_counts(tenant_a) == counts
+
+    # A source change large enough to be batched, stopped after the first transaction.
+    class Stops(gs.GraphStore):
+        def __init__(self, inner):
+            self.driver = inner.driver
+
+        def write_each(self, tenant_id, statements):
+            super().write_each(tenant_id, statements[:1])
+            raise RuntimeError("graph store stopped")
+
+    with tenant_a.conn() as c:
+        execute(c, "UPDATE assets SET name = name || ' (renamed, synthetic)'")
+        before = {r["node_key"] for r in store.read(tenant_a.id, gs.Q_NODE_STATE)}
+        with pytest.raises(RuntimeError):
+            project_tenant(c, tenant_a.id, store=Stops(store))
+        part = reconcile(c, tenant_a.id)
+        assert not part["consistent"] and part["missing_nodes"] == 0
+        assert before <= {r["node_key"] for r in store.read(tenant_a.id, gs.Q_NODE_STATE)}
+        project_tenant(c, tenant_a.id)
+        assert reconcile(c, tenant_a.id)["consistent"]
+    assert _graph_counts(tenant_a) == counts
+
+    # A small difference still commits as one transaction.
+    monkeypatch.setattr(projection, "ATOMIC_ROWS", 5000)
+    with tenant_a.conn() as c:
+        execute(c, "UPDATE assets SET name = 'One more name (synthetic)' WHERE external_id = 'demo-web-01'")
+        assert project_tenant(c, tenant_a.id)["transactions"] == 1
+        assert project_tenant(c, tenant_a.id)["transactions"] == 0

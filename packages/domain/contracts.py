@@ -202,6 +202,10 @@ class ScenarioCreate(Strict):
     seed: int = 0
 
 
+Probability = Annotated[float, Field(ge=0.0, le=1.0)]
+AssumedCost = Annotated[float, Field(gt=0.0, le=1e12)]
+
+
 class OutageSimulationCreate(Strict):
     """A random-outage what-if over the declared dependency network. Every number here is the requester's assumption."""
     name: str = Field(min_length=3, max_length=200)
@@ -211,6 +215,7 @@ class OutageSimulationCreate(Strict):
     fixed_failure_ids: list[Uuid] = Field(default_factory=list, max_length=20)
     protected_asset_ids: list[Uuid] = Field(default_factory=list, max_length=20)
     protection_effectiveness: float = Field(default=1.0, ge=0.0, le=1.0)   # 1: a protected asset never fails
+    protection_effectiveness_by_asset: dict[Uuid, Probability] = Field(default_factory=dict, max_length=20)   # overrides, protected assets only
     honor_redundancy: bool = True
 
 
@@ -226,6 +231,10 @@ class ProtectionOptionsCreate(Strict):
     set_size: Literal[1, 2] = 1                                      # rank single assets or pairs, exhaustively
     greedy_steps: int = Field(default=0, ge=0, le=5)                 # also build a set one asset at a time (not proven best)
     protection_effectiveness: float = Field(default=1.0, ge=0.0, le=1.0)
+    protection_effectiveness_by_asset: dict[Uuid, Probability] = Field(default_factory=dict, max_length=200)   # overrides, candidates only
+    # The requester's assumed cost of protecting an asset, in a unit of their choosing. Never read from anywhere else.
+    assumed_cost_by_asset: dict[Uuid, AssumedCost] = Field(default_factory=dict, max_length=200)
+    order_by: Literal["reduction", "reduction_per_cost"] = "reduction"
 
 
 class RuleReplay(Strict):

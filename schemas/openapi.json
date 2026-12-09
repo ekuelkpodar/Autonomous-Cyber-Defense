@@ -823,6 +823,18 @@
       "title": "Protection Effectiveness",
       "type": "number"
      },
+     "protection_effectiveness_by_asset": {
+      "maxProperties": 20,
+      "patternProperties": {
+       "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$": {
+        "maximum": 1.0,
+        "minimum": 0.0,
+        "type": "number"
+       }
+      },
+      "title": "Protection Effectiveness By Asset",
+      "type": "object"
+     },
      "seed": {
       "default": 0,
       "maximum": 2147483647.0,
@@ -1038,6 +1050,18 @@
       "title": "Asset Failure Probability",
       "type": "number"
      },
+     "assumed_cost_by_asset": {
+      "maxProperties": 200,
+      "patternProperties": {
+       "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$": {
+        "exclusiveMinimum": 0.0,
+        "maximum": 1000000000000.0,
+        "type": "number"
+       }
+      },
+      "title": "Assumed Cost By Asset",
+      "type": "object"
+     },
      "candidate_asset_ids": {
       "items": {
        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
@@ -1074,12 +1098,33 @@
       "title": "Name",
       "type": "string"
      },
+     "order_by": {
+      "default": "reduction",
+      "enum": [
+       "reduction",
+       "reduction_per_cost"
+      ],
+      "title": "Order By",
+      "type": "string"
+     },
      "protection_effectiveness": {
       "default": 1.0,
       "maximum": 1.0,
       "minimum": 0.0,
       "title": "Protection Effectiveness",
       "type": "number"
+     },
+     "protection_effectiveness_by_asset": {
+      "maxProperties": 200,
+      "patternProperties": {
+       "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$": {
+        "maximum": 1.0,
+        "minimum": 0.0,
+        "type": "number"
+       }
+      },
+      "title": "Protection Effectiveness By Asset",
+      "type": "object"
      },
      "seed": {
       "default": 0,

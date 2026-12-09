@@ -1,6 +1,7 @@
 // T17: browser workflow from import to case to simulation, against a real API and database.
 // Run through scripts/e2e.sh. Every count asserted here comes from data imported in this run.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 let chromium;
@@ -230,6 +231,10 @@ try {
   await page.getByLabel("Exported sensor file").setInputFiles(cfg.zeek);
   await page.getByText("Sensor file import finished: 3 lines, 2 stored, 0 already stored, 0 quarantined, 0 skipped, 1 rejected (line 3: record without note: not a notice.log line).").waitFor();
   await shot("08d-sensor-import");
+  // A file longer than one request takes is sent in parts and added up; line numbers stay those of the file.
+  const long = Array.from({ length: 5000 }, () => '{"synthetic": true}').join("\n") + "\n" + fs.readFileSync(cfg.zeek, "utf8");
+  await page.getByLabel("Exported sensor file").setInputFiles({ name: "long_notice.json", mimeType: "application/json", buffer: Buffer.from(long) });
+  await page.getByText(/Sensor file import finished: 5003 lines, 0 stored, 2 already stored, 0 quarantined, 0 skipped, 5001 rejected \(line 1: record without note.*Sent in 2 parts of at most 5000 lines/).waitFor();
 
   step("product alias: added, shown with its match against loaded data, removed");
   await page.getByLabel("Inventory product or name").fill("Internal Billing Tool");
@@ -305,7 +310,7 @@ try {
   await page.getByLabel("Trials").fill("200");
   await page.getByRole("button", { name: "Run what-if" }).click();
   const outage = page.getByTestId("outage-result");
-  await outage.getByText(/200 trials, seed 1, model dependency-outage-montecarlo-1\.2/).waitFor();
+  await outage.getByText(/200 trials, seed 1, model dependency-outage-montecarlo-1\.3/).waitFor();
   await outage.getByText(/Not a prediction/).waitFor();
   await outage.getByRole("cell", { name: "Customer Portal (synthetic)" }).waitFor();
   await page.getByRole("table", { name: "Recorded simulation runs" }).getByRole("cell", { name: "Random asset outage what-if" }).waitFor();
@@ -322,8 +327,11 @@ try {
   await cmp.getByText(/Not a forecast/).waitFor();
   await shot("07d-outage");
   await page.getByLabel("Run name").fill("Which asset matters");
+  await page.getByLabel(/your assumed cost per asset/).fill("demo-idp-01, 5, 50");
   await page.getByRole("button", { name: "Rank single protections" }).click();
   const ranking = page.getByTestId("protection-ranking");
+  await ranking.getByText(/Costs are the numbers you entered; the platform holds no cost data/).waitFor();
+  await ranking.getByRole("cell", { name: "not stated" }).first().waitFor();
   await ranking.getByText(/Not a prediction and not a recommendation to act/).waitFor();
   await ranking.getByRole("table", { name: "Single protections ranked" }).getByRole("cell", { name: "Demo web server 01" }).waitFor();
   await ranking.getByText(/combinations are not searched exhaustively/).waitFor();

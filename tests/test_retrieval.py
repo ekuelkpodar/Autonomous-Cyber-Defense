@@ -131,6 +131,12 @@ def test_retrieval_queries_are_constants_bound_only_to_patterns_and_a_limit():
     for sql, name in ((retrieval.EVENTS_BY_WORD, ":w"), (retrieval.EVENTS_BY_ASSET, ":assets")):
         assert sql.count(name) == 1 and sql.count(":n") == 1 and "LIKE" not in sql and "{" not in sql and "%" not in sql
     assert f"LIMIT {retrieval.EVENT_WORD_WINDOW}" in retrieval.EVENTS_BY_WORD      # the word match never walks the whole table
+    for kind in ("asset", "alert", "finding"):                                     # nor do the tables that grow with the tenant
+        assert f"LIMIT {retrieval.RECORD_WORD_WINDOW})" in retrieval.SOURCES[kind]
+        assert retrieval.SOURCES[kind].index(f"LIMIT {retrieval.RECORD_WORD_WINDOW})") < retrieval.SOURCES[kind].index("LIKE")   # bound first
+    for sql, name in ((retrieval.ASSET_BY_ID, ":ids"), (retrieval.ALERTS_BY_ASSET, ":assets"),
+                      (retrieval.FINDINGS_BY_ASSET, ":assets"), (retrieval.FINDINGS_BY_ADVISORY, ":vulns")):
+        assert sql.count(name) == 1 and sql.count(":n") == 1 and "LIKE" not in sql and "{" not in sql and "%" not in sql
     a = retrieval.ADVISORY
     assert a.count(":ids") == 1 and a.count(":n") == 1 and "LIKE" not in a and "{" not in a      # exact identifiers only
 
@@ -184,3 +190,29 @@ def test_events_are_found_by_whole_words_and_by_the_asset_the_question_names(ten
     assert odd["retrieval"]["terms"] == ["authentication"]
     assert by_word["retrieval"]["event_word_window"] == 20_000 and "newest 20,000" in by_word["note"]
     assert "attributes" not in json.dumps(by_word["passages"])               # attribute text is matched on, never passed on
+
+
+def test_older_assets_alerts_and_findings_are_still_found_through_indexed_lookups(tenant_a, monkeypatch):
+    """With the word window shrunk to nothing, no asset, alert or finding is found by a word, but an asset is still found
+    by its exact identifier, and its alerts and findings through it. The answer states the window."""
+    tenant_a.seed()
+    small = {k: (v.replace(f"LIMIT {retrieval.RECORD_WORD_WINDOW})", "LIMIT 0)") if k in ("asset", "alert", "finding") else v)
+             for k, v in retrieval.SOURCES.items()}
+    assert sum(1 for k in small if small[k] != retrieval.SOURCES[k]) == 3
+    monkeypatch.setattr(retrieval, "SOURCES", small)
+    with tenant_a.conn() as c:
+        by_id = retrieval.retrieve(c, "demo-web-01")                       # has one alert and one finding in the demo data
+        assert {"asset", "alert", "finding"} <= {p["kind"] for p in by_id["passages"]}
+        assert any(p["kind"] == "asset" and p["named_by_question"] for p in by_id["passages"])
+        assert by_id["record_word_window"] == retrieval.RECORD_WORD_WINDOW
+        assert {p["kind"] for p in retrieval.retrieve(c, "DEMO-WEB-01")["passages"]} >= {"asset"}      # as typed, in either case
+        advisory = rows(c, """SELECT v.external_id FROM vulnerability_findings f JOIN vulnerabilities v ON v.id = f.vulnerability_id""")[0]
+        through = retrieval.retrieve(c, advisory["external_id"])           # a finding through the exact identifier of its advisory
+        assert "finding" in {p["kind"] for p in through["passages"]}
+        # A word of the asset's name alone is outside an empty window: nothing is guessed.
+        name = rows(c, "SELECT name FROM assets WHERE external_id = 'demo-web-01'")[0]["name"]
+        word = next(w for w in retrieval.terms_of(name) if w not in "demo-web-01")
+        assert not [p for p in retrieval.retrieve(c, word)["passages"] if p["kind"] in ("asset", "alert", "finding")]
+    monkeypatch.undo()
+    out = ask(tenant_a, "demo-web-01").json()
+    assert f"newest {retrieval.RECORD_WORD_WINDOW:,} of each" in out["note"] and out["retrieval"]["record_word_window"] == retrieval.RECORD_WORD_WINDOW

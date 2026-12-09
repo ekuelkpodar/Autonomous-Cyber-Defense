@@ -13,7 +13,7 @@ the PostgreSQL tables `graph_nodes` / `graph_edges` are dropped (migration 0002)
 
 - `packages/graph/store.py` is the only module that talks to Neo4j. Every statement is a fixed template.
 - The desired graph is still computed from PostgreSQL through the tenant's RLS-scoped connection; the
-  projector writes only the difference, in one Neo4j transaction per tenant.
+  projector writes only the difference, in one Neo4j transaction per tenant (amended 2026-12-09, below).
 - Each node is `(:Entity:<Label> {tenant_id, node_key, ...})`; relationships use native types and carry
   `tenant_id`. Node properties that are not scalars are kept as a JSON string (`props_json`).
 
@@ -36,6 +36,16 @@ reconciliation, so either failure order is repaired by replaying it: `test_t08_*
 PostgreSQL rolled back" and "part of the projection lost". `GET /graph/reconcile` reports drift.
 When Neo4j is down the graph endpoints return `503 graph_unavailable` (never an empty graph), readiness
 fails, and projection jobs retry with backoff; all other data keeps working.
+
+**Amendment (2026-12-09): large differences are written in bounded transactions.** Measured: one
+transaction for a 40,000-asset tenant exceeds Neo4j's transaction memory with a 512 MB heap, and the message
+is dead-lettered. A difference of up to 5,000 rows is still one transaction. A larger one (a first
+projection, a rebuild, a change of projection version) is written in transactions of 2,000 rows, additions
+before removals, and a tenant's graph is cleared in steps of 2,000 nodes. While such a run is in progress,
+or after it stops part-way, a reader can see old and new rows together; it never sees less than before
+because of the ordering. `GET /graph/reconcile` reports that state as not consistent and a replay repairs
+it (`test_large_projection_is_written_in_bounded_transactions_and_a_stop_is_repaired`). Atomicity for large
+writes is given up; the alternative was a larger heap per tenant size, which only moves the limit.
 
 **Consequences.** One more service to run, secure and monitor. Neo4j is not backed up: it is rebuilt
 with `make graph-rebuild`. Bounded neighbourhood queries still issue one statement per hop; native

@@ -6,7 +6,8 @@ results only speaks about a changed assumption when everything else was the same
 from typing import Any
 
 MODEL_FAMILY = "dependency-outage-montecarlo-"
-_SAME = ("asset_failure_probability", "honor_redundancy", "fixed_failures", "protected", "protection_effectiveness")
+_SAME = ("asset_failure_probability", "honor_redundancy", "fixed_failures", "protected", "protection_effectiveness",
+         "protection_effectiveness_by_asset")
 
 
 def _head(run: dict[str, Any]) -> dict[str, Any]:
@@ -15,6 +16,7 @@ def _head(run: dict[str, Any]) -> dict[str, Any]:
             "seed": r["seed"], "trials": r["trials"], "snapshot_sha256": r["snapshot"]["sha256"],
             "parameters": {k: r["parameters"].get(k, []) if k in ("fixed_failures", "protected")
                            else r["parameters"].get(k, 1.0) if k == "protection_effectiveness"      # runs before 1.2: always fully effective
+                           else r["parameters"].get(k, {}) if k == "protection_effectiveness_by_asset"   # runs before 1.3: none
                            else r["parameters"].get(k) for k in _SAME}}
 
 

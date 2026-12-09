@@ -47,7 +47,10 @@ Q_DELETE_EDGES = """UNWIND $rows AS row
 MATCH (a:Entity {tenant_id: $t, node_key: row.src_key})-[r {tenant_id: $t}]->(b:Entity {tenant_id: $t, node_key: row.dst_key})
 WHERE type(r) = row.rel DELETE r"""
 Q_DELETE_NODES = "MATCH (n:Entity {tenant_id: $t}) WHERE n.node_key IN $keys DETACH DELETE n"
-Q_DELETE_TENANT = "MATCH (n:Entity {tenant_id: $t}) DETACH DELETE n"
+# In bounded steps: one statement over a large tenant exceeds the transaction memory limit.
+Q_DELETE_TENANT_BATCH = ("MATCH (n:Entity {tenant_id: $t}) WITH n LIMIT $n DETACH DELETE n "
+                         "RETURN count(*) AS deleted")
+DELETE_BATCH = 2000
 Q_NODE_EXISTS = "MATCH (n:Entity {tenant_id: $t, node_key: $k}) RETURN n.node_key AS node_key"
 Q_FRONTIER = """MATCH (n:Entity {tenant_id: $t}) WHERE n.node_key IN $f
 MATCH (n)-[r {tenant_id: $t}]-(m:Entity {tenant_id: $t})
@@ -139,7 +142,7 @@ TENANT_QUERIES = (Q_SUPPORTED, Q_DEPENDENTS, Q_DEPENDENCIES, Q_PATHS, Q_SUPPORTI
                   Q_ASSET_OPEN_ALERTS, Q_ASSET_IDENTITIES, Q_NODE_STATE_OWNED, Q_EDGE_STATE_OWNED, Q_NODE_STATE_KEYS,
                   Q_EDGE_STATE_SHARED, Q_DELETE_ORPHANS, Q_STALE_VERSION, Q_NODE_STATE, Q_EDGE_STATE, Q_UPSERT_NODES,
                   Q_SET_LABEL, Q_UPSERT_EDGES, Q_DELETE_EDGES,
-                  Q_DELETE_NODES, Q_DELETE_TENANT, Q_NODE_EXISTS, Q_FRONTIER, Q_NODES, Q_SEARCH, Q_COUNTS)
+                  Q_DELETE_NODES, Q_DELETE_TENANT_BATCH, Q_NODE_EXISTS, Q_FRONTIER, Q_NODES, Q_SEARCH, Q_COUNTS)
 
 
 def safe_name(name: str, allowed: set[str]) -> str:
@@ -175,6 +178,25 @@ class GraphStore:
         with self.driver.session() as s:
             s.execute_write(work)
 
+    def write_each(self, tenant_id: str, statements: list[tuple[str, dict[str, Any]]]) -> int:
+        """Each statement commits by itself, in order. For writes too large for one transaction; the
+        caller must order them so that a stop part-way is repaired by running the whole list again."""
+        with self.driver.session() as s:
+            for query, params in statements:
+                s.execute_write(lambda tx, q=query, p=params: tx.run(q, t=str(tenant_id), **p).consume())
+        return len(statements)
+
+    def delete_tenant(self, tenant_id: str) -> int:
+        """Remove every node of one tenant in bounded transactions. Returns the number removed."""
+        total = 0
+        with self.driver.session() as s:
+            while True:
+                n = s.execute_write(lambda tx: tx.run(Q_DELETE_TENANT_BATCH, t=str(tenant_id),
+                                                      n=DELETE_BATCH).single()["deleted"])
+                total += n
+                if n < DELETE_BATCH:
+                    return total
+
     def ping(self) -> bool:
         with self.driver.session() as s:
             return s.run("RETURN 1 AS ok").single()["ok"] == 1
@@ -188,4 +210,4 @@ def get_store(settings: Any = None) -> GraphStore:
 
 
 def delete_tenant_graph(tenant_id: str, settings: Any = None) -> None:
-    get_store(settings).write_all(tenant_id, [(Q_DELETE_TENANT, {})])
+    get_store(settings).delete_tenant(tenant_id)

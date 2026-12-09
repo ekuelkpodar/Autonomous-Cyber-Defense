@@ -167,11 +167,27 @@ export function OutageSimulation({ me }: { me: Me }) {
     });
   };
   const [ranking, setRanking] = useState<any>(null);
+  const [costError, setCostError] = useState("");
   const rankOptions = (form: HTMLFormElement | null) => {
     if (!form || !form.reportValidity()) return;
     const fd = new FormData(form);
+    // One line per asset: external id, assumed cost, and optionally how well protection works there (%).
+    const byExternal = new Map((assets.data?.items ?? []).map((a: any) => [a.external_id, a.id]));
+    const cost: Record<string, number> = {}, eff: Record<string, number> = {};
+    for (const line of String(fd.get("costs") ?? "").split("\n").map((l) => l.trim()).filter(Boolean)) {
+      const [ext, c, e] = line.split(",").map((x) => x.trim());
+      const id = byExternal.get(ext) as string | undefined;
+      if (!id || (c !== "" && !(Number(c) > 0)) || (e !== undefined && e !== "" && !(Number(e) >= 0 && Number(e) <= 100))) {
+        setCostError(`Not understood: "${line}". Use: external id, cost, effectiveness % (the last is optional).`);
+        return;
+      }
+      if (c !== "") cost[id] = Number(c);
+      if (e !== undefined && e !== "") eff[id] = Number(e) / 100;
+    }
+    setCostError("");
     act.run(async () => {
       setRanking(await api("/simulations/protection-options", { method: "POST", body: {
+        assumed_cost_by_asset: cost, protection_effectiveness_by_asset: eff, order_by: fd.get("order_by"),
         name: `${fd.get("name")} (ranking)`, asset_failure_probability: Number(fd.get("p")) / 100, trials: Number(fd.get("trials")), seed: Number(fd.get("seed")),
         protection_effectiveness: Number(fd.get("eff")) / 100, set_size: Number(fd.get("set_size")), greedy_steps: Number(fd.get("greedy")) } }));
       runs.reload();
@@ -193,6 +209,11 @@ export function OutageSimulation({ me }: { me: Me }) {
           <label>How well protection works (%)<input name="eff" type="number" min={0} max={100} step={1} defaultValue={100} required /></label>
           <label>Ranking compares<select name="set_size" defaultValue="1"><option value="1">single assets</option><option value="2">pairs of assets</option></select></label>
           <label>Ranking: greedy steps (0 for none)<input name="greedy" type="number" min={0} max={5} defaultValue={0} required /></label>
+          <label>Ranking: your assumed cost per asset (optional; one line each: external id, cost, effectiveness %)
+            <textarea name="costs" rows={3} placeholder="demo-idp-01, 5, 50" /></label>
+          <label>Ranking ordered by<select name="order_by" defaultValue="reduction"><option value="reduction">reduction</option>
+            <option value="reduction_per_cost">reduction per unit of your assumed cost (needs a cost for every asset)</option></select></label>
+          {costError && <div className="banner" role="alert">{costError}</div>}
           <button className="primary" disabled={act.busy}>Run what-if</button>
           <button type="button" disabled={act.busy} onClick={(e) => rankOptions(e.currentTarget.form)}>Rank single protections</button>
         </form>
@@ -239,8 +260,10 @@ export function OutageSimulation({ me }: { me: Me }) {
                 { h: "Rank", r: (o: any) => o.rank }, { h: "Assumed protected", r: (o: any) => o.name ?? o.external_id },
                 { h: "Fewer services down per trial", r: (o: any) => (o.trials_changed === 0 ? "no effect in these trials" : `${o.reduction} (${o.reduction_interval[0]} to ${o.reduction_interval[1]})`) },
                 { h: "Trials it changed", r: (o: any) => o.trials_changed },
+                { h: "Your assumed cost", r: (o: any) => o.assumed_cost ?? "not stated" },
+                { h: "Reduction per unit of cost", r: (o: any) => o.reduction_per_cost ?? "—" },
                 { h: "Clearly ahead of the next?", r: (o: any) => (o.distinguishable_from_next === null ? "—" : o.distinguishable_from_next ? "yes" : "no: order not meaningful") }]} />
-              <p className="muted small">{ranking.interval} Protection is assumed to work {Math.round(ranking.parameters.protection_effectiveness * 100)}% of the time.</p>
+              <p className="muted small">{ranking.interval} Protection is assumed to work {Math.round(ranking.parameters.protection_effectiveness * 100)}% of the time{Object.keys(ranking.parameters.protection_effectiveness_by_asset ?? {}).length ? `, except on ${Object.keys(ranking.parameters.protection_effectiveness_by_asset).length} asset(s) where you stated another figure` : ""}. Costs are the numbers you entered; the platform holds no cost data.</p>
               {ranking.greedy && (
                 <>
                   <h4>Greedy sequence</h4>
