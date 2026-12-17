@@ -20,6 +20,17 @@ Waiting on the owner: D-1 to D-8 as before; **D-9** (how background validation m
 (which pattern the first interpreting rule over network or file events should detect), both in
 `implementation-roadmap.md`.
 
+## 2026-12-17 (seventeenth entry): Start here page, grouped navigation, README with screenshots
+
+- Console: a Start here page (purpose, five steps with links, a legend of labels, what the console will
+  not do) and navigation grouped as Monitor, Investigate, Decide, Assure, Data, Platform. Overview stays
+  the default page. The browser test covers the new page.
+- README rewritten at the top with five screenshots of the seeded synthetic demo tenant (`docs/images/`).
+- A test asserted that the bundled NVD snapshot is fresh; eleven days after its retrieval date it is
+  correctly stale, so the test now follows the snapshot's age.
+- Verified: lint clean, 313 tests passed (42 security), browser test passed. The "next, in order" list
+  above is unchanged.
+
 ## 2026-12-09 (sixteenth entry): second 120,000-asset run, one projection after an import, answer sources
 
 **Done** (figures in `docs/performance.md`, Second 120,000-asset run, and where the worker's time goes)

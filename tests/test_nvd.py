@@ -216,7 +216,13 @@ def test_real_cve_end_to_end_kev_nvd_epss(tenant_a, tenant_b):
     assert sorted(a["evidence"]["vulnerability"] for a in kev_alerts) == ["CVE-2021-41773", "CVE-2021-42013", "CVE-2021-44228"]
     assert all(a["evidence"]["namespace"] == "public" and a["kev_escalation"] for a in kev_alerts)  # candidate raises none
     feeds = {f["connector_id"]: f for f in tenant_a.get("/connectors").json()["feeds"]}
-    assert feeds["nvd-cve"]["freshness"] == "fresh" and feeds["nvd-cve"]["data_classification"] == "public"
+    # The bundled snapshot has a fixed retrieval time, so its freshness depends on the day the test runs:
+    # within the feed's 168 hours it is fresh, after that it must be reported stale, never fresh.
+    from datetime import UTC, datetime
+    retrieved = datetime.fromisoformat(feeds["nvd-cve"]["dataset"]["retrieved_at"])
+    age_h = (datetime.now(UTC) - retrieved).total_seconds() / 3600
+    assert feeds["nvd-cve"]["freshness"] == ("fresh" if age_h <= 168 else "stale")
+    assert feeds["nvd-cve"]["data_classification"] == "public"
     assert feeds["first-epss"]["mode"] == "offline-snapshot" and feeds["nvd-cve"]["mode"] == "offline-snapshot"
     # Reference data is shared, findings are not.
     assert tenant_b.get("/findings").json()["items"] == []

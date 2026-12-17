@@ -354,6 +354,14 @@ try {
   await nav("Incidents");
   await page.getByText("No incidents.").waitFor();
 
+  step("the Start here page explains the workflow and links to each step");
+  await nav("Start here");
+  await page.getByRole("heading", { name: "How the work flows" }).waitFor();
+  assert.equal(await page.locator("ol.steps > li").count(), 5);
+  await page.getByText("There is no connector that can write.").waitFor();
+  await page.locator("ol.steps").getByRole("link", { name: "Plans and approval" }).click();
+  await page.getByRole("heading", { name: "Plans and approval", level: 1 }).waitFor();
+
   step("capability registry lists all 100 areas");
   await nav("Capability registry");
   await page.locator("tbody tr").nth(99).waitFor();     // the table loads asynchronously

@@ -1,25 +1,75 @@
 # Autonomous Cybersecurity Intelligence Platform (ACIP)
 
-A defensive, evidence-driven, multi-tenant security intelligence platform. This repository contains
-**Phase 0 (discovery) and the Phase 1 vertical slice**: a working, local-first MVP that is **read-only
-with respect to external infrastructure**. It needs no paid services and no model API key.
+A defensive, evidence-driven, multi-tenant security intelligence platform. It reads the records you give
+it (inventory, software, events), points out what matches a known problem, and helps you investigate and
+plan a response. It is a working, local-first MVP that is **read-only with respect to external
+infrastructure**, and it needs no paid services and no model API key.
 
 > **What this is not.** It is not a SIEM/EDR replacement, it does not certify compliance, and it has no
 > ability to change any external system. Response plans are **simulations**. Everything implemented so
 > far has been tested against synthetic fixtures and bundled public snapshots only; nothing here is
-> validated on real tenant data or approved for production. See
+> validated on real tenant data or approved for production. Of the 100 capability areas in the
+> specification, 23 are `fixture-only` and 77 are `planned`. See
 > [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for exactly what works and what does not.
+
+## A look at the console
+
+All screenshots show the seeded demo tenant. Its data is **synthetic**, and the console labels it so.
+
+**Start here.** The first page explains what the console is for, the five steps of the work, how to read
+the labels, and what the console will not do.
+
+![Start here page: purpose, the five steps of the workflow, a legend of labels and the limits of the console](docs/images/console-start-here.png)
+
+**Overview.** Counts of what is on file, each linking to its list, and how fresh the reference data is.
+
+![Overview page with counts of assets, findings, alerts, incidents and events, and reference data freshness](docs/images/console-overview.png)
+
+**Alert triage.** Alerts come from fixed, documented rules, each with the reasons it fired. Rule quality
+is reported with its sample size and is never acted on automatically.
+
+![Alert triage page with three alerts, rule quality from analyst judgements, and replay of a candidate threshold](docs/images/console-alerts.png)
+
+**Graph explorer.** The neighbourhood of one record, which services declare a dependency on it, and what
+it rests on. Dashed relationships are inferred by a rule; solid ones come from imported data.
+
+![Graph explorer showing an asset, its services, alerts, controls and events, and a table of declared dependents](docs/images/console-graph.png)
+
+**Controls and obligations.** A status describes the evidence on file, reviewed by a second person. The
+bundled catalog is a synthetic demonstration, not a published standard.
+
+![Controls and obligations page with a summary by status and the list of controls](docs/images/console-controls.png)
+
+The navigation follows the same order as the work:
+
+| Group | Pages | What you do there |
+|---|---|---|
+| Monitor | Overview, Alert triage, Exposure queue | See what needs attention |
+| Investigate | Incidents, Assets, Event search, Graph explorer, Dependency network, Ask your records | Find out what happened and what it touches |
+| Decide | Risk and simulation, Plans and approval | Compare priorities, run a what-if, draft a plan and have a second person approve it |
+| Assure | Controls and obligations, Evidence, Audit | Show the evidence behind a statement |
+| Data | Imports, Connectors, Ontology explorer | Bring records in and see how they are described |
+| Platform | Capability registry, Settings | Check the real status of each area; tenant settings |
 
 ## What works today
 
-Inventory import → version-aware vulnerability matching (NVD CPE applicability, CISA KEV, EPSS) →
-normalized event import with quarantine →
-three deterministic detection rules → deduplicated, explained alerts → incident cases with an
-evidence-linked timeline → rebuildable knowledge-graph projection → explainable priority scoring →
-dependency what-if simulation → a bounded mock "agent" summary with evidence citations →
-policy-governed plan → simulate → independent approval → re-verification → signed evidence export.
-All of it is tenant-isolated by PostgreSQL row-level security and written to a hash-chained audit log.
-The graph projection lives in Neo4j, where isolation is enforced by fixed, tested query templates.
+- **Records in.** Inventory, CycloneDX and SPDX software bills of materials, normalized events and
+  operator-exported sensor files. Input that cannot be used is quarantined with its reason.
+- **Matching.** Version-aware vulnerability matching against bundled subsets of NVD, CISA KEV and EPSS,
+  and OSV-schema advisories from operator-supplied files.
+- **Detection.** Four deterministic rules, deduplicated and explained alerts, analyst judgements, and a
+  read-only replay of stored events against a candidate threshold.
+- **Investigation.** Incident cases with an evidence-linked timeline, a rebuildable knowledge graph,
+  declared-dependency paths, and answers to questions that cite the records they come from (mock
+  provider; a claim without a checked citation is withheld).
+- **Decisions.** Explainable priority scoring, seeded outage what-ifs stored with their assumptions, and
+  a plan that is checked by policy, simulated, approved by a different person and re-verified. Nothing
+  is ever carried out.
+- **Assurance.** Controls and obligations with reviewed evidence, signed evidence export, a hash-chained
+  audit log, and a draft ontology with an RDF view and shape validation.
+
+All of it is tenant-isolated by PostgreSQL row-level security. The graph projection lives in Neo4j, where
+isolation is enforced by fixed, tested query templates.
 
 ## Quick start (local PostgreSQL: the verified path)
 
@@ -41,6 +91,7 @@ make api           # http://127.0.0.1:8000  (API under /api/v1, docs at /api/v1/
 Sign in with a seeded development identity: tenant `demo-a`, email `analyst@demo-a.example`
 (also `approver@`, `admin@`, `auditor@`, `viewer@`; tenant `demo-b` likewise). There is no password:
 development login is refused when `ACIP_ENV=production`.
+Then open **Start here** in the navigation for a guided tour of the console.
 
 ## Quick start (Docker Compose)
 
@@ -69,6 +120,9 @@ the [runbook](docs/runbook.md#building-behind-a-tls-inspecting-proxy).
 | `make catalog` | regenerate the capability / tool registries and matrix |
 | `make perf` | performance baseline on a generated 10k-asset / 100k-event tenant (scratch database) |
 | `make restore-drill` | back up, restore into a scratch database and verify (needs a backup role) |
+| `make ontology-validate` | check the ontology files, shapes, examples and competency questions (no database needed) |
+| `make demo-test` | build the image, start Compose, seed, run the browser test against the container |
+| `make licenses` / `make sbom` | dependency licence gate / CycloneDX SBOM of the platform itself |
 | `make neo4j` / `make graph-rebuild` | start a local Neo4j / rebuild every tenant's graph projection from PostgreSQL |
 
 ## Repository map
@@ -83,7 +137,11 @@ packages/connectors/ connector contract, KEV / NVD / EPSS / ATT&CK / D3FEND / sy
 packages/detection/  deterministic rules, version-aware matcher, detection engine
 packages/graph/      Neo4j store (fixed Cypher templates), projection, bounded queries
 packages/risk/       priority scoring, dependency scenario simulation
-packages/agents/     agent contracts, gateway, redaction, mock provider
+packages/agents/     agent contracts, gateway, redaction, mock provider, retrieval with checked citations
+packages/network_science/ exact, declared measures over the dependency snapshot
+packages/simulation/ seeded outage what-ifs and ranking of protection assumptions
+packages/semantic/   RDF view of a tenant's records, mapping, shape validation
+ontologies/          draft ontology modules, shapes, examples, competency questions
 packages/compliance/ control and obligation catalog, evidence review, status rules, compliance export
 packages/policy/     default-deny policy engine, action registry
 packages/workflows/  plan -> simulate -> review -> verify
@@ -91,7 +149,7 @@ migrations/          Alembic (schema, RLS policies, roles)
 fixtures/            synthetic tenant data; public KEV, NVD-subset and EPSS-subset snapshots with provenance
 catalog/             100-capability registry and 100-item tool registry (generated)
 schemas/             JSON Schemas and OpenAPI document (generated)
-docs/                architecture, ADRs, threat model, runbook, capability matrix, source specs
+docs/                architecture, ADRs, threat model, runbook, capability matrix, source specs, console screenshots
 tests/               unit, contract, integration, security, e2e
 infra/               Dockerfile, docker-compose (local development only)
 ```

@@ -5,17 +5,24 @@ import { Alerts, Evidence, Incidents, Plans } from "./pages2";
 import { Audit, Capabilities, Connectors, Graph, Risk, Settings } from "./pages3";
 import { Compliance } from "./pages4";
 import { Ask, Network, Ontology } from "./pages5";
+import { Guide } from "./pages6";
 import { ErrorBox } from "./ui";
 
 export type Me = { user: { id: string; email: string; display_name: string; role: string }; tenant: { slug: string; name: string; emergency_stop: boolean }; environment: string };
 
-const NAV: [string, string, (p: { me: Me; arg?: string }) => JSX.Element][] = [
-  ["overview", "Overview", Overview], ["alerts", "Alert triage", Alerts], ["incidents", "Incidents", Incidents],
-  ["assets", "Assets", Assets], ["findings", "Exposure queue", Findings], ["events", "Event search", Events],
-  ["graph", "Graph explorer", Graph], ["network", "Dependency network", Network], ["ontology", "Ontology explorer", Ontology], ["ask", "Ask your records", Ask], ["risk", "Risk and simulation", Risk], ["plans", "Plans and approval", Plans],
-  ["compliance", "Controls and obligations", Compliance], ["evidence", "Evidence", Evidence], ["imports", "Imports", Imports], ["connectors", "Connectors", Connectors],
-  ["audit", "Audit", Audit], ["capabilities", "Capability registry", Capabilities], ["settings", "Settings", Settings],
+type PageC = (p: { me: Me; arg?: string }) => JSX.Element;
+const GROUPS: [string, [string, string, PageC][]][] = [
+  ["", [["guide", "Start here", Guide]]],
+  ["Monitor", [["overview", "Overview", Overview], ["alerts", "Alert triage", Alerts], ["findings", "Exposure queue", Findings]]],
+  ["Investigate", [["incidents", "Incidents", Incidents], ["assets", "Assets", Assets], ["events", "Event search", Events],
+    ["graph", "Graph explorer", Graph], ["network", "Dependency network", Network], ["ask", "Ask your records", Ask]]],
+  ["Decide", [["risk", "Risk and simulation", Risk], ["plans", "Plans and approval", Plans]]],
+  ["Assure", [["compliance", "Controls and obligations", Compliance], ["evidence", "Evidence", Evidence], ["audit", "Audit", Audit]]],
+  ["Data", [["imports", "Imports", Imports], ["connectors", "Connectors", Connectors], ["ontology", "Ontology explorer", Ontology]]],
+  ["Platform", [["capabilities", "Capability registry", Capabilities], ["settings", "Settings", Settings]]],
 ];
+const NAV = GROUPS.flatMap(([, items]) => items);
+const HOME = NAV.find(([k]) => k === "overview")!;
 
 function useHash() {
   const [h, setH] = useState(window.location.hash);
@@ -36,13 +43,18 @@ export function App() {
   if (!signedIn) return <Login onDone={() => { setError(null); setSignedIn(true); }} />;
   if (error && !me) return <main className="center"><ErrorBox error={error} retry={() => window.location.reload()} /></main>;
   if (!me) return <main className="center"><p role="status">Loading…</p></main>;
-  const Current = (NAV.find(([k]) => k === page) ?? NAV[0])[2];
+  const Current = (NAV.find(([k]) => k === page) ?? HOME)[2];
   return (
     <div className="shell">
       <a className="skip" href="#main">Skip to content</a>
       <nav aria-label="Primary">
-        <div className="brand">ACIP<span>defensive · read-only</span></div>
-        <ul>{NAV.map(([k, label]) => <li key={k}><a href={`#/${k}`} aria-current={k === page ? "page" : undefined}>{label}</a></li>)}</ul>
+        <div className="brand"><Mark />ACIP<span>defensive · read-only</span></div>
+        {GROUPS.map(([group, items]) => (
+          <div className="navgroup" key={group || "start"}>
+            {group && <h2 id={`nav-${group}`}>{group}</h2>}
+            <ul aria-labelledby={group ? `nav-${group}` : undefined}>{items.map(([k, label]) => <li key={k}><a href={`#/${k}`} aria-current={k === page ? "page" : undefined}>{label}</a></li>)}</ul>
+          </div>
+        ))}
       </nav>
       <div className="content">
         <header className="topbar">
@@ -59,6 +71,14 @@ export function App() {
   );
 }
 
+const Mark = () => (
+  <svg className="mark" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+    <path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.700 8-6 8-11V5l-8-3Z" fill="currentColor" opacity=".18" />
+    <path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.700 8-6 8-11V5l-8-3Z" fill="none" stroke="currentColor" strokeWidth="1.600" strokeLinejoin="round" />
+    <path d="m8.500 12 2.500 2.500 4.500-5" fill="none" stroke="currentColor" strokeWidth="1.800" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
 const DEMO = ["analyst", "approver", "admin", "auditor", "viewer"];
 
 function Login({ onDone }: { onDone: () => void }) {
@@ -74,7 +94,7 @@ function Login({ onDone }: { onDone: () => void }) {
   return (
     <main className="center">
       <form className="card login" onSubmit={submit}>
-        <h1>ACIP console</h1>
+        <h1><Mark /> ACIP console</h1>
         <p className="muted">Development sign-in with seeded identities. No password: this login exists only in local development and is refused in production (OIDC is planned).</p>
         <label>Tenant<input value={tenant} onChange={(e) => setTenant(e.target.value)} autoComplete="organization" required /></label>
         <label>Email<input value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required /></label>
