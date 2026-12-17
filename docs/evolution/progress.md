@@ -2,25 +2,35 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
-## Continuation record (state after the eighteenth entry)
+## Continuation record (state after the nineteenth entry)
 
-Verified on the last commit (2026-12-17): lint clean, 314 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned.
-Next, in order:
+Verified on the last commit (2026-12-17): lint clean, 315 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned.
 
-1. Other lists and detail pages were not checked for the join-before-page shape: `GET /assets` computes three
-   subqueries per row, the incident and evidence lists are small today. Read their plans on a large tenant.
-2. Finding detection after an import takes 25 to 31 s for 6,062 alerts, one alert and one audit entry at a
-   time. Whether the audit chain can take a batch without weakening it is an owner question; do not change it
-   without one.
-3. The first projection is bounded by Neo4j's cost per row (about 50 s for 543,000 rows). Only a different
-   write path (parallel sessions, or a bulk load on first build) would change it; neither is measured.
-4. The asset word match of an answer costs about 1 ms per 1,000 assets read. A stored lower-case search
-   column would cut it; not measured.
+The performance work has reached decisions that are the owner's: what remains is either one of them or
+too small to matter at 120,000 assets. Next, in order:
+
+1. **D-11** (batched alert writes in finding detection) and **D-12** (parallel graph writes): implement
+   whichever the owner accepts; both have their measurements in `docs/performance.md`.
+2. The audit endpoints (`GET /audit`, `GET /audit/verify`) were never timed on a large tenant: the
+   generated tenant has no auditor. Add one to `scripts/perf_baseline.py` and time them; verifying a
+   chain of several thousand entries per request may need a bound.
+3. `GET /graph/nodes?label=Asset` still sorts every asset node by name (117 ms at 120,000).
+4. Return to the roadmap backlog in `implementation-roadmap.md` (M2 detection waits on D-10, M1.4 on D-9).
 5. Ranking: exhaustive sets of three under a budget only if asked for.
 
-Waiting on the owner: D-1 to D-8 as before; **D-9** (how background validation may be split) and **D-10**
-(which pattern the first interpreting rule over network or file events should detect), both in
+Waiting on the owner: D-1 to D-8 as before; **D-9**, **D-10**, **D-11**, **D-12**, all in
 `implementation-roadmap.md`.
+
+## 2026-12-17 (nineteenth entry): remaining lists timed, node search by label, two experiments recorded
+
+**Done** (figures in `docs/performance.md`, The remaining lists, node search, and two experiments not adopted)
+
+- Timed every list and summary endpoint at 120,000 assets: all but three answer in under 20 ms.
+- Node search with a label uses a template that names the label, so the index is used: the console's
+  service list 239 ms to 19 ms, its asset start-node list 318 ms to 117 ms.
+- Measured and not adopted: four parallel graph write sessions (66.9 s to 45.5 s, with lock waits;
+  decision D-12) and a stored lower-case search column (about 50 ms off an answer).
+- Recorded D-11: whether finding detection may write alerts in batches.
 
 ## 2026-12-17 (eighteenth entry): list pages cut before joining; projection, word match and import variation measured
 

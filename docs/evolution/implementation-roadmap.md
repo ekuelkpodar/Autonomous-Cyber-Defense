@@ -53,6 +53,8 @@ M3 can start now: it reads the dependency rows that already exist and needs noth
 | D-8 | Whether to open a pull request for this branch | none |
 | D-9 | Background validation runs for minutes in one worker transaction. Splitting it into bounded steps needs one of: keeping the generated graph between steps (today it is never stored), or accepting a verdict assembled from records read at different moments. Which, or neither? | M1.4 follow-up |
 | D-10 | Which pattern the first rule that interprets network or file events should detect (today the only rule over them relays the sensor's own high or critical alert) | M2 detection |
+| D-11 | Finding detection writes one alert and one audit entry at a time (25 to 31 s for 6,062 alerts after a 120,000-asset import). May a run write its alerts in batches while still chaining one audit entry per alert, or must each alert and its entry stay one statement pair? Nothing is changed until this is decided | Performance |
+| D-12 | The first graph projection after a large import is bounded by Neo4j's cost per written row. Four parallel write sessions measured 45.5 s against 66.9 s for 543,000 rows, with the graph consistent afterwards but with lock waits between sessions that the driver retried. Accepting this means amending ADR 0002 again (writes within the additions phase would no longer be in one order). Accept, or keep one session? | Performance |
 
 ## Backlog in order (each with its acceptance test)
 

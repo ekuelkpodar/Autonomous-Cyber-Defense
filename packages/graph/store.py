@@ -76,6 +76,12 @@ Q_SEARCH = """MATCH (n:Entity {tenant_id: $t})
 WHERE ($label IS NULL OR n.label = $label) AND ($q IS NULL OR toLower(n.name) CONTAINS toLower($q))
 RETURN n.node_key AS node_key, n.label AS label, n.namespace AS namespace, n.data_label AS data_label,
        n.props_json AS props_json ORDER BY label, n.name, node_key LIMIT $lim"""
+# The same search for one label. The label is part of the pattern, so the (tenant_id, label) index is used; with
+# "$label IS NULL OR ..." Neo4j read every node of the tenant to list the few of one kind.
+Q_SEARCH_LABEL = """MATCH (n:Entity {tenant_id: $t, label: $label})
+WHERE $q IS NULL OR toLower(n.name) CONTAINS toLower($q)
+RETURN n.node_key AS node_key, n.label AS label, n.namespace AS namespace, n.data_label AS data_label,
+       n.props_json AS props_json ORDER BY label, n.name, node_key LIMIT $lim"""
 Q_COUNTS = ("MATCH (n:Entity {tenant_id: $t}) WITH count(n) AS nodes "
             "OPTIONAL MATCH (:Entity {tenant_id: $t})-[r {tenant_id: $t}]->(:Entity {tenant_id: $t}) "
             "RETURN nodes, count(r) AS edges")
@@ -151,7 +157,7 @@ TENANT_QUERIES = (Q_SUPPORTED, Q_DEPENDENTS, Q_DEPENDENCIES, Q_PATHS, Q_SUPPORTI
                   Q_EDGE_STATE_SHARED, Q_DELETE_ORPHANS, Q_STALE_VERSION, Q_NODE_STATE, Q_EDGE_STATE, Q_NODE_STATE_PAGE,
                   Q_EDGE_STATE_PAGE, Q_UPSERT_NODES,
                   Q_SET_LABEL, Q_UPSERT_EDGES, Q_DELETE_EDGES,
-                  Q_DELETE_NODES, Q_DELETE_TENANT_BATCH, Q_NODE_EXISTS, Q_FRONTIER, Q_NODES, Q_SEARCH, Q_COUNTS)
+                  Q_DELETE_NODES, Q_DELETE_TENANT_BATCH, Q_NODE_EXISTS, Q_FRONTIER, Q_NODES, Q_SEARCH, Q_SEARCH_LABEL, Q_COUNTS)
 
 
 def safe_name(name: str, allowed: set[str]) -> str:

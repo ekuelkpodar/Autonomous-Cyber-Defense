@@ -16,6 +16,7 @@ from packages.graph.store import (
     Q_NODES,
     Q_PATHS,
     Q_SEARCH,
+    Q_SEARCH_LABEL,
     Q_SUPPORTED,
     Q_SUPPORTING_ASSETS,
     GraphStore,
@@ -82,7 +83,7 @@ def neighborhood(tenant_id: str, node_key: str, hops: int = DEFAULT_HOPS, limit:
 def search_nodes(tenant_id: str, label: str | None, q: str | None, limit: int = 50,
                  store: GraphStore | None = None) -> list[dict[str, Any]]:
     store = store or get_store()
-    return [_node(r) for r in store.read(tenant_id, Q_SEARCH, TIMEOUT_S, label=label, q=q or None,
+    return [_node(r) for r in store.read(tenant_id, Q_SEARCH_LABEL if label else Q_SEARCH, TIMEOUT_S, label=label or None, q=q or None,
                                          lim=max(1, min(limit, 200)))]
 
 

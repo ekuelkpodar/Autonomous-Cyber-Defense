@@ -603,3 +603,24 @@ def test_one_whole_tenant_projection_covers_what_the_rest_of_the_batch_queued(te
         assert reconcile(c, tenant_a.id)["consistent"]          # the rename is in the graph
     # One whole-tenant run, after the other handler; the scoped message claimed in the same batch still runs.
     assert order[0] == "other" and sorted(order[1:]) == ["project", "scoped projection"]
+
+
+def test_node_search_for_one_label_gives_what_the_unlabelled_search_gives_for_it(tenant_a, tenant_b):
+    """With a label the search uses a template that names the label in the pattern (so the index is used).
+    It must list exactly the nodes of that label the general search lists, for this tenant only."""
+    from packages.graph import query as gq
+    tenant_a.seed()
+    tenant_a.drain()
+    tenant_b.seed()
+    tenant_b.drain()
+    everything = gq.search_nodes(tenant_a.id, None, None, 200)
+    labels = {n["label"] for n in everything}
+    assert {"Asset", "BusinessService", "Alert"} <= labels and len(everything) < 200
+    for label in sorted(labels):
+        assert gq.search_nodes(tenant_a.id, label, None, 200) == [n for n in everything if n["label"] == label]
+    named = gq.search_nodes(tenant_a.id, "Asset", "WEB SERVER", 200)
+    assert named and named == [n for n in gq.search_nodes(tenant_a.id, None, "web server", 200) if n["label"] == "Asset"]
+    assert gq.search_nodes(tenant_a.id, "Asset", "no such name", 200) == []
+    assert len(gq.search_nodes(tenant_a.id, "Asset", None, 1)) == 1
+    mine = {n["node_key"] for n in gq.search_nodes(tenant_a.id, "Asset", None, 200)}
+    assert mine and not mine & {n["node_key"] for n in gq.search_nodes(tenant_b.id, "Asset", None, 200)}

@@ -397,6 +397,45 @@ write-ahead-log volume (none in the fast run) and ran 14 autovacuum or autoanaly
 run). The variation is PostgreSQL's background work on a default configuration (`max_wal_size` 1 GB,
 `shared_buffers` 128 MB), not the import code. No setting was changed: that is a deployment decision.
 
+## The remaining lists, node search, and two experiments not adopted
+
+Measured on 2026-12-17 on a new 120,000-asset tenant (265,325 graph nodes), p50 of 7 requests over HTTP.
+
+**Every list and summary endpoint was timed.** Twenty of them answer in 7 to 18 ms, including
+`GET /assets` (12 ms; its three per-row subqueries run for one page only). `GET /semantic/summary` and
+`GET /network/analysis` refuse a tenant of this size by design (413). The audit endpoints were not timed:
+the generated tenant has no auditor. Three stood out:
+
+| Request | Time | What it is |
+|---|---|---|
+| `GET /graph/nodes` with a label | 239 to 321 ms | Fixed, below |
+| `GET /product-aliases/suggestions` | 87 ms | Reads the tenant's distinct products; not changed |
+| `GET /services` | 59 ms | Returns all 1,200 services and their dependencies in one response; not changed |
+
+**Node search by label, fixed.** The search template tested the label with "is null or equals", so Neo4j
+read every node of the tenant to list the nodes of one kind. A second template names the label in the
+pattern and uses the existing (tenant, label) index:
+
+| Request | Before | After |
+|---|---|---|
+| `GET /graph/nodes?label=BusinessService&limit=200` (the console's service list) | 239 ms | 19 ms |
+| `GET /graph/nodes?label=Alert` | 245 ms | 22 ms |
+| `GET /graph/nodes?label=Asset&limit=200` (the console's start-node list) | 318 ms | 117 ms |
+| `GET /graph/nodes` without a label | 457 ms | 399 ms (unchanged; the console never asks this) |
+
+The asset list still sorts 120,000 nodes by name to return the first 200.
+
+**Experiment: parallel graph writes. Not adopted; decision D-12.** A full rebuild with one write session
+took 66.9 s (nodes 28.2 s, edges 23.3 s) and with four sessions 45.5 s (nodes 14.1 s, edges 15.5 s).
+The graph was consistent with the source after both. With four sessions Neo4j reported lock waits
+between sessions, which the driver retried. It would change the write order that ADR 0002 describes, so
+it is recorded as an open decision and the shipped code still writes in one session.
+
+**Experiment: a stored lower-case search column on assets. Not adopted.** On the scratch database the
+asset word match of an answer took 112 to 147 ms as shipped and 74 to 87 ms against a stored generated
+column (four runs each). That is about 50 ms off a request of 100 to 400 ms, for a second copy of five
+text fields on every asset and a table rewrite in a migration. The column was removed again.
+
 ## What this does not show
 
 - A realistic deployment: clients on other machines, several tenants competing, longer runs, or
