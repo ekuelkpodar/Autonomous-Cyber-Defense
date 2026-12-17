@@ -36,7 +36,8 @@ jobs:
       - run: cd apps/web && npm ci --no-audit --no-fund && npm run build
       # Migrations from a blank database (downgrade + upgrade) run inside the pytest session fixture.
       - run: .venv/bin/python -m pytest
-      - run: npx --yes playwright@1 install --with-deps chromium && npm install --no-save playwright@1
+      # The library first, then its own browser: resolving playwright@1 twice can give two versions on a release day.
+      - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
       - run: mkdir -p "$RUNNER_TEMP/shots" && E2E_SHOTS="$RUNNER_TEMP/shots" ./scripts/e2e.sh
       - if: failure()
         uses: actions/upload-artifact@v4
@@ -105,7 +106,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: "22"}
-      - run: npx --yes playwright@1 install --with-deps chromium && npm install --no-save playwright@1
+      # The library first, then its own browser: resolving playwright@1 twice can give two versions on a release day.
+      - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
       # Builds the image, starts the stack, seeds the demo and runs the browser test against the container.
       - run: mkdir -p "$RUNNER_TEMP/shots" && E2E_SHOTS="$RUNNER_TEMP/shots" ./scripts/compose_e2e.sh
       - if: failure()
