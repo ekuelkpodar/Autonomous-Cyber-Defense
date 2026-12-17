@@ -111,3 +111,5 @@
 - The worker handles `graph.project` messages last in a batch, and a whole-tenant projection closes the tenant's
   waiting projection messages in its own transaction. Keep both: closing them anywhere else, or before the
   projection's transaction, could drop a change.
+- A list whose joins add at most one row per record passes `page_of=` to `paginate`, so the page is cut from its
+  own table before anything is joined. Put filters in `page_where` (constant text); never join the inventory first.

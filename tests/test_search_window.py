@@ -41,3 +41,25 @@ def test_search_window_keeps_other_tenants_out(tenant_a, tenant_b, monkeypatch):
     monkeypatch.setattr(deps, "SEARCH_WINDOW", 3)
     found, _, _ = _walk(tenant_b, "/assets", {"q": "demo"})
     assert found == [] and _walk(tenant_b, "/events", {"q": "failure"})[0] == []
+
+
+def test_lists_that_cut_the_page_before_joining_return_every_record_once(tenant_a):
+    """Alerts, findings and risk assessments take their page from their own table first and join afterwards.
+    Walking them one record at a time must give the same records as one large page, with and without filters."""
+    tenant_a.seed()
+    tenant_a.drain()
+    for path, params in (("/alerts", {}), ("/alerts", {"severity": "medium"}), ("/alerts", {"status": "open"}),
+                         ("/findings", {}), ("/findings", {"status": "open"}), ("/risk/assessments", {})):
+        whole = tenant_a.get(path, params={**params, "limit": 200}).json()
+        assert whole["next_cursor"] is None
+        walked, pages, _ = _walk(tenant_a, path, {**params, "limit": 1})
+        assert [r["id"] for r in walked] == [r["id"] for r in whole["items"]], path
+        assert len({r["id"] for r in walked}) == len(walked) and pages == max(1, len(walked))
+    alerts = tenant_a.get("/alerts").json()["items"]
+    assert len(alerts) >= 3 and all(a["asset_name"] and "event_count" in a for a in alerts)
+    medium = tenant_a.get("/alerts", params={"severity": "medium"}).json()["items"]
+    assert medium and len(medium) < len(alerts) and {a["severity"] for a in medium} == {"medium"}
+    finding = tenant_a.get("/findings").json()["items"][0]
+    assert finding["asset_name"] and finding["component_name"] and finding["vulnerability"] and finding["risk_score"] is not None
+    assert tenant_a.get("/findings", params={"asset_id": finding["asset_id"]}).json()["items"][0]["id"] == finding["id"]
+    assert tenant_a.get("/findings", params={"status": "resolved"}).json() == {"items": [], "next_cursor": None}

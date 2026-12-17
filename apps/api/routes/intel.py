@@ -381,9 +381,9 @@ def risk_assessments(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int =
     out = paginate(ctx.conn, """
         SELECT r.*, a.name AS asset_name, a.external_id AS asset_external_id, v.external_id AS vulnerability,
                v.namespace AS vulnerability_namespace, f.status AS finding_status
-        FROM risk_assessments r JOIN assets a ON a.id = r.asset_id
+        FROM {page} r JOIN assets a ON a.id = r.asset_id
         JOIN vulnerability_findings f ON f.id = r.finding_id JOIN vulnerabilities v ON v.id = f.vulnerability_id
-        WHERE true""", {}, limit, cursor, alias="r")
+        WHERE true""", {}, limit, cursor, alias="r", page_of="risk_assessments")
     # A control-gap value holds only while the evidence behind it is valid. Past that moment the stored
     # score is flagged and a recomputation is queued; nothing waits for a scheduled job.
     now = datetime.now(UTC)

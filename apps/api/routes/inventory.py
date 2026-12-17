@@ -207,12 +207,14 @@ def list_findings(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50
                v.external_id AS vulnerability, v.namespace AS vulnerability_namespace, v.title AS vulnerability_title,
                v.cvss_score, v.epss, v.kev_listed, d.source_id AS vulnerability_source, d.retrieved_at AS source_retrieved_at,
                r.score AS risk_score, r.coverage AS risk_coverage, r.uncertainty AS risk_uncertainty, r.explanation AS risk_explanation
-        FROM vulnerability_findings f JOIN assets a ON a.id = f.asset_id
+        FROM {page} f JOIN assets a ON a.id = f.asset_id
         JOIN software_components c ON c.id = f.component_id JOIN vulnerabilities v ON v.id = f.vulnerability_id
         LEFT JOIN reference_datasets d ON d.id = v.dataset_id
-        LEFT JOIN risk_assessments r ON r.finding_id = f.id
-        WHERE (CAST(:s AS text) IS NULL OR f.status = :s) AND (CAST(:a AS text) IS NULL OR f.asset_id::text = :a)""",
-                    {"s": status, "a": asset_id}, limit, cursor, alias="f")
+        LEFT JOIN LATERAL (SELECT score, coverage, uncertainty, explanation FROM risk_assessments
+                           WHERE finding_id = f.id ORDER BY created_at DESC, id DESC LIMIT 1) r ON true
+        WHERE true""",
+                    {"s": status, "a": asset_id}, limit, cursor, alias="f", page_of="vulnerability_findings",
+                    page_where="(CAST(:s AS text) IS NULL OR status = :s) AND (CAST(:a AS text) IS NULL OR asset_id::text = :a)")
 
 
 @router.post("/quarantine/{record_id}/resolve")

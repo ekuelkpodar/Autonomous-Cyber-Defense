@@ -51,10 +51,11 @@ def list_alerts(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, 
         SELECT al.*, a.name AS asset_name, a.external_id AS asset_external_id, a.criticality AS asset_criticality,
                (SELECT count(*) FROM alert_events ae WHERE ae.alert_id = al.id) AS event_count,
                (SELECT ia.incident_id FROM incident_alerts ia WHERE ia.alert_id = al.id LIMIT 1) AS incident_id
-        FROM alerts al JOIN assets a ON a.id = al.asset_id
-        WHERE (CAST(:s AS text) IS NULL OR al.status = :s) AND (CAST(:sev AS text) IS NULL OR al.severity = :sev)
-          AND (CAST(:r AS text) IS NULL OR al.rule_id = :r)""",
-                    {"s": status, "sev": severity, "r": rule_id}, limit, cursor, alias="al")
+        FROM {page} al JOIN assets a ON a.id = al.asset_id
+        WHERE true""",
+                    {"s": status, "sev": severity, "r": rule_id}, limit, cursor, alias="al", page_of="alerts",
+                    page_where="(CAST(:s AS text) IS NULL OR status = :s) AND (CAST(:sev AS text) IS NULL OR severity = :sev) "
+                               "AND (CAST(:r AS text) IS NULL OR rule_id = :r)")
 
 
 @router.get("/alerts/{alert_id}")

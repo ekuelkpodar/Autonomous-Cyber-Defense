@@ -97,13 +97,18 @@ SEARCH_WINDOW = 50_000
 
 
 def paginate(conn: Connection, sql: str, params: dict[str, Any], limit: int, cursor: str | None,
-             col: str = "created_at", alias: str = "", scan: str | None = None) -> dict[str, Any]:
+             col: str = "created_at", alias: str = "", scan: str | None = None,
+             page_of: str | None = None, page_where: str = "true") -> dict[str, Any]:
     """Keyset pagination on (col DESC, id DESC). ``sql`` must end in a WHERE clause.
 
     With ``scan`` (a table name from the route, never from the caller) ``sql`` reads that table as ``{src}`` and the
     request looks at no more than SEARCH_WINDOW of its rows, newest first from the cursor on. When the window ends
     before a page is full the response says so and its cursor continues from the end of the window, so nothing
-    is unreachable and nothing is reported as absent that was only not looked at."""
+    is unreachable and nothing is reported as absent that was only not looked at.
+
+    With ``page_of`` (a table name from the route) ``sql`` reads that table as ``{page}`` and the page is cut
+    from it first, by ``page_where`` (constant text over that table's own columns), before anything is joined.
+    Use it when every join adds at most one row per record: the joins then cost a page, not the tenant."""
     limit = max(1, min(limit, 200))
     p = dict(params)
     a = f"{alias}." if alias else ""
@@ -114,6 +119,10 @@ def paginate(conn: Connection, sql: str, params: dict[str, Any], limit: int, cur
             after = f" WHERE ({col}, id) < (:_cts, CAST(:_cid AS uuid))"
         window = f"(SELECT * FROM {scan}{after} ORDER BY {col} DESC, id DESC LIMIT {SEARCH_WINDOW})"
         sql = sql.replace("{src}", window)
+    if page_of:
+        after = f" AND ({col}, id) < (:_cts, CAST(:_cid AS uuid))" if cursor else ""
+        sql = sql.replace("{page}", f"(SELECT * FROM {page_of} WHERE ({page_where}){after} "
+                                    f"ORDER BY {col} DESC, id DESC LIMIT :_lim)")
     if cursor:
         try:
             ts, cid = json.loads(base64.urlsafe_b64decode(cursor.encode()))

@@ -344,6 +344,59 @@ query each: findings 85 to 99 ms before, 33 to 38 ms after; alerts 92 to 113 ms 
 after. A tenant whose findings fill the window was not measured; there the per-record lookup may be
 slower than the join was. The asset source itself (136 to 165 ms) is unchanged.
 
+## List pages, projection settings, the asset word match and import variation
+
+Measured on 2026-12-17 on a new 120,000-asset tenant (a fourth baseline run: import 58.0 s, worker after
+inventory 120.5 s, `GET /overview` p50 100 ms).
+
+**List pages, explained and fixed.** `GET /findings` was not slow by accident: its query joined every
+asset and every software component of the tenant (120,000 and 132,000 rows) to all findings before
+taking the first 51, so it grew with the inventory (query alone: 207 to 210 ms here). `GET /alerts` and
+`GET /risk/assessments` had the same shape. The three lists now take their page from their own table
+first and join afterwards. Over HTTP, p50 of 15 requests on this tenant:
+
+| Request | Before (baseline runs) | After |
+|---|---|---|
+| `GET /findings` | 88 to 118 ms | 21 to 22 ms |
+| `GET /alerts` | 54 to 79 ms | 20 to 23 ms |
+| `GET /risk/assessments` | 94 to 159 ms | 20 to 26 ms |
+
+One behaviour is now defined where it was not: a finding with risk assessments from more than one model
+version appears once, with the newest (it would have appeared once per version). Only one model version
+exists today.
+
+`GET /events?q=` was not changed. Its plan is the bounded one intended: for the baseline's rare word it
+reads about 26,000 of the newest events to find 51 matches (36 to 68 ms for the query). The 20 ms
+difference between earlier runs is not explained by the plan; the request costs what the scan costs.
+
+**Projection settings: measured, not changed.** A full rebuild of this tenant's graph (265,569 nodes,
+277,899 edges):
+
+| Setting | Project |
+|---|---|
+| Transactions of 2,000 rows (as shipped) | 69.2 s |
+| Transactions of 5,000 rows | 65.3 s |
+| Transactions of 10,000 rows | 67.2 s |
+| 2,000 rows, a second Neo4j with a 2 GB heap and 2 GB page cache (two runs) | 73.4 s, 65.5 s |
+
+Neither the transaction size nor the heap changes it: about 50 s is Neo4j's cost per written row (nodes
+25 to 27 s, edges 21 to 25 s in every run), the rest is reading and hashing the source. The local
+container runs with the image's default of a 512 MB heap and a 512 MB page cache (read from its
+configuration).
+
+**Asset word match of an answer: measured, not changed.** The query takes 120 to 300 ms on this tenant.
+About 125 ms is the word match itself over the newest 100,000 assets; the rest is the sort that picks
+those 100,000, which spills to disk (13 MB). A variant that found the window by its boundary row instead
+of sorting was tried and rejected: PostgreSQL then applied the word match to every asset of the tenant,
+which removes the bound the window exists for.
+
+**Import variation: explained.** Two imports of 120,000 assets run one after the other took 37.0 s and
+57.3 s. Each is 60 requests of 2,000 assets; the median request took 0.53 s and 0.65 s, and the slow run
+had a block of sixteen requests at 1.3 to 2.4 s. In that run PostgreSQL made a checkpoint requested by
+write-ahead-log volume (none in the fast run) and ran 14 autovacuum or autoanalyze passes (6 in the fast
+run). The variation is PostgreSQL's background work on a default configuration (`max_wal_size` 1 GB,
+`shared_buffers` 128 MB), not the import code. No setting was changed: that is a deployment decision.
+
 ## What this does not show
 
 - A realistic deployment: clients on other machines, several tenants competing, longer runs, or

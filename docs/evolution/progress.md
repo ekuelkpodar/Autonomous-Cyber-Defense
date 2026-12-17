@@ -2,23 +2,36 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
-## Continuation record (state after the sixteenth entry)
+## Continuation record (state after the eighteenth entry)
 
-Verified on the last commit (2026-12-09): lint clean, 313 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned.
+Verified on the last commit (2026-12-17): lint clean, 314 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned.
 Next, in order:
 
-1. `GET /findings` and `GET /events?q=` were 20 to 30 ms slower in two runs than in one earlier run, with no
-   change in their code: read their plans on a 120,000-asset tenant and either explain or fix it.
-2. The first projection after a large import is about 75 s at 120,000 assets, 59 s of it Neo4j writes in
-   transactions of 2,000: measure larger batches and the 512 MB heap before changing either.
-3. The asset source of an answer is the slowest of its queries (about 140 ms at 120,000 assets).
-4. Inventory import time varies between 43 and 83 s on the same code: find out what varies before
-   optimising further.
+1. Other lists and detail pages were not checked for the join-before-page shape: `GET /assets` computes three
+   subqueries per row, the incident and evidence lists are small today. Read their plans on a large tenant.
+2. Finding detection after an import takes 25 to 31 s for 6,062 alerts, one alert and one audit entry at a
+   time. Whether the audit chain can take a batch without weakening it is an owner question; do not change it
+   without one.
+3. The first projection is bounded by Neo4j's cost per row (about 50 s for 543,000 rows). Only a different
+   write path (parallel sessions, or a bulk load on first build) would change it; neither is measured.
+4. The asset word match of an answer costs about 1 ms per 1,000 assets read. A stored lower-case search
+   column would cut it; not measured.
 5. Ranking: exhaustive sets of three under a budget only if asked for.
 
 Waiting on the owner: D-1 to D-8 as before; **D-9** (how background validation may be split) and **D-10**
 (which pattern the first interpreting rule over network or file events should detect), both in
 `implementation-roadmap.md`.
+
+## 2026-12-17 (eighteenth entry): list pages cut before joining; projection, word match and import variation measured
+
+**Done** (figures in `docs/performance.md`, List pages, projection settings, the asset word match and import variation)
+
+- `GET /findings`, `GET /alerts` and `GET /risk/assessments` joined the tenant's whole inventory before
+  taking a page. They now take the page first: about 100 ms became about 20 ms at 120,000 assets. This
+  explains the slower findings list reported in the last two entries.
+- Measured and left alone, with the reason recorded: projection transaction size and Neo4j heap (no
+  effect), the asset word match (a faster variant removed the bound), `GET /events?q=` (the intended plan).
+- Import time varies with PostgreSQL's checkpoints and autovacuum, not with the import code.
 
 ## 2026-12-17 (seventeenth entry): Start here page, grouped navigation, README with screenshots
 
