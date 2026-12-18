@@ -115,6 +115,8 @@
   own table before anything is joined. Put filters in `page_where` (constant text); never join the inventory first.
 - `GET /audit/verify` checks at most `AUDIT_VERIFY_WINDOW` entries per request. A partial check is `ok: None`
   with `next_after_seq`, never a pass; a continuation must chain to the stored hash of the entry it continues from.
+  `GET /audit/anchors` bounds its chain part by the same window and is `ok: None` when the log is longer and
+  nothing is wrong; the scripts keep checking the whole log.
 - The snapshot digest covers the redundancy flag since `dependency-snapshot-1.1`. Anything a simulation reads from
   the snapshot must be in the digest; a change there needs a new version in `SNAPSHOT_VERSIONS`, and a stored
   run is checked with the version it recorded.

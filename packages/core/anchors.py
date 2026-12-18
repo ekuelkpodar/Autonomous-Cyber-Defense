@@ -89,22 +89,35 @@ def write_anchor(conn: Connection, tenant_id: str, directory: str | Path, key: s
     return {"written": True, "seq": head["seq"], "entries": head["entries"], "file": path.name}
 
 
-def verify_anchors(conn: Connection, tenant_id: str, directory: str | Path, key: str | None) -> dict[str, Any]:
+_AT_ANCHORS = """SELECT seq, entry_hash, n FROM (SELECT seq, entry_hash, row_number() OVER (ORDER BY seq) AS n FROM audit_log) x
+                 WHERE seq = ANY(:seqs)"""        # the database numbers the entries; only the anchored ones are returned
+
+
+def verify_anchors(conn: Connection, tenant_id: str, directory: str | Path, key: str | None,
+                   chain_limit: int | None = None) -> dict[str, Any]:
     """Compare every anchor in the tenant's file with the audit log as it is now, and verify the chain.
 
     ``ok`` is True only when at least one anchor exists and nothing is wrong. With no anchor file the
     result says so (``anchors: 0``, ``ok: None``): absence of an anchor is not a pass. Without a key
-    the signatures are not checked and the result says that too.
+    the signatures are not checked and the result says that too. With ``chain_limit`` the chain is
+    rehashed for at most that many entries; if the log is longer and nothing is wrong, ``ok`` is None
+    (the anchors match, the chain was not checked to the end): not a pass.
     """
     lines = _lines(anchor_path(directory, tenant_id))
-    chain = verify_chain(conn)
+    chain = verify_chain(conn, limit=chain_limit)
     out: dict[str, Any] = {"anchors": len(lines), "ok": None, "problems": [], "signatures_checked": key is not None,
                            "chain": chain, "latest": None, "entries_after_latest": None, "note": NOTE}
     if not lines:
         return out
-    log: dict[int, tuple[str, int]] = {}
-    for n, r in enumerate(rows(conn, "SELECT seq, entry_hash FROM audit_log ORDER BY seq"), start=1):
-        log[r["seq"]] = (r["entry_hash"], n)
+    wanted = set()
+    for line in lines:
+        try:
+            seq = json.loads(line).get("seq")
+        except (ValueError, AttributeError):
+            continue
+        if type(seq) is int and -2**63 <= seq < 2**63:
+            wanted.add(seq)
+    log: dict[int, tuple[str, int]] = {r["seq"]: (r["entry_hash"], r["n"]) for r in rows(conn, _AT_ANCHORS, seqs=sorted(wanted))} if wanted else {}
     problems: list[dict[str, Any]] = []
     prev, last_seq, latest = GENESIS, 0, None
     for i, line in enumerate(lines, start=1):
@@ -130,7 +143,7 @@ def verify_anchors(conn: Connection, tenant_id: str, directory: str | Path, key:
             bad("out_of_order")
         else:
             last_seq = a["seq"]
-        found = log.get(a["seq"])
+        found = log.get(a["seq"]) if type(a["seq"]) is int else None            # a sequence that is not a number is never looked up
         if found is None:
             bad("entry_missing", seq=a["seq"])                             # the log was cut short or the entry removed
         elif found[0] != a["entry_hash"]:
@@ -138,11 +151,12 @@ def verify_anchors(conn: Connection, tenant_id: str, directory: str | Path, key:
         elif found[1] != a["entries"]:
             bad("entries_before_differ", seq=a["seq"], anchored=a["entries"], now=found[1])
         latest = {"seq": a["seq"], "entries": a["entries"], "anchored_at": a["anchored_at"]}
-    if not chain["ok"]:
+    if chain["ok"] is False:
         problems.append({"line": None, "problem": "chain_broken", "seq": chain["broken_at_seq"]})
-    out.update(problems=problems, ok=not problems, latest=latest)
-    if latest is not None:
-        out["entries_after_latest"] = sum(1 for s in log if s > latest["seq"])
+    # A problem is a problem whatever was left unchecked; without one, a chain not checked to the end is not a pass.
+    out.update(problems=problems, ok=False if problems else True if chain["ok"] else None, latest=latest)
+    if latest is not None and type(latest["seq"]) is int and latest["seq"] in wanted:
+        out["entries_after_latest"] = one(conn, "SELECT count(*) AS n FROM audit_log WHERE seq > :s", s=latest["seq"])["n"]
     return out
 
 

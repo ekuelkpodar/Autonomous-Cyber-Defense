@@ -244,3 +244,36 @@ def test_a_partial_chain_check_is_not_a_pass_and_continuing_it_checks_every_link
         execute(c, "UPDATE audit_log SET reason = 'entry 5' WHERE seq = :s AND tenant_id = :t", s=seqs[5], t=tenant_a.id)
     with tenant_a.conn() as c:
         assert verify_chain(c)["ok"] is True
+
+
+def test_anchor_check_with_a_bounded_chain_is_not_a_pass_and_still_reports_problems(tenant_a, tmp_path, monkeypatch):
+    from apps.api.routes import operations
+    _entries(tenant_a, 3)
+    with tenant_a.conn() as c:
+        write_anchor(c, tenant_a.id, tmp_path, KEY)
+    _entries(tenant_a, 3, start=3)
+    with tenant_a.conn() as c:
+        whole = verify_anchors(c, tenant_a.id, tmp_path, KEY)
+        part = verify_anchors(c, tenant_a.id, tmp_path, KEY, chain_limit=4)
+        exact = verify_anchors(c, tenant_a.id, tmp_path, KEY, chain_limit=6)
+    assert whole["ok"] is True and whole["entries_after_latest"] == 3 and whole["latest"]["entries"] == 3
+    assert part["ok"] is None and part["problems"] == [] and part["chain"]["complete"] is False and part["chain"]["entries"] == 4
+    assert part["latest"] == whole["latest"] and part["entries_after_latest"] == 3 and exact["ok"] is True
+    # Through the API the chain part is bounded by the same window as GET /audit/verify.
+    monkeypatch.setattr(operations, "AUDIT_VERIFY_WINDOW", 2)
+    app_settings = Settings(audit_anchor_dir=str(tmp_path), audit_anchor_key=KEY)
+    tenant_a.client.app.dependency_overrides[get_settings] = lambda: app_settings
+    try:
+        got = tenant_a.get("/audit/anchors", role="auditor").json()
+    finally:
+        tenant_a.client.app.dependency_overrides.pop(get_settings, None)
+    assert got["configured"] and got["ok"] is None and got["anchors"] == 1 and got["chain"]["entries"] == 2
+    # A problem is reported whatever the bound left unchecked, and an anchor whose sequence is not a number is one.
+    _rewrite_from_first(tenant_a)
+    path = anchor_path(tmp_path, tenant_a.id)
+    path.write_text(path.read_text() + json.dumps({"v": ANCHOR_VERSION, "tenant_id": tenant_a.id, "seq": [1], "entries": 1,
+                                                   "entry_hash": "x", "anchored_at": "t", "prev": "p", "sig": "s"}) + "\n")
+    with tenant_a.conn() as c:
+        bad = verify_anchors(c, tenant_a.id, tmp_path, None, chain_limit=1)
+    kinds = [p["problem"] for p in bad["problems"]]
+    assert bad["ok"] is False and "entry_changed" in kinds and "out_of_order" in kinds and "entry_missing" in kinds

@@ -2,26 +2,40 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
-## Continuation record (state after the twentieth entry)
+## Continuation record (state after the twenty-first entry)
 
-Verified on the last commit (2026-12-18): lint clean, 317 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned.
+Verified on the last commit (2026-12-18): lint clean, 318 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned.
 
 Next, in order:
 
 1. **D-11** (batched alert writes in finding detection) and **D-12** (parallel graph writes): implement
    whichever the owner accepts; both have their measurements in `docs/performance.md`.
-2. `GET /audit/anchors` checks the whole chain and reads every entry's hash in one request. It was not
-   timed on a long log; it probably needs the same bound as `GET /audit/verify`, with "not checked to the
-   end" kept as `ok: None`.
-3. M3.2 remainder: redundancy-aware versions of betweenness and the cut points, weighted measures
-   (needs an owner view on what a weight means: confidence, criticality or neither), and a comparison
-   of two snapshots. Then M3.3 (identity and reachability layers).
-4. `GET /graph/nodes?label=Asset` still sorts every asset node by name (117 ms at 120,000). Left as
+2. M3.2 remainder: redundancy-aware versions of betweenness and the cut points; a comparison of two
+   snapshots (no snapshot is stored today, only its digest with a simulation run, so this needs a
+   decision on what to keep); weighted measures (needs an owner view on what a weight means:
+   confidence, criticality or neither). Then M3.3 (identity and reachability layers).
+3. `GET /graph/nodes?label=Asset` still sorts every asset node by name (117 ms at 120,000). Left as
    it is: no index-backed order was tried.
-5. M2 detection waits on D-10, M1.4 on D-9. Ranking: exhaustive sets of three only if asked for.
+4. M2 detection waits on D-10, M1.4 on D-9. Ranking: exhaustive sets of three only if asked for.
 
 Waiting on the owner: D-1 to D-8 as before; **D-9**, **D-10**, **D-11**, **D-12**, all in
 `implementation-roadmap.md`.
+
+## 2026-12-18 (twenty-first entry): anchor check bounded
+
+**Done**
+
+- `GET /audit/anchors` no longer reads every entry into the API process: the database returns only the
+  anchored entries with their position, and the chain part is bounded by the 50,000-entry window.
+  Longer log and nothing wrong: `ok: null`, shown in the console as not a pass by itself.
+- An anchor line whose sequence is not a number is now reported as a problem instead of raising.
+
+**Verified (actual results)**
+
+- `make lint` passed. `make test`: 318 passed (1 new). `make test-security`: 42 passed.
+  `make ontology-validate` and `make test-e2e` passed.
+- 200,000 synthetic entries with 20 anchors, two runs each: 0.88 and 0.93 s bounded, 2.91 and 2.99 s
+  for the whole chain.
 
 ## 2026-12-18 (twentieth entry): audit check bounded, snapshot digest covers redundancy, first M3.2 measure
 

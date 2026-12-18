@@ -249,6 +249,7 @@ export function Audit(_: P) {
       {an.data && <div className={`banner ${an.data.ok === false ? "error" : an.data.ok ? "ok" : ""}`} role="status" data-testid="audit-anchors">
         {!an.data.configured ? "Anchors outside the database: not configured, so a rewritten or shortened log would still verify above."
           : an.data.anchors === 0 ? "Anchors outside the database: none written yet for this tenant. That is not a pass."
+          : an.data.ok === null ? `Anchors outside the database: all ${an.data.anchors} match the log, but this request rehashed only the first ${an.data.chain.entries} entries of the chain. Not a pass by itself: see the chain check above.`
           : an.data.ok ? `Anchors outside the database: all ${an.data.anchors} match the log. Latest covers ${an.data.latest.entries} entries (${when(an.data.latest.anchored_at)}); ${an.data.entries_after_latest} newer entries are not covered yet.`
           : `Anchors outside the database: ${an.data.problems.length} problem(s), first: ${an.data.problems[0].problem}${an.data.problems[0].seq ? ` at sequence ${an.data.problems[0].seq}` : ""}. The log no longer matches what was recorded.`}
         {an.data.configured && <> {an.data.note}</>}

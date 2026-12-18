@@ -460,8 +460,14 @@ every link. A partial check is never reported as verified; the console follows t
 says "not verified yet" until the end. Scripts (`restore_drill.py`, anchors) still check the whole log
 in one call.
 
-Not measured: `GET /audit/anchors`, which checks the whole chain and reads every entry's hash in one
-request, on a long log.
+**The anchor check, bounded the same way.** `GET /audit/anchors` rehashed the whole chain and read every
+entry's sequence and hash into the API process. Now the database numbers the entries and returns only
+the anchored ones, and the chain part of the request is bounded by the same 50,000-entry window. On a
+synthetic log of 200,000 entries with 20 anchors, in process, two runs each: 0.88 and 0.93 s with the
+window, 2.91 and 2.99 s checking the whole chain (which `scripts/audit_anchor.py verify` still does).
+When the log is longer than the window and nothing is wrong, the reply is `ok: null`: the anchors match,
+the chain was not rehashed to the end in this request, and that is not a pass. A problem is reported
+whatever the window left unchecked.
 
 ## What this does not show
 

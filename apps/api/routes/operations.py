@@ -342,7 +342,8 @@ def audit_anchors(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("audit.read")
     if not ctx.settings.audit_anchor_dir:
         return {"configured": False, "anchors": 0, "ok": None, "problems": [], "note": ANCHOR_NOTE}
-    return {"configured": True, **verify_anchors(ctx.conn, ctx.tenant_id, ctx.settings.audit_anchor_dir, ctx.settings.audit_anchor_key)}
+    return {"configured": True, **verify_anchors(ctx.conn, ctx.tenant_id, ctx.settings.audit_anchor_dir, ctx.settings.audit_anchor_key,
+                                                 chain_limit=AUDIT_VERIFY_WINDOW)}
 
 
 @router.post("/exports", status_code=201)

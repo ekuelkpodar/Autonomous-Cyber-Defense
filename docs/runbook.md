@@ -26,6 +26,8 @@ See `.env.example`. Secrets are never committed. `ACIP_DATABASE_URL` is the non-
 - `GET /api/v1/audit/verify` (auditor/admin): audit hash chain check. One request checks at most 50,000 entries; while `ok` is `null`, repeat with
   `?after_seq=<next_after_seq>` until it is `true` or `false`. `null` is not a pass.
 - `GET /api/v1/audit/anchors` (auditor/admin): the tenant's anchors compared with its audit log; see Audit anchors.
+  The request rehashes at most 50,000 chain entries; with a longer log and no problem found `ok` is `null`. The
+  script's `verify` command checks the whole log.
 
 ## Migrations
 
