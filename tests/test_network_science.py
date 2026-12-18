@@ -111,8 +111,39 @@ def test_dependents_without_fallback_leave_out_chains_that_cross_a_declared_fall
         plain.sha256("dependency-snapshot-9")
     decl = {m.id: m.declaration() for m in M.MEASURES}
     assert decl["dependents_without_fallback"]["edge_attributes_used"] == ["redundant"]
-    assert all(d["edge_attributes_used"] == [] for i, d in decl.items() if i != "dependents_without_fallback")
-    assert "not known" in decl["dependents_without_fallback"]["meaning"] and "only by the measure that declares it" in M.CAUTION
+    assert {i for i, d in decl.items() if d["edge_attributes_used"]} == {"dependents_without_fallback", "betweenness_without_fallback"}
+    assert "not known" in decl["dependents_without_fallback"]["meaning"] and "that declare it" in M.CAUTION
+
+
+def test_structure_and_betweenness_without_fallback_on_a_square_with_one_declared_fallback():
+    # a relies on b and c; b and c rely on d; the dependency of a on c is declared redundant.
+    s = S.Snapshot()
+    s.add_edge("a", "b")
+    s.add_edge("a", "c", redundant=True)
+    s.add_edge("b", "d")
+    s.add_edge("c", "d")
+    st = M.analyse(s)["structure"]
+    assert st["cut_points"]["count"] == 0 and st["bridges"]["count"] == 0          # a square has neither
+    wf = st["without_fallback"]                                                    # without a-c it is the path a, b, d, c
+    assert wf["relationships_left_out"] == 1 and wf["components"] == 1 and wf["bridges"] == 3
+    assert [(i["id"], i["also_with_fallbacks"]) for i in wf["cut_points"]["items"]] == [("b", False), ("d", False)]
+    assert wf["edge_attributes_used"] == ["redundant"] and "not known" in wf["meaning"]
+    # Betweenness: with the fallback, a reaches d by two shortest paths (half through b, half through c);
+    # without it, only through b. Six ordered pairs of other nodes for each node.
+    assert M.values(s, "betweenness") == pytest.approx({"a": 0, "b": 0.5 / 6, "c": 0.5 / 6, "d": 0})
+    assert M.values(s, "betweenness_without_fallback") == pytest.approx({"a": 0, "b": 1 / 6, "c": 0, "d": 0})
+    plain = net(("a", "b"), ("a", "c"), ("b", "d"), ("c", "d"))
+    assert M.values(plain, "betweenness_without_fallback") == M.values(plain, "betweenness")
+    pst = M.analyse(plain)["structure"]["without_fallback"]
+    assert pst["relationships_left_out"] == 0 and pst["cut_points"]["count"] == 0 and pst["bridges"] == 0
+    # A cut point of the whole network stays marked as one; and every redundant edge left out can split the network.
+    line = S.Snapshot()
+    line.add_edge("x", "y")
+    line.add_edge("y", "z", redundant=True)
+    lw = M.analyse(line)["structure"]["without_fallback"]
+    assert lw["components"] == 2 and lw["cut_points"]["count"] == 0 and M.analyse(line)["structure"]["cut_points"]["count"] == 1
+    big = net(*[(f"n{i}", f"n{i + 1}") for i in range(2_001)])
+    assert measure(M.analyse(big, only=["betweenness_without_fallback"]), "betweenness_without_fallback")["reason"] == "too_large"
 
 
 def test_every_measure_is_declared_and_a_measure_over_its_limit_is_not_computed_rather_than_sampled():

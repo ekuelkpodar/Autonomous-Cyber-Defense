@@ -13,11 +13,12 @@ import networkx as nx
 
 from packages.network_science.snapshot import Snapshot
 
-ANALYSIS_VERSION = "network-analysis-1.1"
+ANALYSIS_VERSION = "network-analysis-1.2"
 LIBRARY = f"networkx {nx.__version__}"
 MAX_TOP = 100
 CAUTION = ("Computed from relationships the tenant declared in its inventory. A missing relationship is invisible here. "
-           "The redundancy flag is used only by the measure that declares it, and is taken as declared: whether a fallback works "
+           "The redundancy flag is used only by the measures and the structure section that declare it, and is taken as "
+           "declared: whether a fallback works "
            "is not known here. Dependency type, confidence and criticality are not used. A high value is a reason to look, not a finding.")
 
 
@@ -84,12 +85,17 @@ def transitive_dependents(g: nx.DiGraph) -> dict[str, float]:
     return result
 
 
-def dependents_without_fallback(g: nx.DiGraph) -> dict[str, float]:
-    """Transitive dependents counted only along chains in which no relationship is declared redundant."""
+def without_fallback(g: nx.DiGraph) -> nx.DiGraph:
+    """The same nodes with only the relationships not declared redundant."""
     hard: nx.DiGraph = nx.DiGraph()
     hard.add_nodes_from(sorted(g))
     hard.add_edges_from((u, v) for u, v, a in sorted(g.edges(data=True), key=lambda e: (e[0], e[1])) if not a.get("redundant"))
-    return transitive_dependents(hard)
+    return hard
+
+
+def dependents_without_fallback(g: nx.DiGraph) -> dict[str, float]:
+    """Transitive dependents counted only along chains in which no relationship is declared redundant."""
+    return transitive_dependents(without_fallback(g))
 
 
 MEASURES: tuple[Measure, ...] = (
@@ -109,6 +115,12 @@ MEASURES: tuple[Measure, ...] = (
     Measure("betweenness", "Betweenness centrality", "Brandes, shortest paths, normalised, endpoints excluded", True,
             "Share of shortest reliance paths between other nodes that pass through this one: a node many chains run through.",
             lambda g: nx.betweenness_centrality(g, normalized=True, endpoints=False), max_nodes=2_000),
+    Measure("betweenness_without_fallback", "Betweenness with no declared fallback",
+            "Brandes, shortest paths, normalised, endpoints excluded, leaving out relationships declared redundant", True,
+            "Share of shortest reliance paths between other nodes that pass through this one when only dependencies with no "
+            "declared fallback are followed. Whether a declared fallback works is not known here.",
+            lambda g: nx.betweenness_centrality(without_fallback(g), normalized=True, endpoints=False), max_nodes=2_000,
+            edge_attributes=("redundant",)),
     Measure("pagerank", "PageRank", "power iteration", True,
             "Relative weight of a node when importance flows along reliance: relied on by many nodes that are themselves relied on.",
             pagerank, parameters=(("alpha", 0.85), ("tolerance", 1e-12), ("max_iterations", 500))),
@@ -137,6 +149,10 @@ def structure(s: Snapshot, g: nx.DiGraph) -> dict[str, Any]:
     cut = sorted(nx.articulation_points(u), key=lambda v: (str(s.nodes[v]["name"]), v))
     bridges = sorted(tuple(sorted(e)) for e in nx.bridges(u))
     n = len(g)
+    hard = without_fallback(g)
+    hu = hard.to_undirected(as_view=True)
+    hard_cut = sorted(nx.articulation_points(hu), key=lambda v: (str(s.nodes[v]["name"]), v))
+    in_full = set(cut)
     return {
         "nodes": n, "edges": g.number_of_edges(),
         "density": round(nx.density(g), 6) if n > 1 else 0.0,
@@ -151,6 +167,16 @@ def structure(s: Snapshot, g: nx.DiGraph) -> dict[str, Any]:
         "bridges": {"count": len(bridges), "items": [[_label(s, a), _label(s, b)] for a, b in bridges[:MAX_TOP]],
                     "algorithm": "bridges, direction ignored",
                     "meaning": "Removing this one relationship splits the declared network."},
+        "without_fallback": {
+            "edge_attributes_used": ["redundant"], "relationships_left_out": g.number_of_edges() - hard.number_of_edges(),
+            "components": nx.number_connected_components(hu),
+            "cut_points": {"count": len(hard_cut),
+                           "items": [{**_label(s, v), "also_with_fallbacks": v in in_full} for v in hard_cut[:MAX_TOP]]},
+            "bridges": sum(1 for _ in nx.bridges(hu)),
+            "algorithm": "components, articulation points and bridges, direction ignored, leaving out relationships declared redundant",
+            "meaning": "The same facts when a dependency declared redundant is not counted as a connection. A cut point listed "
+                       "here and not above is one whose other connections are all declared fallbacks. Redundancy is taken as "
+                       "declared; whether a fallback works is not known here."},
         "longest_chain": {"computed": acyclic, "length": max(len(chain) - 1, 0) if acyclic else None,
                           "items": [_label(s, v) for v in chain] if acyclic else [],
                           "reason": None if acyclic else "has_cycles",

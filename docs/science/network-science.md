@@ -32,15 +32,20 @@ Each result carries its own declaration (algorithm, library version, direction, 
 | Transitive dependents | reachability over the condensed graph | how many nodes rely on this one directly or through others; members of one cycle count each other |
 | Dependents with no declared fallback | the same reachability, leaving out relationships declared redundant | how many nodes rely on this one through a chain in which no dependency is declared redundant; the gap to transitive dependents is the nodes whose every chain passes a declared fallback |
 | Betweenness centrality | Brandes, shortest paths, normalised, endpoints excluded, directed | share of shortest reliance paths between other nodes that pass through this one |
+| Betweenness with no declared fallback | the same, leaving out relationships declared redundant | the same share when only dependencies with no declared fallback are followed |
 | PageRank | power iteration, alpha 0.85, tolerance 1e-12, plain Python in sorted order | weight of a node when importance flows along reliance |
 
 Whole-network facts: number and sizes of separate groups, dependency cycles (strongly connected
 components and self-references), cut points and bridges (direction ignored), density, and the longest
-chain, which is reported as not defined while a cycle exists.
+chain, which is reported as not defined while a cycle exists. A `without_fallback` section repeats the
+number of groups, the cut points and the number of bridges with relationships declared redundant left
+out; each of its cut points says whether it is also one of the whole network. A cut point that appears
+only there is a node whose other connections are all declared fallbacks.
 
 All measures are exact and unweighted. Each declaration lists the relationship attributes the measure
-reads (`edge_attributes_used`): only "dependents with no declared fallback" reads the `redundant` flag,
-and it takes the flag as declared; whether a fallback works is not known here. It follows the same rule
+reads (`edge_attributes_used`): "dependents with no declared fallback", "betweenness with no declared
+fallback" and the `without_fallback` structure section read the `redundant` flag, and take it as
+declared; whether a fallback works is not known here. They follow the same rule
 as the outage simulation (a redundant dependency does not take its dependent down). The dependency type,
 confidence and criticality are not used. Ties are ordered by name, then id, so a result is reproducible.
 
@@ -72,5 +77,5 @@ nodes took 0.3 s for betweenness. Dense networks were not timed.
 ## Not built
 
 Weighted and temporal measures, multilayer networks (identity, network reachability), community
-detection, redundancy-aware versions of the other measures, k-core, percolation and cascade models, comparison between
+detection, a redundancy-aware PageRank, k-core, percolation and cascade models, comparison between
 snapshots, and any use of observed traffic.

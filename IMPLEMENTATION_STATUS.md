@@ -25,8 +25,8 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **318 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **42 passed** (276 deselected) |
+| Python tests | `make test` | **319 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **42 passed** (277 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |
@@ -293,10 +293,10 @@ Operations
     larger tenants in the worker (up to 1,000,000 triples) and stores the verdict with a content hash;
     it was tested on the small demo tenant only, has not been run at 10,000 assets since it was written,
     holds the whole graph in the worker's memory, and its verdict is not refreshed when records change.
-22. Network analysis is a first slice: six node measures and the whole-network structure, exact and
+22. Network analysis is a first slice: seven node measures and the whole-network structure, exact and
     unweighted, over declared service and asset dependencies only. Tested on hand-checked small networks
-    and the demo tenant; timed once on a sparse synthetic network. One measure reads the redundancy flag,
-    as declared; the others ignore it. Dependency type and criticality are not used, no result is
+    and the demo tenant; timed once on a sparse synthetic network. Two measures and one structure section read the redundancy
+    flag, as declared; the others ignore it. Dependency type and criticality are not used, no result is
     stored, and nothing feeds a score (docs/science/network-science.md).
 23. The random-outage what-if takes one failure chance from the person running it and treats assets as
     independent and identical. Its interval covers sampling error only. It is not calibrated, models no

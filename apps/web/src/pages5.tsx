@@ -110,6 +110,8 @@ export function Network(_: P) {
                     ["Dependency cycles", st.dependency_cycles.count],
                     ["Cut points", st.cut_points.count],
                     ["Longest chain", st.longest_chain.computed ? `${st.longest_chain.length} step(s): ${st.longest_chain.items.map((n: any) => n.name).join(" → ")}` : "Not defined while a dependency cycle exists"],
+                    ["Counting no declared fallback", st.without_fallback.relationships_left_out === 0 ? "No dependency is declared redundant, so nothing changes"
+                      : <span title={st.without_fallback.meaning}>{st.without_fallback.relationships_left_out} redundant relationship(s) left out: {st.without_fallback.components} separate group(s), {st.without_fallback.cut_points.count} cut point(s){st.without_fallback.cut_points.items.filter((n: any) => !n.also_with_fallbacks).length > 0 && <> ({st.without_fallback.cut_points.items.filter((n: any) => !n.also_with_fallbacks).map((n: any) => n.name).join(", ")} only because the other connections are declared fallbacks)</>}. Redundancy is as declared.</span>],
                     ["Assets supporting no service", `${d.snapshot.unlinked_assets} (left out)`],
                     ["Snapshot", <code title={d.snapshot.sha256}>{short(d.snapshot.sha256, 12)}</code>],
                   ]} />
