@@ -113,3 +113,8 @@
   projection's transaction, could drop a change.
 - A list whose joins add at most one row per record passes `page_of=` to `paginate`, so the page is cut from its
   own table before anything is joined. Put filters in `page_where` (constant text); never join the inventory first.
+- `GET /audit/verify` checks at most `AUDIT_VERIFY_WINDOW` entries per request. A partial check is `ok: None`
+  with `next_after_seq`, never a pass; a continuation must chain to the stored hash of the entry it continues from.
+- The snapshot digest covers the redundancy flag since `dependency-snapshot-1.1`. Anything a simulation reads from
+  the snapshot must be in the digest; a change there needs a new version in `SNAPSHOT_VERSIONS`, and a stored
+  run is checked with the version it recorded.

@@ -16,8 +16,10 @@ tenant connection (row-level security applies). Neo4j is not read.
   relationship nobody declared is invisible.
 - Not included: identities, software components, findings, controls, network reachability.
 
-A snapshot has a version (`dependency-snapshot-1.0`) and a SHA-256 over its node ids, kinds and edges,
-so two results can be compared knowing whether the structure was the same.
+A snapshot has a version (`dependency-snapshot-1.1`) and a SHA-256 over its node ids, kinds, edges and
+each dependency's redundancy flag, so two results can be compared knowing whether the network was the
+same. Version 1.0 left the flag out of the digest although the simulation reads it; `sha256(version)`
+still computes the 1.0 digest, so a result recorded then is checked the way it was recorded.
 
 ## Measures
 
@@ -28,6 +30,7 @@ Each result carries its own declaration (algorithm, library version, direction, 
 | Direct dependents | in-degree | how many nodes rely on this one directly |
 | Direct dependencies | out-degree | how many nodes this one relies on directly |
 | Transitive dependents | reachability over the condensed graph | how many nodes rely on this one directly or through others; members of one cycle count each other |
+| Dependents with no declared fallback | the same reachability, leaving out relationships declared redundant | how many nodes rely on this one through a chain in which no dependency is declared redundant; the gap to transitive dependents is the nodes whose every chain passes a declared fallback |
 | Betweenness centrality | Brandes, shortest paths, normalised, endpoints excluded, directed | share of shortest reliance paths between other nodes that pass through this one |
 | PageRank | power iteration, alpha 0.85, tolerance 1e-12, plain Python in sorted order | weight of a node when importance flows along reliance |
 
@@ -35,8 +38,11 @@ Whole-network facts: number and sizes of separate groups, dependency cycles (str
 components and self-references), cut points and bridges (direction ignored), density, and the longest
 chain, which is reported as not defined while a cycle exists.
 
-All measures are exact and unweighted. The `redundant` flag, the dependency type, confidence and
-criticality are not used. Ties are ordered by name, then id, so a result is reproducible.
+All measures are exact and unweighted. Each declaration lists the relationship attributes the measure
+reads (`edge_attributes_used`): only "dependents with no declared fallback" reads the `redundant` flag,
+and it takes the flag as declared; whether a fallback works is not known here. It follows the same rule
+as the outage simulation (a redundant dependency does not take its dependent down). The dependency type,
+confidence and criticality are not used. Ties are ordered by name, then id, so a result is reproducible.
 
 ## Limits
 
@@ -66,5 +72,5 @@ nodes took 0.3 s for betweenness. Dense networks were not timed.
 ## Not built
 
 Weighted and temporal measures, multilayer networks (identity, network reachability), community
-detection, redundancy-aware analysis, k-core, percolation and cascade models, comparison between
+detection, redundancy-aware versions of the other measures, k-core, percolation and cascade models, comparison between
 snapshots, and any use of observed traffic.

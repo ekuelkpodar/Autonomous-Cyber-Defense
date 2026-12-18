@@ -13,11 +13,12 @@ import networkx as nx
 
 from packages.network_science.snapshot import Snapshot
 
-ANALYSIS_VERSION = "network-analysis-1.0"
+ANALYSIS_VERSION = "network-analysis-1.1"
 LIBRARY = f"networkx {nx.__version__}"
 MAX_TOP = 100
-CAUTION = ("Computed from relationships the tenant declared in its inventory. A missing relationship is invisible here, the "
-           "redundancy flag and dependency type are not used, and a high value is a reason to look, not a finding.")
+CAUTION = ("Computed from relationships the tenant declared in its inventory. A missing relationship is invisible here. "
+           "The redundancy flag is used only by the measure that declares it, and is taken as declared: whether a fallback works "
+           "is not known here. Dependency type, confidence and criticality are not used. A high value is a reason to look, not a finding.")
 
 
 @dataclass(frozen=True)
@@ -30,11 +31,12 @@ class Measure:
     fn: Callable[[nx.DiGraph], dict[str, float]]
     parameters: tuple[tuple[str, Any], ...] = ()
     max_nodes: int | None = None            # None: allowed up to the snapshot limit
+    edge_attributes: tuple[str, ...] = ()   # declared attributes of a relationship the measure reads
 
     def declaration(self) -> dict[str, Any]:
         return {"id": self.id, "title": self.title, "algorithm": self.algorithm, "library": LIBRARY, "directed": self.directed,
                 "weighted": False, "exact": True, "parameters": dict(self.parameters), "meaning": self.meaning,
-                "max_nodes": self.max_nodes}
+                "max_nodes": self.max_nodes, "edge_attributes_used": list(self.edge_attributes)}
 
 
 def pagerank(g: nx.DiGraph, alpha: float = 0.85, tol: float = 1e-12, max_iter: int = 500) -> dict[str, float]:
@@ -82,6 +84,14 @@ def transitive_dependents(g: nx.DiGraph) -> dict[str, float]:
     return result
 
 
+def dependents_without_fallback(g: nx.DiGraph) -> dict[str, float]:
+    """Transitive dependents counted only along chains in which no relationship is declared redundant."""
+    hard: nx.DiGraph = nx.DiGraph()
+    hard.add_nodes_from(sorted(g))
+    hard.add_edges_from((u, v) for u, v, a in sorted(g.edges(data=True), key=lambda e: (e[0], e[1])) if not a.get("redundant"))
+    return transitive_dependents(hard)
+
+
 MEASURES: tuple[Measure, ...] = (
     Measure("direct_dependents", "Direct dependents", "in-degree", True,
             "How many nodes rely on this one directly.", lambda g: {v: float(d) for v, d in g.in_degree()}),
@@ -90,6 +100,12 @@ MEASURES: tuple[Measure, ...] = (
     Measure("transitive_dependents", "Transitive dependents", "reachability over the condensed graph", True,
             "How many nodes rely on this one directly or through others. Members of one dependency cycle count each other.",
             transitive_dependents),
+    Measure("dependents_without_fallback", "Dependents with no declared fallback",
+            "reachability over the condensed graph, leaving out relationships declared redundant", True,
+            "How many nodes rely on this one through a chain in which no dependency is declared redundant. The gap to "
+            "transitive dependents is the nodes whose every chain to this one passes a declared fallback. Whether a "
+            "declared fallback works is not known here.",
+            dependents_without_fallback, edge_attributes=("redundant",)),
     Measure("betweenness", "Betweenness centrality", "Brandes, shortest paths, normalised, endpoints excluded", True,
             "Share of shortest reliance paths between other nodes that pass through this one: a node many chains run through.",
             lambda g: nx.betweenness_centrality(g, normalized=True, endpoints=False), max_nodes=2_000),

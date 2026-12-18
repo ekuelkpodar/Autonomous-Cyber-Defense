@@ -40,6 +40,10 @@ full result in `risk_scenarios`, and writes a `simulation.run` audit entry. The 
 `random.Random`; draws happen in sorted asset order, one per asset per trial, so the same seed on the
 same snapshot gives the same result (tested). Reading a run compares the stored snapshot digest with
 the tenant's current network and reports `network_unchanged`; it does not rerun anything.
+The digest is recomputed in the snapshot version the run recorded. Since version 1.1 it covers the
+redundancy flag; a run recorded with 1.0 reports `network_check_covers_redundancy: false`, because its
+digest cannot see a dependency that was marked or unmarked as redundant afterwards. Comparing two runs
+recorded with different snapshot versions gives `same_network: null` (not known), never "the same".
 
 ## Comparing two runs
 

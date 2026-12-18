@@ -14,6 +14,7 @@ def _head(run: dict[str, Any]) -> dict[str, Any]:
     r = run["result"]
     return {"id": run["id"], "name": run["name"], "created_at": run.get("created_at"), "model_version": r["model_version"],
             "seed": r["seed"], "trials": r["trials"], "snapshot_sha256": r["snapshot"]["sha256"],
+            "snapshot_version": r["snapshot"].get("version"),
             "parameters": {k: r["parameters"].get(k, []) if k in ("fixed_failures", "protected")
                            else r["parameters"].get(k, 1.0) if k == "protection_effectiveness"      # runs before 1.2: always fully effective
                            else r["parameters"].get(k, {}) if k == "protection_effectiveness_by_asset"   # runs before 1.3: none
@@ -22,8 +23,10 @@ def _head(run: dict[str, Any]) -> dict[str, Any]:
 
 def compare(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
     ha, hb = _head(a), _head(b)
-    same_network = ha["snapshot_sha256"] == hb["snapshot_sha256"]
-    same_draws = same_network and ha["seed"] == hb["seed"] and ha["trials"] == hb["trials"] and ha["model_version"] == hb["model_version"]
+    # Digests of different snapshot versions cannot be compared: the answer is then unknown, not "different".
+    same_version = ha["snapshot_version"] == hb["snapshot_version"]
+    same_network = ha["snapshot_sha256"] == hb["snapshot_sha256"] if same_version else None
+    same_draws = bool(same_network) and ha["seed"] == hb["seed"] and ha["trials"] == hb["trials"] and ha["model_version"] == hb["model_version"]
     changed = sorted(k for k in _SAME if ha["parameters"][k] != hb["parameters"][k])
     # With the same network, seed, trials and model, every asset gets the same draw in both runs. If the failure
     # chance is also the same, the two runs differ only in what was fixed or protected, trial by trial.
@@ -42,7 +45,10 @@ def compare(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
         rows.append(row)
     rows.sort(key=lambda r: (-(abs(r["difference"]) if r["difference"] is not None else -1), str(r["name"]), r["id"]))
     ma, mb = a["result"]["services_down"]["mean"], b["result"]["services_down"]["mean"]
-    if not same_network:
+    if same_network is None:
+        reading = ("The two runs recorded the network with different snapshot versions, so it is not known whether the declared "
+                   "network was the same. Treat a difference as possibly mixing a change in the network with the change in assumptions.")
+    elif not same_network:
         reading = ("The declared network differed between the two runs, so a difference mixes the change in the network with the "
                    "change in assumptions. Run both on the same network to compare assumptions.")
     elif paired:

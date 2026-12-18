@@ -436,6 +436,33 @@ asset word match of an answer took 112 to 147 ms as shipped and 74 to 87 ms agai
 column (four runs each). That is about 50 ms off a request of 100 to 400 ms, for a second copy of five
 text fields on every asset and a table rewrite in a migration. The column was removed again.
 
+## The audit endpoints
+
+Measured on 2026-12-18. The baseline script now creates an auditor and times both endpoints. On a new
+120,000-asset tenant with 6,201 audit entries, p50 of 20 requests: `GET /audit` (first page) 10.8 ms,
+`GET /audit/verify` 96.7 ms (p95 205 ms).
+
+Verification rehashes every entry, so its time grows with the log. The log of that scratch tenant was
+then filled to 200,000 synthetic entries and the check timed in process, one run each:
+
+| Entries checked | Time |
+|---|---|
+| 10,000 | 0.16 s |
+| 20,000 | 0.28 s |
+| 50,000 | 0.71 s |
+| 200,000 (whole log) | 2.92 s |
+
+Before this change the whole log was also loaded into memory at once. Now entries are read in batches of
+5,000 (peak 14 MB at 200,000 entries, measured with the tracer on), and one request checks at most
+50,000 entries. With more, the reply is `ok: null`, `complete: false` and `next_after_seq`; the next
+request continues from that entry and must chain to its stored hash, so the requests together check
+every link. A partial check is never reported as verified; the console follows the continuation and
+says "not verified yet" until the end. Scripts (`restore_drill.py`, anchors) still check the whole log
+in one call.
+
+Not measured: `GET /audit/anchors`, which checks the whole chain and reads every entry's hash in one
+request, on a long log.
+
 ## What this does not show
 
 - A realistic deployment: clients on other machines, several tenants competing, longer runs, or

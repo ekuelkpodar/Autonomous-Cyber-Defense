@@ -67,28 +67,48 @@ def audit(
     return str(row["id"])
 
 
-def verify_chain(conn: Connection) -> dict[str, Any]:
-    """Recompute the chain for the current tenant. Returns the first broken sequence, if any."""
+VERIFY_BATCH = 5_000
+
+
+def verify_chain(conn: Connection, after_seq: int | None = None, limit: int | None = None) -> dict[str, Any]:
+    """Recompute the chain for the current tenant. Returns the first broken sequence, if any.
+
+    Entries are read in batches, so memory does not grow with the log. With ``limit`` at most that many
+    entries are checked; if more remain the result is ``ok: None`` and ``complete: False`` with
+    ``next_after_seq`` to continue from. A partial check is not a pass. ``after_seq`` continues after an
+    entry an earlier call reached: the first entry checked must chain to that entry's stored hash, so the
+    calls together check every link. An unknown ``after_seq`` raises LookupError.
+    """
     prev = GENESIS
-    count = 0
-    for r in rows(conn, "SELECT * FROM audit_log ORDER BY seq"):
-        body = {
-            "tenant_id": str(r["tenant_id"]),
-            "actor_id": str(r["actor_id"]) if r["actor_id"] else None,
-            "action": r["action"],
-            "object_type": r["object_type"],
-            "object_id": r["object_id"],
-            "decision": r["decision"],
-            "reason": r["reason"],
-            "policy_version": r["policy_version"],
-            "before_hash": r["before_hash"],
-            "after_hash": r["after_hash"],
-            "evidence_refs": r["evidence_refs"],
-            "correlation_id": r["correlation_id"],
-            "at": r["at"].isoformat(),
-        }
-        if r["prev_hash"] != prev or r["entry_hash"] != _entry_hash(prev, body):
-            return {"ok": False, "entries": count, "broken_at_seq": r["seq"]}
-        prev = r["entry_hash"]
-        count += 1
-    return {"ok": True, "entries": count, "broken_at_seq": None}
+    if after_seq is not None:
+        prev = scalar(conn, "SELECT entry_hash FROM audit_log WHERE seq = :s", s=after_seq)
+        if prev is None:
+            raise LookupError("no audit entry with that sequence")
+    count, last = 0, after_seq
+    while True:
+        take = VERIFY_BATCH if limit is None else min(VERIFY_BATCH, limit - count + 1)   # one more, to know whether any remain
+        batch = rows(conn, "SELECT * FROM audit_log WHERE seq > :s ORDER BY seq LIMIT :n", s=last if last is not None else -1, n=take)
+        for r in batch:
+            if limit is not None and count >= limit:
+                return {"ok": None, "entries": count, "broken_at_seq": None, "complete": False, "through_seq": last, "next_after_seq": last}
+            body = {
+                "tenant_id": str(r["tenant_id"]),
+                "actor_id": str(r["actor_id"]) if r["actor_id"] else None,
+                "action": r["action"],
+                "object_type": r["object_type"],
+                "object_id": r["object_id"],
+                "decision": r["decision"],
+                "reason": r["reason"],
+                "policy_version": r["policy_version"],
+                "before_hash": r["before_hash"],
+                "after_hash": r["after_hash"],
+                "evidence_refs": r["evidence_refs"],
+                "correlation_id": r["correlation_id"],
+                "at": r["at"].isoformat(),
+            }
+            if r["prev_hash"] != prev or r["entry_hash"] != _entry_hash(prev, body):
+                return {"ok": False, "entries": count, "broken_at_seq": r["seq"], "complete": False, "through_seq": last, "next_after_seq": None}
+            prev, last = r["entry_hash"], r["seq"]
+            count += 1
+        if len(batch) < take:
+            return {"ok": True, "entries": count, "broken_at_seq": None, "complete": True, "through_seq": last, "next_after_seq": None}

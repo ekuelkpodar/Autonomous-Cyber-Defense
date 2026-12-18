@@ -48,12 +48,15 @@ admin, appdb = get_engine(s.database_admin_url), get_engine(s.database_url)
 slug = f"perf-{uuid.uuid4().hex[:8]}"
 tid = ensure_tenant(admin, slug, "Performance baseline (synthetic)", is_demo=True)
 ensure_user(admin, tid, f"analyst@{slug}.example", "analyst", "analyst")
+ensure_user(admin, tid, f"auditor@{slug}.example", "auditor", "auditor")   # the audit endpoints need this role
 with tenant_conn(appdb, tid) as c:
     sync_feed(c, tid, SyntheticAdvisoryConnector())
 
 client = TestClient(app)
 tok = client.post("/api/v1/auth/dev-login", json={"tenant": slug, "email": f"analyst@{slug}.example"}).json()["token"]
 H = {"Authorization": f"Bearer {tok}"}
+HA = {"Authorization": "Bearer " + client.post("/api/v1/auth/dev-login", json={
+    "tenant": slug, "email": f"auditor@{slug}.example"}).json()["token"]}
 result: dict = {"generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
                 "host": {"cpus": os.cpu_count(), "python": platform.python_version(), "platform": platform.platform()},
                 "dataset": {"assets": args.assets, "events": args.events}, "timings_s": {}, "latency_ms": {}}
@@ -180,20 +183,25 @@ READS = {
     "GET /graph/neighborhood asset+finding hops=3": ("/graph/neighborhood", {"node_key": f"Asset:{a_find}", "hops": 3}),
     "GET /graph/neighborhood service hops=5 limit=500": ("/graph/neighborhood",
                                                          {"node_key": f"BusinessService:{svc}", "hops": 5, "limit": 500}),
+    "GET /audit (page 1)": ("/audit", {"limit": 100}),
+    "GET /audit/verify": ("/audit/verify", {}),
 }
 for name, (path, params) in READS.items():
-    r = client.get(f"/api/v1{path}", headers=H, params=params)
+    H_ = HA if path.startswith("/audit") else H
+    r = client.get(f"/api/v1{path}", headers=H_, params=params)
     if r.status_code != 200:
         result["latency_ms"][name] = {"error": r.status_code, "body": r.text[:200]}
         continue
     xs = []
     for _ in range(args.samples):
         t = time.perf_counter()
-        client.get(f"/api/v1{path}", headers=H, params=params)
+        client.get(f"/api/v1{path}", headers=H_, params=params)
         xs.append((time.perf_counter() - t) * 1000)
     q = statistics.quantiles(xs, n=100)
     result["latency_ms"][name] = {"p50": round(q[49], 1), "p95": round(q[94], 1), "max": round(max(xs), 1),
                                   "samples": len(xs)}
+    if path == "/audit/verify":
+        result["latency_ms"][name]["entries"] = r.json()["entries"]
 
 # ---- answers from records (word matching, not indexed) ------------------------------------------
 QUESTIONS = {"POST /assistant/answers (one identifier)": "perf-asset-0042",

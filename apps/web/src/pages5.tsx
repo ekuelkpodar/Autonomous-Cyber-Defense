@@ -193,7 +193,7 @@ export function OutageSimulation({ me }: { me: Me }) {
       runs.reload();
     });
   };
-  const open = (r: any) => act.run(async () => { const d = await api(`/simulations/${r.id}`); setResult(d.result.services ? { ...d.result, name: d.name, network_unchanged: d.network_unchanged } : null); });
+  const open = (r: any) => act.run(async () => { const d = await api(`/simulations/${r.id}`); setResult(d.result.services ? { ...d.result, name: d.name, network_unchanged: d.network_unchanged, covers_redundancy: d.network_check_covers_redundancy } : null); });
   return (
     <>
       <h2>Random outage what-if</h2>
@@ -224,7 +224,8 @@ export function OutageSimulation({ me }: { me: Me }) {
         <div className="card" aria-live="polite" data-testid="outage-result">
           <h3>{result.name}</h3>
           <p className="small">{result.disclaimer} {result.trials} trials, seed {result.seed}, model {result.model_version}, network snapshot <code title={result.snapshot.sha256}>{short(result.snapshot.sha256, 12)}</code>
-            {result.network_unchanged === false && <> <span className="tag st st-stale">the network has changed since this run</span></>}.</p>
+            {result.network_unchanged === false && <> <span className="tag st st-stale">the network has changed since this run</span></>}.
+            {result.covers_redundancy === false && <> This run was recorded before the snapshot covered the redundancy flag, so a dependency since marked or unmarked as redundant does not show here.</>}</p>
           <p>Services down per trial: mean {num(result.services_down.mean, 2)}, median {result.services_down.p50}, 95th percentile {result.services_down.p95}, most {result.services_down.max}; none down in {result.services_down.trials_with_none_down} of {result.trials} trials.</p>
           <Table caption="Services in the what-if" rows={result.services} cols={[
             { h: "Service", r: (s: any) => s.name }, { h: "Criticality", r: (s: any) => s.criticality ?? "—" },

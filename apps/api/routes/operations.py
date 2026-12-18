@@ -1,7 +1,7 @@
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict
 
@@ -31,6 +31,8 @@ from packages.policy.registry import ACTIONS, REGISTRY_VERSION
 from packages.workflows import plans as wf
 
 router = APIRouter(tags=["operations"])
+
+AUDIT_VERIFY_WINDOW = 50_000      # audit entries rehashed in one request; more is continued, never called verified
 
 # Overridable in tests to exercise provider failure and malicious-output handling.
 PROVIDER_OVERRIDE: dict[str, Provider] = {}
@@ -324,9 +326,14 @@ def list_audit(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 100, 
 
 
 @router.get("/audit/verify")
-def audit_verify(ctx: Ctx = Depends(get_ctx, scope="function")):
+def audit_verify(after_seq: int | None = Query(None, ge=0), ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Check up to AUDIT_VERIFY_WINDOW entries. With more, `ok` is null and `next_after_seq` continues: not a pass until complete."""
     ctx.require("audit.read")
-    return verify_chain(ctx.conn)
+    try:
+        out = verify_chain(ctx.conn, after_seq=after_seq, limit=AUDIT_VERIFY_WINDOW)
+    except LookupError:
+        raise ApiError(422, "unknown_sequence", "No audit entry with that sequence in this tenant.") from None
+    return {**out, "window": AUDIT_VERIFY_WINDOW, "continued": after_seq is not None}
 
 
 @router.get("/audit/anchors")

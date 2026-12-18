@@ -136,11 +136,14 @@ def get_run(run_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
     row = one(ctx.conn, "SELECT id, name, model_version, created_at, actor_id, request, result FROM risk_scenarios WHERE id = CAST(:i AS uuid)", i=rid)
     if row is None:
         raise ApiError(404, "not_found", "Simulation run not found.")
-    recorded = (row["result"].get("snapshot") or {}).get("sha256")
+    snap = row["result"].get("snapshot") or {}
+    recorded, version = snap.get("sha256"), snap.get("version")
     current = None
-    if recorded:                                     # derived on read: has the network changed since the run?
-        try:
-            current = snapshot.load(ctx.conn, max_nodes=snapshot.MAX_NODES, max_edges=snapshot.MAX_EDGES).sha256()
+    if recorded and version in snapshot.SNAPSHOT_VERSIONS:   # derived on read: has the network changed since the run?
+        try:                                                 # the digest is recomputed the way the run's version made it
+            current = snapshot.load(ctx.conn, max_nodes=snapshot.MAX_NODES, max_edges=snapshot.MAX_EDGES).sha256(version)
         except snapshot.SnapshotTooLarge:
             current = None
-    return {**row, "network_unchanged": None if not recorded or current is None else recorded == current}
+    return {**row, "network_unchanged": None if not recorded or current is None else recorded == current,
+            # a run recorded before snapshot 1.1 has a digest that does not see a changed redundancy flag
+            "network_check_covers_redundancy": None if current is None else version == snapshot.SNAPSHOT_VERSION}

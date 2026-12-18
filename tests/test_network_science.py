@@ -86,6 +86,35 @@ def test_snapshot_digest_ignores_read_order_and_changes_with_the_structure():
     assert M.analyse(S.Snapshot())["structure"]["nodes"] == 0             # an empty network is an answer, not an error
 
 
+def test_dependents_without_fallback_leave_out_chains_that_cross_a_declared_fallback():
+    # app relies on db (redundant) and on cache; report relies on app; db and cache both rely on disk.
+    s = S.Snapshot()
+    s.add_edge("app", "db", redundant=True)
+    s.add_edge("app", "cache")
+    s.add_edge("report", "app")
+    s.add_edge("db", "disk")
+    s.add_edge("cache", "disk")
+    assert M.values(s, "transitive_dependents") == {"report": 0, "app": 1, "db": 2, "cache": 2, "disk": 4}
+    hard = M.values(s, "dependents_without_fallback")
+    assert hard == {"report": 0, "app": 1, "db": 0, "cache": 2, "disk": 4}     # disk is still reached through cache
+    s.edges = [(a, b, {**at, "redundant": True} if (a, b) == ("app", "cache") else at) for a, b, at in s.edges]
+    assert M.values(s, "dependents_without_fallback") == {"report": 0, "app": 1, "db": 0, "cache": 0, "disk": 2}
+    # With no flag set the two measures are the same, and a flag changes the digest but not the 1.0 digest.
+    plain = net(("a", "b"), ("b", "c"), ("c", "a"), ("c", "d"))
+    assert M.values(plain, "dependents_without_fallback") == M.values(plain, "transitive_dependents")
+    flagged = S.Snapshot()
+    for a, b in (("a", "b"), ("b", "c"), ("c", "a"), ("c", "d")):
+        flagged.add_edge(a, b, redundant=(a, b) == ("c", "a"))
+    assert M.values(flagged, "dependents_without_fallback") == {"a": 0, "b": 1, "c": 2, "d": 3}    # the cycle is open without c -> a
+    assert flagged.sha256() != plain.sha256() and flagged.sha256("dependency-snapshot-1.0") == plain.sha256("dependency-snapshot-1.0")
+    with pytest.raises(ValueError):
+        plain.sha256("dependency-snapshot-9")
+    decl = {m.id: m.declaration() for m in M.MEASURES}
+    assert decl["dependents_without_fallback"]["edge_attributes_used"] == ["redundant"]
+    assert all(d["edge_attributes_used"] == [] for i, d in decl.items() if i != "dependents_without_fallback")
+    assert "not known" in decl["dependents_without_fallback"]["meaning"] and "only by the measure that declares it" in M.CAUTION
+
+
 def test_every_measure_is_declared_and_a_measure_over_its_limit_is_not_computed_rather_than_sampled():
     for m in M.MEASURES:
         d = m.declaration()

@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from apps.api.routes import simulation as simulation_routes
-from packages.core.db import scalar
+from packages.core.db import execute, scalar
+from packages.network_science import snapshot
 from packages.network_science.snapshot import Snapshot
 from packages.simulation import compare, outage
 
@@ -117,6 +118,25 @@ def test_run_is_recorded_audited_reproducible_and_tenant_scoped(tenant_a, tenant
     later = tenant_a.get(f"/simulations/{run['id']}").json()
     assert later["network_unchanged"] is False and later["result"] == detail["result"]
 
+    # A changed redundancy flag alone changes what a run would give, so a run recorded now sees it. A run recorded
+    # with the earlier snapshot version is checked the way it was recorded, and says its check does not cover the flag.
+    new = tenant_a.post("/simulations/outage", body).json()
+    assert tenant_a.get(f"/simulations/{new['id']}").json()["network_check_covers_redundancy"] is True
+    with tenant_a.conn() as c:
+        old_digest = snapshot.load(c).sha256("dependency-snapshot-1.0")
+    with tenant_a.conn() as c:
+        execute(c, """INSERT INTO risk_scenarios (id, tenant_id, name, model_version, request, result, actor_id)
+                      SELECT gen_random_uuid(), tenant_id, 'recorded before 1.1', model_version, request,
+                             jsonb_set(jsonb_set(result, '{snapshot,version}', '"dependency-snapshot-1.0"'), '{snapshot,sha256}', to_jsonb(CAST(:d AS text))),
+                             actor_id FROM risk_scenarios WHERE id = CAST(:i AS uuid)""", d=old_digest, i=new["id"])
+        old_id = str(scalar(c, "SELECT id FROM risk_scenarios WHERE name = 'recorded before 1.1'"))
+    inv["dependencies"][0]["redundant"] = True
+    assert tenant_a.post("/imports/assets", inv).status_code == 201
+    tenant_a.drain()
+    assert tenant_a.get(f"/simulations/{new['id']}").json()["network_unchanged"] is False
+    old = tenant_a.get(f"/simulations/{old_id}").json()
+    assert old["network_unchanged"] is True and old["network_check_covers_redundancy"] is False
+
     assert tenant_a.post("/simulations/outage", {**body, "trials": 10_001}).status_code == 422
     assert tenant_a.post("/simulations/outage", {**body, "asset_failure_probability": 2}).status_code == 422
     monkeypatch.setattr(outage, "MAX_NODE_TRIALS", 10)
@@ -170,6 +190,9 @@ def test_comparison_says_when_runs_are_not_paired_or_not_on_the_same_network():
     grown = outage.run(bigger, trials=500, seed=1, asset_failure_probability=0.2)
     c = compare.compare(_stored("one", one), _stored("grown", grown))
     assert not c["same_network"] and not c["paired"] and "network differed" in c["reading"]
+    earlier = _stored("earlier", {**one, "snapshot": {**one["snapshot"], "version": "dependency-snapshot-1.0", "sha256": s.sha256("dependency-snapshot-1.0")}})
+    unknown = compare.compare(earlier, _stored("one", one))
+    assert unknown["same_network"] is None and not unknown["paired"] and "not known" in unknown["reading"]
     only_b = next(r for r in c["services"] if r["id"] == "billing")
     assert only_b["p_down_a"] is None and only_b["difference"] is None and only_b["intervals_overlap"] is None
     old = {**one, "parameters": {k: v for k, v in one["parameters"].items() if k != "protected"}}     # a run stored by model 1.0

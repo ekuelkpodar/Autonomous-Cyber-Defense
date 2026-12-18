@@ -200,3 +200,47 @@ def test_worker_writes_anchors_on_its_interval_and_the_script_reports_what_it_ch
         execute(c, "DELETE FROM audit_log WHERE seq = (SELECT max(seq) FROM audit_log WHERE tenant_id = :t)", t=tenant_a.id)
     assert audit_anchor.main(["verify", "--dir", str(tmp_path), "--tenant", tenant_a.slug]) == 1
     assert "entry_missing" in capsys.readouterr().out
+
+
+def test_a_partial_chain_check_is_not_a_pass_and_continuing_it_checks_every_link(tenant_a, tenant_b, monkeypatch):
+    from apps.api.routes import operations
+    _entries(tenant_a, 7)
+    _entries(tenant_b, 2)
+    monkeypatch.setattr(audit_mod, "VERIFY_BATCH", 2)                      # several batches, whatever the limit
+    with tenant_a.conn() as c:
+        seqs = [r["seq"] for r in rows(c, "SELECT seq FROM audit_log ORDER BY seq")]
+        whole = verify_chain(c)
+        assert whole == {"ok": True, "entries": 7, "broken_at_seq": None, "complete": True, "through_seq": seqs[-1], "next_after_seq": None}
+        assert verify_chain(c, limit=7)["ok"] is True and verify_chain(c, limit=8)["complete"] is True   # exactly at the limit is complete
+        part = verify_chain(c, limit=3)
+        assert part == {"ok": None, "entries": 3, "broken_at_seq": None, "complete": False, "through_seq": seqs[2], "next_after_seq": seqs[2]}
+        rest = verify_chain(c, after_seq=part["next_after_seq"], limit=10)
+        assert rest["ok"] is True and rest["entries"] == 4 and rest["through_seq"] == seqs[-1]
+    # Through the API: the window bounds a request, the reply says it is not complete, and following it ends in a verdict.
+    monkeypatch.setattr(operations, "AUDIT_VERIFY_WINDOW", 3)
+    first = tenant_a.get("/audit/verify", role="auditor").json()
+    assert first["ok"] is None and first["complete"] is False and first["entries"] == 3 and first["window"] == 3 and not first["continued"]
+    total, nxt, last = first["entries"], first["next_after_seq"], first
+    while nxt is not None:
+        last = tenant_a.get("/audit/verify", role="auditor", params={"after_seq": nxt}).json()
+        total, nxt = total + last["entries"], last["next_after_seq"]
+    assert last["ok"] is True and last["continued"] and total >= 7
+    # A sequence that is not this tenant's cannot be continued from, and another tenant's entry is not readable that way.
+    with tenant_b.conn() as c:
+        other = scalar(c, "SELECT min(seq) FROM audit_log")
+    assert tenant_a.get("/audit/verify", role="auditor", params={"after_seq": other}).status_code == 422
+    assert tenant_a.get("/audit/verify", role="auditor", params={"after_seq": -1}).status_code == 422
+    assert tenant_a.get("/audit/verify", role="viewer").status_code == 403
+
+    # An entry changed after the part already checked is found by the continuation; one changed inside it by the first call.
+    with _owner(tenant_a) as c:
+        execute(c, "UPDATE audit_log SET reason = 'changed' WHERE seq = :s AND tenant_id = :t", s=seqs[5], t=tenant_a.id)
+    with tenant_a.conn() as c:
+        assert verify_chain(c, limit=3)["ok"] is None
+        broken = verify_chain(c, after_seq=seqs[2], limit=10)
+        assert broken["ok"] is False and broken["broken_at_seq"] == seqs[5] and broken["entries"] == 2 and not broken["complete"]
+        assert verify_chain(c)["broken_at_seq"] == seqs[5]
+    with _owner(tenant_a) as c:                                            # put it back: the restore drill checks every tenant's chain
+        execute(c, "UPDATE audit_log SET reason = 'entry 5' WHERE seq = :s AND tenant_id = :t", s=seqs[5], t=tenant_a.id)
+    with tenant_a.conn() as c:
+        assert verify_chain(c)["ok"] is True

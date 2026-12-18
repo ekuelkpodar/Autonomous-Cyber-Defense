@@ -2391,7 +2391,27 @@
   },
   "/api/v1/audit/verify": {
    "get": {
+    "description": "Check up to AUDIT_VERIFY_WINDOW entries. With more, `ok` is null and `next_after_seq` continues: not a pass until complete.",
     "operationId": "audit_verify_api_v1_audit_verify_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "after_seq",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 0,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "After Seq"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {
@@ -2400,6 +2420,16 @@
        }
       },
       "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
      }
     },
     "summary": "Audit Verify",

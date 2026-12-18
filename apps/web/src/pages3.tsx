@@ -225,11 +225,27 @@ export function Connectors({ me }: P) {
 export function Audit(_: P) {
   const [f, setF] = useSession("audit", { action: "" });
   const q = useFetch(`/audit${qs(f)}`);
-  const v = useFetch("/audit/verify");
+  // The server checks a bounded number of entries per request; follow next_after_seq until it is complete or broken.
+  const [v, setV] = useState<{ data?: any }>({});
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      let entries = 0, after: number | null = null;
+      for (;;) {
+        const r: any = await api(`/audit/verify${after === null ? "" : `?after_seq=${after}`}`);
+        entries += r.entries;
+        if (!live) return;
+        setV({ data: { ...r, entries } });
+        if (r.ok !== null || r.next_after_seq === null) return;
+        after = r.next_after_seq;
+      }
+    })().catch(() => live && setV({}));
+    return () => { live = false; };
+  }, []);
   const an = useFetch("/audit/anchors");
   return (
     <Page title="Audit" sub="Append-only, hash-chained record of decisions and changes for this tenant.">
-      {v.data && <div className={`banner ${v.data.ok ? "ok" : "error"}`} role="status">{v.data.ok ? `Hash chain verified across ${v.data.entries} entries.` : `Hash chain broken at sequence ${v.data.broken_at_seq}.`} The chain detects some tampering; it does not make storage immutable.</div>}
+      {v.data && <div className={`banner ${v.data.ok ? "ok" : v.data.ok === null ? "" : "error"}`} role="status">{v.data.ok ? `Hash chain verified across ${v.data.entries} entries.` : v.data.ok === null ? `Checking the hash chain: ${v.data.entries} entries so far, more to go. Not verified yet.` : `Hash chain broken at sequence ${v.data.broken_at_seq}.`} The chain detects some tampering; it does not make storage immutable.</div>}
       {an.data && <div className={`banner ${an.data.ok === false ? "error" : an.data.ok ? "ok" : ""}`} role="status" data-testid="audit-anchors">
         {!an.data.configured ? "Anchors outside the database: not configured, so a rewritten or shortened log would still verify above."
           : an.data.anchors === 0 ? "Anchors outside the database: none written yet for this tenant. That is not a pass."

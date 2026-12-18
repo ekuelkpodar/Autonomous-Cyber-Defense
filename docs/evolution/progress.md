@@ -2,24 +2,56 @@
 
 Newest first. Each entry says what was done, what was verified and what the next session should do.
 
-## Continuation record (state after the nineteenth entry)
+## Continuation record (state after the twentieth entry)
 
-Verified on the last commit (2026-12-17): lint clean, 315 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned.
+Verified on the last commit (2026-12-18): lint clean, 317 tests passed (42 security), ontology validation and the browser test passed. 23 capabilities fixture-only, 77 planned.
 
-The performance work has reached decisions that are the owner's: what remains is either one of them or
-too small to matter at 120,000 assets. Next, in order:
+Next, in order:
 
 1. **D-11** (batched alert writes in finding detection) and **D-12** (parallel graph writes): implement
    whichever the owner accepts; both have their measurements in `docs/performance.md`.
-2. The audit endpoints (`GET /audit`, `GET /audit/verify`) were never timed on a large tenant: the
-   generated tenant has no auditor. Add one to `scripts/perf_baseline.py` and time them; verifying a
-   chain of several thousand entries per request may need a bound.
-3. `GET /graph/nodes?label=Asset` still sorts every asset node by name (117 ms at 120,000).
-4. Return to the roadmap backlog in `implementation-roadmap.md` (M2 detection waits on D-10, M1.4 on D-9).
-5. Ranking: exhaustive sets of three under a budget only if asked for.
+2. `GET /audit/anchors` checks the whole chain and reads every entry's hash in one request. It was not
+   timed on a long log; it probably needs the same bound as `GET /audit/verify`, with "not checked to the
+   end" kept as `ok: None`.
+3. M3.2 remainder: redundancy-aware versions of betweenness and the cut points, weighted measures
+   (needs an owner view on what a weight means: confidence, criticality or neither), and a comparison
+   of two snapshots. Then M3.3 (identity and reachability layers).
+4. `GET /graph/nodes?label=Asset` still sorts every asset node by name (117 ms at 120,000). Left as
+   it is: no index-backed order was tried.
+5. M2 detection waits on D-10, M1.4 on D-9. Ranking: exhaustive sets of three only if asked for.
 
 Waiting on the owner: D-1 to D-8 as before; **D-9**, **D-10**, **D-11**, **D-12**, all in
 `implementation-roadmap.md`.
+
+## 2026-12-18 (twentieth entry): audit check bounded, snapshot digest covers redundancy, first M3.2 measure
+
+**Done**
+
+- Audit endpoints timed at 120,000 assets (the baseline script now creates an auditor): list 10.8 ms,
+  verify 96.7 ms for 6,201 entries. Filled to 200,000 entries the whole check took 2.92 s, so one
+  request now checks at most 50,000 entries (0.71 s), reads in batches, and answers `ok: null` with
+  `next_after_seq` until the log has been checked to the end. The console follows the continuation.
+- Defect found and fixed: the snapshot digest did not cover the redundancy flag, although the outage
+  simulation reads it. A dependency marked redundant after a run left `network_unchanged: true`.
+  Snapshot version 1.1 covers the flag; a run recorded with 1.0 is still checked with the 1.0 digest
+  and says its check does not cover the flag; comparing runs of different versions gives
+  `same_network: null`.
+- M3.2 first slice: the measure "dependents with no declared fallback" (transitive dependents along
+  chains with no dependency declared redundant), with its declaration naming the attribute it reads.
+  Analysis version 1.1.
+
+**Verified (actual results)**
+
+- `make lint` passed. `make test`: 317 passed (2 new). `make test-security`: 42 passed.
+  `make ontology-validate` and `make test-e2e` passed.
+- Known answers by hand for the new measure: a diamond with one redundant edge, both edges redundant,
+  and a cycle opened by a redundant edge.
+
+**Not done**
+
+- `GET /audit/anchors` is not bounded and was not timed on a long log.
+- Stored runs recorded before snapshot 1.1 cannot be told apart from the network now by a changed
+  redundancy flag; the reply says so instead of guessing.
 
 ## 2026-12-17 (nineteenth entry): remaining lists timed, node search by label, two experiments recorded
 

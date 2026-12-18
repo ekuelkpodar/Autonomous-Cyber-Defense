@@ -13,7 +13,8 @@ from sqlalchemy.engine import Connection
 
 from packages.core.db import rows
 
-SNAPSHOT_VERSION = "dependency-snapshot-1.0"
+SNAPSHOT_VERSION = "dependency-snapshot-1.1"            # 1.1: the digest also covers the redundancy flag
+SNAPSHOT_VERSIONS = ("dependency-snapshot-1.0", SNAPSHOT_VERSION)
 MAX_NODES = 5_000
 MAX_EDGES = 20_000
 
@@ -55,13 +56,20 @@ class Snapshot:
             g.add_edge(src, dst, **attrs)
         return g
 
-    def sha256(self) -> str:
-        """Digest of the structure (node ids and kinds, edges and relations), independent of read order."""
-        h = hashlib.sha256(SNAPSHOT_VERSION.encode())
+    def sha256(self, version: str = SNAPSHOT_VERSION) -> str:
+        """Digest of the structure (node ids and kinds, edges, relations and the redundancy flag), independent of read order.
+
+        ``version`` recomputes the digest the way an earlier version did, so a result recorded then can still be
+        compared with the network now. Version 1.0 did not cover the redundancy flag.
+        """
+        if version not in SNAPSHOT_VERSIONS:
+            raise ValueError("unknown snapshot version")
+        flag = version != "dependency-snapshot-1.0"
+        h = hashlib.sha256(version.encode())
         for n in sorted(self.nodes):
             h.update(f"\nN {n} {self.nodes[n]['kind']}".encode())
         for src, dst, attrs in sorted(self.edges, key=lambda e: (e[0], e[1], e[2]["relation"])):
-            h.update(f"\nE {src} {dst} {attrs['relation']}".encode())
+            h.update(f"\nE {src} {dst} {attrs['relation']}{' redundant' if flag and attrs.get('redundant') else ''}".encode())
         return h.hexdigest()
 
     def describe(self) -> dict[str, Any]:
