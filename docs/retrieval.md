@@ -31,6 +31,28 @@ No searchable word; no matching record; provider disabled or failed; output not 
 citation outside the retrieved records; a claim that fails the check. The response says which, and
 still lists what was found.
 
+## Structured facts (`structured-1`)
+
+On top of the lexical check, every claim must carry assertions, each naming a cited record, one of its
+fields, the value stated, and the digest of the record as it was sent to the provider (after redaction).
+The server compares each with its own copy:
+
+| Problem | Result |
+|---|---|
+| a claim with no assertion | withheld |
+| a cited record that none of the claim's assertions rests on (permitted to read, but unrelated) | withheld |
+| an assertion about a record the claim does not cite | withheld |
+| a digest other than the retrieved record's (another revision) | withheld |
+| a field the record does not have, or a value it does not hold | withheld |
+
+An answered claim lists the compared fields as `checked_facts`. If another retrieved record of the same
+kind names the same item and holds a different value for a compared field, the claim is marked
+`conflicting_evidence` and the pair appears in `conflicts`; neither record is preferred. Tenant scope and
+the permitted set are unchanged: only records the source queries returned on the tenant connection can be cited.
+
+This compares stated fields with stored records. It does not check that the records are true, nor that
+the sentence around the facts is a fair reading of them.
+
 ## What it does not do
 
 - It does not understand the question. "Which assets are *not* patched" matches records that contain

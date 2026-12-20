@@ -14,6 +14,7 @@ from packages.agents.providers import Provider
 from packages.agents.redaction import redact
 from packages.core import telemetry
 from packages.core.db import jdump
+from packages.core.hashing import sha256_json
 from packages.policy.registry import ACTIONS
 
 INSTRUCTIONS = (
@@ -23,12 +24,19 @@ INSTRUCTIONS = (
 )
 
 
+def evidence_view(evidence_id: str, kind: str, data: dict[str, Any]) -> dict[str, Any]:
+    """One record as a provider sees it: redacted, with the digest of exactly that view. An assertion names this
+    digest, so the server can tell that a stated fact rests on the revision that was sent and not on another."""
+    view = redact(data)
+    return {"id": evidence_id, "kind": kind, "data": view, "digest": sha256_json(view)}
+
+
 def build_payload(req: AgentRequest) -> dict[str, Any]:
     """Instructions and evidence are separate fields; evidence is redacted and minimized."""
     return {"instructions": INSTRUCTIONS, "task_type": req.task_type,
             **({"question": redact(req.question)} if req.question is not None else {}),
             "evidence_ids": list(req.evidence_ids),
-            "evidence": [{"id": e.id, "kind": e.kind, "data": redact(e.data)} for e in req.evidence],
+            "evidence": [evidence_view(e.id, e.kind, e.data) for e in req.evidence],
             "output_schema_version": OUTPUT_SCHEMA_VERSION}
 
 

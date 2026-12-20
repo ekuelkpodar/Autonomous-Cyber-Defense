@@ -2,7 +2,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-OUTPUT_SCHEMA_VERSION = "agent-result-1.0"
+OUTPUT_SCHEMA_VERSION = "agent-result-1.1"
 
 
 class Strict(BaseModel):
@@ -29,9 +29,19 @@ class AgentRequest(Strict):
     model_policy: Literal["mock-only", "approved-provider"] = "mock-only"
 
 
+class Assertion(Strict):
+    """One structured fact a claim rests on: this field of this cited record holds this value, in the revision
+    of the record the provider was given (named by its digest). The server checks every part against its own copy."""
+    evidence_id: str
+    field: str = Field(min_length=1, max_length=100)
+    value: str | int | float | bool
+    record_digest: str = Field(min_length=64, max_length=64)
+
+
 class Claim(Strict):
     text: str = Field(max_length=2000)
     evidence_ids: list[str]
+    assertions: list[Assertion] = Field(default=[], max_length=20)
 
 
 class Hypothesis(Strict):

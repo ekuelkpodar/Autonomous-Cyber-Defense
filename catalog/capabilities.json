@@ -1006,7 +1006,7 @@
     "packages/agents/gateway.py",
     "packages/agents/retrieval.py"
    ],
-   "limitations": "Only a deterministic mock provider exists. The gateway exposes no tools. Questions are answered by word matching over the tenant's assets, alerts, findings, incidents, controls, obligations, evidence and events, plus a loaded advisory or the declared dependents of an asset when the question names one exactly; each sentence cites a retrieved record, citations are checked lexically, and the platform abstains otherwise. The check catches a wrong identifier, not a wrong reading; answer quality is unmeasured and no real model has been connected."
+   "limitations": "Only a deterministic mock provider exists. The gateway exposes no tools. Questions are answered by word matching over the tenant's assets, alerts, findings, incidents, controls, obligations, evidence and events, plus a loaded advisory or the declared dependents of an asset when the question names one exactly; each sentence cites a retrieved record, citations are checked lexically and each stated fact (record, field, value, record digest) is compared with the stored record, an unrelated citation is withheld, disagreeing records are flagged, and the platform abstains otherwise. The check catches a wrong identifier or field value, not a wrong reading; answer quality is unmeasured and no real model has been connected."
   },
   {
    "id": "053",

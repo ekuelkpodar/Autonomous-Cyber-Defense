@@ -104,9 +104,8 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 
 Continue at the first unmet criterion, in this order. Verify the working tree first; do not re-create anything above.
 
-1. M3 remainder: structured claim verification for the assistant (a claim names the record and field it rests
-   on; an authorized but unrelated citation fails; conflicting evidence is flagged). Start at
-   `packages/agents/retrieval.py::check_support` and the gateway's output schema; keep the mock provider default.
+1. Done: structured claim check for the assistant (`packages/agents/retrieval.py::check_facts`, `conflicts_of`;
+   output schema `agent-result-1.1`). Still open in M3: ML-BOM fields in the SBOM parsers, document access history.
 2. M5: project agents, tools and delegations into the graph (new `PROJECTION_VERSION`, tenant-bound
    templates) and the ontology (new `MAPPING_VERSION`); identity layer from existing identity records;
    scoped snapshots for comparison over time.

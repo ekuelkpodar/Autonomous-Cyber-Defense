@@ -1,5 +1,6 @@
 """Model providers. Only the deterministic mock exists; no external model API is called."""
 from collections import Counter
+from string import Formatter
 from typing import Any, Protocol
 
 from packages.agents.contracts import OUTPUT_SCHEMA_VERSION
@@ -97,7 +98,12 @@ class MockProvider:
         class Blank(dict):
             def __missing__(self, key: str) -> str:
                 return "not recorded"
-        claims = [{"text": self.GROUNDED[e["kind"]].format_map(Blank(e["data"])), "evidence_ids": [e["id"]]}
+        def facts(e: dict[str, Any]) -> list[dict[str, Any]]:
+            # The fields the sentence was filled from, as structured assertions the server can check one by one.
+            names = [f for _, f, _, _ in Formatter().parse(self.GROUNDED[e["kind"]]) if f]
+            return [{"evidence_id": e["id"], "field": f, "value": e["data"][f], "record_digest": e["digest"]}
+                    for f in dict.fromkeys(names) if isinstance(e["data"].get(f), (str, int, float, bool))]
+        claims = [{"text": self.GROUNDED[e["kind"]].format_map(Blank(e["data"])), "evidence_ids": [e["id"]], "assertions": facts(e)}
                   for e in payload["evidence"] if e["kind"] in self.GROUNDED]
         return {"summary": f"{len(claims)} matching record(s) restated.", "claims": claims, "hypotheses": [],
                 "uncertainties": ["Each sentence restates one record. Records that do not contain the question's words "

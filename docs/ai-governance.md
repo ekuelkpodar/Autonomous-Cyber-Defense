@@ -288,7 +288,8 @@ Open http://127.0.0.1:8000 and sign in to tenant `freight-a` as `analyst@freight
 | Document access checked before retrieval and before rendering | fixture-only | `test_document_access_is_checked_before_retrieval_and_again_before_rendering` |
 | Memory as reviewed, expiring, append-only revisions that can be restored | fixture-only | `test_memory_is_a_proposal_until_a_second_person_approves_*` |
 | AI component records with approval pinned to a digest; provider view | fixture-only | `test_a_component_approval_is_pinned_*`, `test_vendor_view_*` |
-| Structured claim verification for the assistant; ML-BOM parsing; document access history | planned | none |
+| Structured claim check for the assistant (record, field, value, revision; unrelated citation withheld; conflicts flagged) | implemented, compares with stored records only | `tests/test_retrieval.py` |
+| ML-BOM parsing; document access history | planned | none |
 | Read-only evaluation of thirteen of sixteen AI rules, with guards and undecided states | fixture-only | `tests/test_ai_rules.py` |
 | Destination history; usual ranges per agent; related records for an alert | fixture-only | `tests/test_ai_rules.py`, `tests/test_ai_baselines.py` |
 | Rules AI-13 to AI-15, labelled evaluation, policy-history replay | planned | none |

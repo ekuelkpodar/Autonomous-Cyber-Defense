@@ -26,6 +26,7 @@ from packages.core.db import rows
 from packages.network_science import snapshot
 
 RETRIEVAL_VERSION = "lexical-1"
+CLAIM_CHECK_VERSION = "structured-1"   # field-level check of stated facts, on top of the lexical one
 MAX_TERMS = 12
 PER_SOURCE = 50          # candidates read per record kind, newest first
 MAX_PASSAGES = 8
@@ -277,6 +278,55 @@ def check_support(output: AgentOutput, passages: list[dict[str, Any]]) -> list[s
     return problems
 
 
+def check_facts(output: AgentOutput, passages: list[dict[str, Any]]) -> list[str]:
+    """Problems with the structured facts of an answer; empty when every claim passes.
+
+    A claim must state at least one fact for every record it cites, and each fact must name a field that record
+    has, the value that field holds, and the revision the provider was given. A citation the tenant may read but
+    that supports nothing stated therefore fails. This checks agreement with the tenant's records, field by field;
+    it does not check whether the records, or the sentence around the facts, are true."""
+    seen = {p["id"]: gateway.evidence_view(p["id"], p["kind"], p["data"]) for p in passages}
+    problems = []
+    for i, c in enumerate(output.claims):
+        if not c.assertions:
+            problems.append(f"claim {i} states no checkable fact")
+            continue
+        backed = set()
+        for a in c.assertions:
+            rec = seen.get(a.evidence_id)
+            if a.evidence_id not in c.evidence_ids or rec is None:
+                problems.append(f"claim {i} states a fact about a record it does not cite")
+            elif a.record_digest != rec["digest"]:
+                problems.append(f"claim {i} rests on another revision of a record than the one retrieved")
+            elif a.field not in rec["data"]:
+                problems.append(f"claim {i} names a field its cited record does not have")
+            elif str(rec["data"][a.field]) != str(a.value) or isinstance(rec["data"][a.field], bool) != isinstance(a.value, bool):
+                problems.append(f"claim {i} states a value its cited record does not hold")
+            else:
+                backed.add(a.evidence_id)
+        if any(e not in backed for e in c.evidence_ids if e in seen):
+            problems.append(f"claim {i} cites a record that supports none of its stated facts")
+    return list(dict.fromkeys(problems))
+
+
+def conflicts_of(output: AgentOutput, passages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Retrieved records that name the same thing and disagree with a stated fact. Reported, never resolved."""
+    by_id = {p["id"]: p for p in passages}
+    out = []
+    for i, c in enumerate(output.claims):
+        for a in c.assertions:
+            mine = by_id.get(a.evidence_id)
+            own = OWN_ID.get(mine["kind"]) if mine else None
+            if not own or a.field == own or own not in mine["data"]:
+                continue
+            for other in passages:
+                if (other["id"] != mine["id"] and other["kind"] == mine["kind"] and other["data"].get(own) == mine["data"][own]
+                        and a.field in other["data"] and str(other["data"][a.field]) != str(a.value)):
+                    out.append({"claim": i, "field": a.field, "stated": a.value, "cited": mine["id"], "other_record": other["id"],
+                                "other_value": other["data"][a.field]})
+    return out
+
+
 def answer(conn: Connection, tenant_id: str, actor_id: str, question: str, provider: Provider) -> dict[str, Any]:
     """Answer from retrieved records or abstain. Nothing is stored and nothing is acted on."""
     found = retrieve(conn, question)
@@ -310,9 +360,13 @@ def answer(conn: Connection, tenant_id: str, actor_id: str, question: str, provi
         return abstain("The answer step did not return a usable result.", result.problems)
     if not result.output.claims:
         return abstain("The answer step made no statement about the matching records.")
-    problems = check_support(result.output, found["passages"])
+    problems = check_support(result.output, found["passages"]) + check_facts(result.output, found["passages"])
     if problems:
         return abstain("The answer failed the citation check and is withheld.", problems)
-    return {"status": "answered", "reason": None, "problems": [], **base,
-            "claims": [{"text": c.text, "citations": c.evidence_ids} for c in result.output.claims],
+    conflicts = conflicts_of(result.output, found["passages"])
+    disputed = {c["claim"] for c in conflicts}
+    return {"status": "answered", "reason": None, "problems": [], **base, "claim_check": CLAIM_CHECK_VERSION, "conflicts": conflicts,
+            "claims": [{"text": c.text, "citations": c.evidence_ids, "conflicting_evidence": i in disputed,
+                        "checked_facts": [{"record": a.evidence_id, "field": a.field, "value": a.value} for a in c.assertions]}
+                       for i, c in enumerate(result.output.claims)],
             "uncertainties": result.output.uncertainties}

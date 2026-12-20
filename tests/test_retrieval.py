@@ -6,7 +6,7 @@ import pytest
 
 from packages.agents import retrieval
 from packages.agents.contracts import OUTPUT_SCHEMA_VERSION, AgentOutput
-from packages.agents.providers import DisabledProvider
+from packages.agents.providers import DisabledProvider, MockProvider
 from packages.core.db import rows, scalar
 
 
@@ -216,3 +216,86 @@ def test_older_assets_alerts_and_findings_are_still_found_through_indexed_lookup
     monkeypatch.undo()
     out = ask(tenant_a, "demo-web-01").json()
     assert f"newest {retrieval.RECORD_WORD_WINDOW:,} of each" in out["note"] and out["retrieval"]["record_word_window"] == retrieval.RECORD_WORD_WINDOW
+
+
+# --- structured facts: a claim names the record, field, value and revision it rests on ---
+
+class Tampering:
+    """The bundled provider's answer with one part of its structured facts changed."""
+    name, model = "test-tampering", "none"
+
+    def __init__(self, change):
+        self.change = change
+
+    def complete(self, payload, timeout):
+        out = MockProvider().complete(payload, timeout)
+        self.change(out["claims"], payload["evidence"])
+        return out
+
+
+def drop_facts(claims, evidence):
+    claims[0]["assertions"] = []
+
+
+def wrong_value(claims, evidence):
+    claims[0]["assertions"][0]["value"] = "something-else"
+
+
+def other_revision(claims, evidence):
+    claims[0]["assertions"][0]["record_digest"] = "0" * 64
+
+
+def unknown_field(claims, evidence):
+    claims[0]["assertions"][0]["field"] = "no_such_field"
+
+
+def unrelated_citation(claims, evidence):
+    # A second record the tenant may read and that was retrieved, cited without any stated fact resting on it.
+    other = next(e["id"] for e in evidence if e["id"] not in claims[0]["evidence_ids"])
+    claims[0]["evidence_ids"].append(other)
+
+
+def fact_about_uncited(claims, evidence):
+    other = next(e for e in evidence if e["id"] not in claims[0]["evidence_ids"])
+    claims[0]["assertions"].append({"evidence_id": other["id"], "field": "x", "value": "y", "record_digest": other["digest"]})
+
+
+@pytest.mark.parametrize("change,problem", [
+    (drop_facts, "states no checkable fact"),
+    (wrong_value, "states a value its cited record does not hold"),
+    (other_revision, "rests on another revision"),
+    (unknown_field, "names a field its cited record does not have"),
+    (unrelated_citation, "cites a record that supports none of its stated facts"),
+    (fact_about_uncited, "states a fact about a record it does not cite"),
+])
+def test_a_claim_whose_structured_facts_do_not_hold_is_withheld(tenant_a, change, problem):
+    tenant_a.seed()
+    with tenant_a.conn() as c:
+        out = retrieval.answer(c, tenant_a.id, tenant_a.users["analyst"], "demo-web-01 server", Tampering(change))
+    assert out["status"] == "abstained" and out["claims"] == []
+    assert any(problem in p for p in out["problems"]), out["problems"]
+
+
+def test_an_answer_shows_the_facts_that_were_checked(tenant_a):
+    tenant_a.seed()
+    with tenant_a.conn() as c:
+        out = retrieval.answer(c, tenant_a.id, tenant_a.users["analyst"], "demo-web-01 server", MockProvider())
+    assert out["status"] == "answered" and out["claim_check"] == retrieval.CLAIM_CHECK_VERSION and out["conflicts"] == []
+    for claim in out["claims"]:
+        assert claim["checked_facts"] and claim["conflicting_evidence"] is False
+        assert {f["record"] for f in claim["checked_facts"]} == set(claim["citations"])
+
+
+def test_retrieved_records_that_disagree_with_a_stated_fact_are_flagged_not_resolved():
+    from packages.agents import gateway
+    a = {"id": "finding:1", "kind": "finding", "data": {"vulnerability": "CVE-2099-00001", "status": "open"}}
+    b = {"id": "finding:2", "kind": "finding", "data": {"vulnerability": "CVE-2099-00001", "status": "resolved"}}
+    c = {"id": "finding:3", "kind": "finding", "data": {"vulnerability": "CVE-2099-00002", "status": "resolved"}}
+    digest = gateway.evidence_view(a["id"], a["kind"], a["data"])["digest"]
+    out = AgentOutput(summary="s", output_schema_version=OUTPUT_SCHEMA_VERSION, claims=[{
+        "text": "CVE-2099-00001 is open.", "evidence_ids": ["finding:1"],
+        "assertions": [{"evidence_id": "finding:1", "field": "status", "value": "open", "record_digest": digest}]}])
+    assert retrieval.check_facts(out, [a, b, c]) == []
+    assert retrieval.conflicts_of(out, [a, b, c]) == [{"claim": 0, "field": "status", "stated": "open", "cited": "finding:1",
+                                                       "other_record": "finding:2", "other_value": "resolved"}]
+    assert retrieval.conflicts_of(out, [a, c]) == []         # another vulnerability is not a disagreement

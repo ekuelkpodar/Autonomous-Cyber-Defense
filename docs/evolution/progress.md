@@ -475,3 +475,14 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Not done in M3: structured claim verification for the assistant, ML-BOM fields in the SBOM parsers, document
   access history (so AI-08 is undecided for events older than a document's last change).
 - Next: the claim-verification item, then M5. See the checkpoint.
+
+## 26. Structured claim check for the assistant (2026-12-20)
+
+- Output schema `agent-result-1.1`: a claim carries assertions (record, field, value, digest of the record as sent).
+  The gateway sends each record's digest; the mock provider states the fields its sentence was filled from.
+- `packages/agents/retrieval.py`: `check_facts` withholds a claim with no assertion, a wrong value, an unknown field,
+  another revision, a fact about an uncited record, or a cited record that supports nothing stated. `conflicts_of`
+  flags retrieved records of the same item that disagree; nothing is resolved. Version `structured-1`.
+- Console: the assistant lists the compared fields and marks conflicting evidence.
+- It compares stated fields with stored records; it is not verification of truth. No real model has been connected,
+  so how often a real provider's answers pass is unmeasured.

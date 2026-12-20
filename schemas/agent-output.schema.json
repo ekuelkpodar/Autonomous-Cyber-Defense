@@ -1,8 +1,64 @@
 {
  "$defs": {
+  "Assertion": {
+   "additionalProperties": false,
+   "description": "One structured fact a claim rests on: this field of this cited record holds this value, in the revision\nof the record the provider was given (named by its digest). The server checks every part against its own copy.",
+   "properties": {
+    "evidence_id": {
+     "title": "Evidence Id",
+     "type": "string"
+    },
+    "field": {
+     "maxLength": 100,
+     "minLength": 1,
+     "title": "Field",
+     "type": "string"
+    },
+    "record_digest": {
+     "maxLength": 64,
+     "minLength": 64,
+     "title": "Record Digest",
+     "type": "string"
+    },
+    "value": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "integer"
+      },
+      {
+       "type": "number"
+      },
+      {
+       "type": "boolean"
+      }
+     ],
+     "title": "Value"
+    }
+   },
+   "required": [
+    "evidence_id",
+    "field",
+    "value",
+    "record_digest"
+   ],
+   "title": "Assertion",
+   "type": "object"
+  },
   "Claim": {
    "additionalProperties": false,
    "properties": {
+    "assertions": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/Assertion"
+     },
+     "maxItems": 20,
+     "title": "Assertions",
+     "type": "array"
+    },
     "evidence_ids": {
      "items": {
       "type": "string"

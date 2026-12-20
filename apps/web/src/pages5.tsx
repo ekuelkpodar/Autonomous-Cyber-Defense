@@ -358,7 +358,12 @@ export function Ask({ me }: P) {
           <h2>{out.status === "answered" ? "What the matching records say" : "No answer"}</h2>
           {out.status === "abstained" && <div className="banner warn" role="status">{out.reason}{out.problems.length > 0 && ` (${out.problems.join("; ")})`}</div>}
           {out.claims.length > 0 && (
-            <ul>{out.claims.map((c: any, i: number) => <li key={i}>{c.text} <span className="muted small">Source: {c.citations.map(label).join(", ")}</span></li>)}</ul>
+            <ul>{out.claims.map((c: any, i: number) => <li key={i}>{c.text} <span className="muted small">Source: {c.citations.map(label).join(", ")}</span>
+              {c.checked_facts?.length > 0 && <div className="muted small" data-testid={`claim-facts-${i}`}>
+                Fields compared with the cited record: {c.checked_facts.map((f: any) => `${f.field} = ${f.value}`).join("; ")}</div>}
+              {c.conflicting_evidence && <div className="small" data-testid={`claim-conflict-${i}`}>
+                <span className="tag">conflicting evidence</span> Another retrieved record for the same item holds a different value. Neither is preferred here.</div>}
+            </li>)}</ul>
           )}
           <p className="muted small">
             Words searched: {out.retrieval.terms.join(", ") || "none"}.
