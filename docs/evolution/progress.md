@@ -592,3 +592,12 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
   projection messages, then passed. The drill now reports queued projection work next to a mismatch
   (`projection_messages_not_done`, `graph_note`); the check itself is unchanged.
 - Not done: review of any profile by someone from the sector; screen reader, contrast and touch checks.
+
+## 38. Automated accessibility rules in the browser test (2026-12-20)
+
+- `tests/e2e/flow.mjs` runs axe-core 4.14.1 (dev dependency, MPL-2.0, used unmodified and not shipped in the console)
+  with the WCAG 2.0 to 2.2 A and AA rules on the twelve AI views (390 px and 1440 px light, 1440 px dark) and on every
+  navigation page (light and dark). Zero violations required.
+- Found and fixed: contrast of grey text and outlined status tags (136 reports on the AI views); wide tables not
+  reachable by keyboard for scrolling. Colours are variables with light and dark values (`apps/web/src/styles.css`).
+- Not done: a screen reader session, a touch device, zoom and text spacing. These need a person.

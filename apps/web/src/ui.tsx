@@ -65,7 +65,7 @@ export const num = (v: unknown, d = 1) => (v === null || v === undefined ? "—"
 export type Col<T> = { h: string; r: (row: T) => ReactNode; w?: string };
 export function Table<T extends { id?: string }>({ cols, rows, onRow, caption, selected }: { cols: Col<T>[]; rows: T[]; onRow?: (r: T) => void; caption: string; selected?: string | null }) {
   return (
-    <div className="tablewrap">
+    <div className="tablewrap" role="region" aria-label={caption} tabIndex={0}>
       <table>
         <caption className="sr">{caption}</caption>
         <thead><tr>{cols.map((c) => <th key={c.h} scope="col" style={{ width: c.w }}>{c.h}</th>)}</tr></thead>

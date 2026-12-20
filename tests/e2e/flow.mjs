@@ -21,6 +21,16 @@ page.on("console", (m) => {
   errors.push(m.text());
 });
 const shot = async (name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); };
+const AI_VIEWS = ["command", "inventory", "activity", "identity", "intel", "queue", "graph", "cloud", "incident", "twin", "response", "governance"];
+const AXE = new URL("../../apps/web/node_modules/axe-core/axe.min.js", import.meta.url).pathname;
+const a11y = [];
+async function audit(where) {
+  await page.waitForLoadState("networkidle");
+  await page.waitForFunction(() => !document.querySelector('p.state[role="status"]'));
+  await page.addScriptTag({ path: AXE });
+  const res = await page.evaluate(() => window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } }));
+  for (const x of res.violations) a11y.push({ where, rule: x.id, impact: x.impact, nodes: x.nodes.map((n) => ({ target: n.target.join(" "), why: n.any.concat(n.all, n.none).map((c) => c.message).join("; ").slice(0, 300) })) });
+}
 const step = (s) => console.log("  step:", s);
 
 async function signIn(tenant, role) {
@@ -445,13 +455,27 @@ try {
   await page.getByTestId("inv-approval").waitFor();
   // Narrow screen: each of the twelve views fits a 390 px wide page; wide tables scroll inside their own frame.
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const v of ["command", "inventory", "activity", "identity", "intel", "queue", "graph", "cloud", "incident", "twin", "response", "governance"]) {
+  for (const v of AI_VIEWS) {
     await page.goto(`${BASE}/#/ai/${v}`);
     await page.getByTestId("ai-view-note").waitFor();
     await page.waitForFunction(() => !document.querySelector('p.state[role="status"]'));
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(over <= 1, `view ${v} is ${over}px wider than a 390px page`);
   }
+  // Automated accessibility rules (axe-core, WCAG 2.0 to 2.2 A and AA incl. contrast and target size) on every AI view at
+  // both widths. This finds what a rule can find; it is not a screen reader session and not a test on a touch device.
+  for (const [width, colorScheme] of [[390, "light"], [1440, "light"], [1440, "dark"]]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme });
+    for (const v of AI_VIEWS) {
+      await page.goto(`${BASE}/#/ai/${v}`);
+      await page.getByTestId("ai-view-note").waitFor();
+      await audit(`ai/${v}@${width} ${colorScheme}`);
+    }
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  assert.deepEqual(a11y.map((x) => `${x.where}: ${x.rule} (${x.nodes.length})`), []);
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${BASE}/#/ai/command`);
   await page.getByTestId("ai-attention").waitFor();
   await shot("15-ai-narrow");
@@ -526,6 +550,22 @@ try {
   await page.locator("tbody tr").nth(99).waitFor();     // the table loads asynchronously
   assert.equal(await page.locator("tbody tr").count(), 100);
   await shot("09-capabilities");
+
+  step("automated accessibility rules pass on every page in the navigation, light and dark");
+  // axe-core, WCAG 2.0 to 2.2 A and AA rules (contrast, names, roles, target size). It finds what a rule can find:
+  // it is not a screen reader session and not a test on a touch device.
+  const pages = await page.locator("nav a").evaluateAll((as) => as.map((a) => a.getAttribute("href")));
+  assert.ok(pages.length >= 20);
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    for (const href of pages) {
+      await page.goto(`${BASE}/${href}`);
+      await page.getByRole("heading", { level: 1 }).first().waitFor();
+      await audit(`${href} ${colorScheme}`);
+    }
+  }
+  if (process.env.E2E_A11Y_REPORT) fs.writeFileSync(process.env.E2E_A11Y_REPORT, JSON.stringify(a11y, null, 1));
+  assert.deepEqual(a11y.map((x) => `${x.where}: ${x.rule} (${x.nodes.length})`), []);
 
   assert.deepEqual(errors, []);
   console.log("E2E PASSED");

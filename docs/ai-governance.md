@@ -287,7 +287,15 @@ All twelve are tabs of the AI activity page and can be linked directly (`#/ai/co
 Checked by the browser test: default view, drill-down links, deep link and refresh, empty tenant, role without
 the review permission; each view at a 390 px wide page (no sideways scrolling of the page; wide tables scroll in
 their own frame); arrow keys, Home and End between views with the focus kept on the chosen tab, one Tab stop for
-the tab list, and Enter on a table row. Not checked: a screen reader, contrast measurements, touch input.
+the tab list, and Enter on a table row. The browser test also runs the axe-core rules tagged WCAG 2.0, 2.1 and 2.2 at levels A and AA (names, roles,
+contrast, target size) on all twelve views at 390 px and 1440 px in light colours and at 1440 px in dark, and on
+every page in the navigation in light and dark; none may report a violation. The first run reported 136: grey text
+and the outlined status tags were below 4.5:1, and wide tables could not be scrolled from the keyboard. The grey
+and the tag colours are now darker in light mode and have their own values in dark mode, and a scrolling table is a
+named region that takes focus. What this does not establish: a rule engine checks what a rule can express. Nobody
+has listened to the console with a screen reader, used it on a touch device, or checked it at 200% zoom or with
+text spacing changed, and views that only appear after an action (dialogs, results of a run) are checked only where
+the test happens to have them open.
 
 ## Turning it off, and rollback
 
