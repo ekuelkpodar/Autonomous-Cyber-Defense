@@ -125,10 +125,11 @@ def seed_freight(conn: Connection, tenant_id: str, actor_id: str | None, mode: s
     ev = service.import_events(conn, tenant_id, actor_id, events(now))
     decided: list[dict[str, Any]] = []
     if mode in ("SHADOW", "LOCAL_ENFORCE"):
-        for case, body, expected in proposals():
+        cases = proposals()
+        for i, (case, body, expected) in enumerate(cases):
             if conn.exec_driver_sql("SELECT 1 FROM ai_decisions WHERE request_id = %s LIMIT 1", (body["request_id"],)).first():
                 continue                                               # seeded before: do not decide the same request again
-            r = service.evaluate(conn, tenant_id, actor_id, mode, ProposalIn.model_validate(body), now=now)
+            r = service.evaluate(conn, tenant_id, actor_id, mode, ProposalIn.model_validate(body), now=now - timedelta(seconds=len(cases) - i))   # in order, and never in the future
             decided.append({"case": case, "request_id": body["request_id"], "expected": expected, "outcome": r["outcome"],
                             "reason": r["reason_codes"][0], "alert_id": r["alert_id"]})
     return {"inventory": {"accepted": inv["accepted"], "quarantined": inv["quarantined"]}, "ai_inventory": ai, "events": ev,

@@ -312,9 +312,9 @@ def evaluate(conn: Connection, tenant_id: str, actor_id: str | None, mode: str, 
                      t=tenant_id, d=decision_id, dg=ctx["digest"], pv=D.AI_POLICY_VERSION, by=actor_id, x=now + REVIEW_TTL)
     if mode == "LOCAL_ENFORCE" and outcome == "ALLOW" and done is None:
         kind, summary = FIXTURE_TOOLS.get(p.action, ("no_fixture_tool", "No demo tool exists for this action; nothing was done."))
-        effect = one(conn, """INSERT INTO ai_fixture_effects (tenant_id, decision_id, request_id, kind, summary)
-                              VALUES (:t, :d, :r, :k, :s) RETURNING id, kind, summary, observed_at""",
-                     t=tenant_id, d=decision_id, r=p.request_id, k=kind, s=summary)
+        effect = one(conn, """INSERT INTO ai_fixture_effects (tenant_id, decision_id, request_id, kind, summary, observed_at)
+                              VALUES (:t, :d, :r, :k, :s, :now) RETURNING id, kind, summary, observed_at""",
+                     t=tenant_id, d=decision_id, r=p.request_id, k=kind, s=summary, now=now)
         if ctx["review_id"]:                                         # an approval releases one request, once
             execute(conn, "UPDATE ai_reviews SET consumed_at = :now, updated_at = now(), version = version + 1 WHERE id = :i",
                     now=now, i=ctx["review_id"])
@@ -465,7 +465,9 @@ def run_view(conn: Connection, run_ref_or_id: str) -> dict[str, Any] | None:
             timeline.append({"at": r["reviewed_at"], "kind": "reviewed", "what": r["status"], "source": "second person",
                              "ref": str(r["id"]), "request_id": None, "detail": {"decision_id": str(r["decision_id"])},
                              "status_text": "a review releases one identical request once; it runs nothing"})
-    timeline.sort(key=lambda t: (t["at"], t["kind"]))
+    # Stable by time: at one instant a report comes before the decision about it, and a demo-tool row follows its decision.
+    order = {id(t): i for i, t in enumerate(timeline)}
+    timeline.sort(key=lambda t: (t["at"], order[id(t)]))
     return {"run": run, "timeline": timeline, "decisions": decisions, "reviews": reviews, "gaps": _gaps(run, events, decisions),
             "truncated": len(events) >= MAX_TIMELINE or len(decisions) >= MAX_TIMELINE}
 

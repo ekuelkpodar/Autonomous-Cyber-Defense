@@ -65,6 +65,10 @@ The navigation follows the same order as the work:
 - **Decisions.** Explainable priority scoring, seeded outage what-ifs stored with their assumptions, and
   a plan that is checked by policy, simulated, approved by a different person and re-verified. Nothing
   is ever carried out.
+- **AI agent governance (first slice, synthetic).** An inventory of agents, pinned tools and delegations;
+  a deterministic decision on each proposed agent action with its reason and policy version; a run timeline
+  that separates what was requested, decided and reported, and states what is not known. It observes by
+  default and can only ever drive a bundled demo tool. See [docs/ai-governance.md](docs/ai-governance.md).
 - **Assurance.** Controls and obligations with reviewed evidence, signed evidence export, a hash-chained
   audit log, and a draft ontology with an RDF view and shape validation.
 
@@ -112,6 +116,7 @@ the [runbook](docs/runbook.md#building-behind-a-tls-inspecting-proxy).
 | `make up` / `make down` | start / stop the Compose stack |
 | `make migrate` | apply migrations (owner role) |
 | `make seed-demo` / `make reset-demo` | seed / wipe-and-reseed the demo tenants only |
+| `make demo-ai` | add the synthetic freight-agent scenario as tenants `freight-a` and `freight-b` (adds only) |
 | `make api` / `make worker` | run API (inline worker by default) / standalone outbox worker |
 | `make test` | all Python tests (needs the `acip_test` database) |
 | `make test-security` | isolation, policy, approval-integrity and privacy tests |
@@ -159,6 +164,7 @@ infra/               Dockerfile, docker-compose (local development only)
 - [Architecture and implementation plan](docs/architecture.md)
 - [Decision records](docs/decisions/)
 - [Threat model](docs/threat-model.md)
+- [AI agent governance: modes, policy table, demo, limits](docs/ai-governance.md)
 - [Runbook](docs/runbook.md)
 - [Performance baseline](docs/performance.md)
 - [Capability matrix](docs/capability-matrix.md) (all 100 areas, with real status)

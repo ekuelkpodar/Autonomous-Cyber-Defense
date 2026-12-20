@@ -1,6 +1,150 @@
 {
  "components": {
   "schemas": {
+   "AgentIn": {
+    "additionalProperties": false,
+    "properties": {
+     "approval_state": {
+      "default": "pending",
+      "enum": [
+       "approved",
+       "pending",
+       "revoked"
+      ],
+      "title": "Approval State",
+      "type": "string"
+     },
+     "asset_external_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Asset External Id",
+      "type": "string"
+     },
+     "environment": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Environment"
+     },
+     "external_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "External Id",
+      "type": "string"
+     },
+     "identity_external_id": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Identity External Id"
+     },
+     "model_name": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Name"
+     },
+     "model_provider": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Provider"
+     },
+     "model_version": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Version"
+     },
+     "name": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "owner": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Owner"
+     },
+     "purpose": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Purpose"
+     },
+     "status": {
+      "default": "active",
+      "enum": [
+       "active",
+       "suspended",
+       "retired"
+      ],
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "external_id",
+     "name",
+     "asset_external_id"
+    ],
+    "title": "AgentIn",
+    "type": "object"
+   },
    "AgentRunCreate": {
     "additionalProperties": false,
     "properties": {
@@ -41,6 +185,125 @@
      "task_type"
     ],
     "title": "AgentRunCreate",
+    "type": "object"
+   },
+   "AiEventBatch": {
+    "additionalProperties": false,
+    "properties": {
+     "events": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "maxItems": 2000,
+      "minItems": 1,
+      "title": "Events",
+      "type": "array"
+     }
+    },
+    "required": [
+     "events"
+    ],
+    "title": "AiEventBatch",
+    "type": "object"
+   },
+   "AiInventoryImport": {
+    "additionalProperties": false,
+    "properties": {
+     "agents": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/AgentIn"
+      },
+      "maxItems": 500,
+      "title": "Agents",
+      "type": "array"
+     },
+     "data_label": {
+      "enum": [
+       "synthetic",
+       "imported"
+      ],
+      "title": "Data Label",
+      "type": "string"
+     },
+     "delegations": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/DelegationIn"
+      },
+      "maxItems": 2000,
+      "title": "Delegations",
+      "type": "array"
+     },
+     "destinations": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/DestinationIn"
+      },
+      "maxItems": 2000,
+      "title": "Destinations",
+      "type": "array"
+     },
+     "resources": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/ResourceIn"
+      },
+      "maxItems": 2000,
+      "title": "Resources",
+      "type": "array"
+     },
+     "tools": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/ToolIn"
+      },
+      "maxItems": 500,
+      "title": "Tools",
+      "type": "array"
+     }
+    },
+    "required": [
+     "data_label"
+    ],
+    "title": "AiInventoryImport",
+    "type": "object"
+   },
+   "AiReviewDecision": {
+    "additionalProperties": false,
+    "properties": {
+     "comment": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Comment"
+     },
+     "decision": {
+      "enum": [
+       "approve",
+       "reject"
+      ],
+      "title": "Decision",
+      "type": "string"
+     },
+     "expected_version": {
+      "minimum": 1.0,
+      "title": "Expected Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "decision",
+     "expected_version"
+    ],
+    "title": "AiReviewDecision",
     "type": "object"
    },
    "AlertPatch": {
@@ -346,6 +609,223 @@
      "title"
     ],
     "title": "ControlIn",
+    "type": "object"
+   },
+   "DelegationIn": {
+    "additionalProperties": false,
+    "properties": {
+     "agent": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Agent",
+      "type": "string"
+     },
+     "allowed_actions": {
+      "items": {
+       "maxLength": 200,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+       "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Allowed Actions",
+      "type": "array"
+     },
+     "allowed_tools": {
+      "items": {
+       "maxLength": 200,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+       "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Allowed Tools",
+      "type": "array"
+     },
+     "budget_calls": {
+      "default": 20,
+      "maximum": 100000.0,
+      "minimum": 0.0,
+      "title": "Budget Calls",
+      "type": "integer"
+     },
+     "classification_ceiling": {
+      "default": "public",
+      "enum": [
+       "public",
+       "internal",
+       "restricted"
+      ],
+      "title": "Classification Ceiling",
+      "type": "string"
+     },
+     "delegator_identity_external_id": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Delegator Identity External Id"
+     },
+     "delegator_ref": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Delegator Ref",
+      "type": "string"
+     },
+     "destination_refs": {
+      "default": [],
+      "items": {
+       "maxLength": 200,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+       "type": "string"
+      },
+      "maxItems": 200,
+      "title": "Destination Refs",
+      "type": "array"
+     },
+     "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+     },
+     "external_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "External Id",
+      "type": "string"
+     },
+     "max_depth": {
+      "default": 1,
+      "maximum": 5.0,
+      "minimum": 1.0,
+      "title": "Max Depth",
+      "type": "integer"
+     },
+     "parent": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent"
+     },
+     "purpose": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Purpose"
+     },
+     "resource_refs": {
+      "default": [],
+      "items": {
+       "maxLength": 200,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+       "type": "string"
+      },
+      "maxItems": 200,
+      "title": "Resource Refs",
+      "type": "array"
+     },
+     "starts_at": {
+      "format": "date-time",
+      "title": "Starts At",
+      "type": "string"
+     },
+     "task_ref": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Task Ref",
+      "type": "string"
+     }
+    },
+    "required": [
+     "external_id",
+     "agent",
+     "delegator_ref",
+     "task_ref",
+     "allowed_actions",
+     "allowed_tools",
+     "starts_at",
+     "expires_at"
+    ],
+    "title": "DelegationIn",
+    "type": "object"
+   },
+   "DestinationIn": {
+    "additionalProperties": false,
+    "properties": {
+     "external_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "External Id",
+      "type": "string"
+     },
+     "kind": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Kind",
+      "type": "string"
+     },
+     "max_classification": {
+      "default": "public",
+      "enum": [
+       "public",
+       "internal",
+       "restricted"
+      ],
+      "title": "Max Classification",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "approved",
+       "reviewable",
+       "unapproved"
+      ],
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "external_id",
+     "name",
+     "kind",
+     "status"
+    ],
+    "title": "DestinationIn",
     "type": "object"
    },
    "DevLogin": {
@@ -1040,6 +1520,162 @@
     "title": "ProductAliasIn",
     "type": "object"
    },
+   "ProposalIn": {
+    "additionalProperties": false,
+    "description": "An agent's proposed action. References only: argument values are never sent here.",
+    "properties": {
+     "action": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Action",
+      "type": "string"
+     },
+     "agent_ref": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Agent Ref",
+      "type": "string"
+     },
+     "delegation_ref": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Delegation Ref"
+     },
+     "destination_ref": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Destination Ref"
+     },
+     "evidence_refs": {
+      "default": [],
+      "items": {
+       "maxLength": 200,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+       "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Evidence Refs",
+      "type": "array"
+     },
+     "manifest_sha256": {
+      "anyOf": [
+       {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Manifest Sha256"
+     },
+     "model_version": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Version"
+     },
+     "request_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Request Id",
+      "type": "string"
+     },
+     "resource_ref": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resource Ref"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "task_ref": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Task Ref"
+     },
+     "tool_ref": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Tool Ref",
+      "type": "string"
+     },
+     "tool_version": {
+      "maxLength": 50,
+      "minLength": 1,
+      "title": "Tool Version",
+      "type": "string"
+     }
+    },
+    "required": [
+     "request_id",
+     "agent_ref",
+     "tool_ref",
+     "tool_version",
+     "action"
+    ],
+    "title": "ProposalIn",
+    "type": "object"
+   },
    "ProtectionOptionsCreate": {
     "additionalProperties": false,
     "description": "Rank single assets by how much assuming each protected lowers the simulated outage. All inputs are assumptions.",
@@ -1184,6 +1820,53 @@
      "question"
     ],
     "title": "QuestionIn",
+    "type": "object"
+   },
+   "ResourceIn": {
+    "additionalProperties": false,
+    "properties": {
+     "classification": {
+      "anyOf": [
+       {
+        "enum": [
+         "public",
+         "internal",
+         "restricted"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Classification"
+     },
+     "external_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "External Id",
+      "type": "string"
+     },
+     "kind": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "external_id",
+     "name",
+     "kind"
+    ],
+    "title": "ResourceIn",
     "type": "object"
    },
    "RetentionSettings": {
@@ -1504,6 +2187,80 @@
      "asset_map"
     ],
     "title": "TelemetryImport",
+    "type": "object"
+   },
+   "ToolIn": {
+    "additionalProperties": false,
+    "properties": {
+     "actions": {
+      "items": {
+       "maxLength": 200,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+       "type": "string"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "title": "Actions",
+      "type": "array"
+     },
+     "external_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "External Id",
+      "type": "string"
+     },
+     "manifest_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Manifest Sha256",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "server_ref": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Server Ref"
+     },
+     "status": {
+      "default": "pending",
+      "enum": [
+       "approved",
+       "pending",
+       "suspended"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "tool_version": {
+      "maxLength": 50,
+      "minLength": 1,
+      "title": "Tool Version",
+      "type": "string"
+     }
+    },
+    "required": [
+     "external_id",
+     "tool_version",
+     "name",
+     "manifest_sha256",
+     "actions"
+    ],
+    "title": "ToolIn",
     "type": "object"
    },
    "UserPatch": {
@@ -1914,6 +2671,866 @@
     "summary": "Get Agent Run",
     "tags": [
      "operations"
+    ]
+   }
+  },
+  "/api/v1/ai/assets": {
+   "get": {
+    "operationId": "list_agents_api_v1_ai_assets_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 20,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     },
+     {
+      "in": "query",
+      "name": "approval_state",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 20,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Approval State"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Agents",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/assets/{agent_id}": {
+   "get": {
+    "operationId": "get_agent_api_v1_ai_assets__agent_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "agent_id",
+      "required": true,
+      "schema": {
+       "title": "Agent Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Agent",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/coverage": {
+   "get": {
+    "operationId": "coverage_api_v1_ai_coverage_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Coverage",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/decisions": {
+   "get": {
+    "operationId": "list_decisions_api_v1_ai_decisions_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "in": "query",
+      "name": "outcome",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 20,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Outcome"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Decisions",
+    "tags": [
+     "ai-governance"
+    ]
+   },
+   "post": {
+    "operationId": "decide_proposal_api_v1_ai_decisions_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProposalIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Decide Proposal",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/decisions/{decision_id}": {
+   "get": {
+    "operationId": "get_decision_api_v1_ai_decisions__decision_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "decision_id",
+      "required": true,
+      "schema": {
+       "title": "Decision Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Decision",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/delegations": {
+   "get": {
+    "operationId": "list_delegations_api_v1_ai_delegations_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Delegations",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/delegations/{delegation_id}/revoke": {
+   "post": {
+    "operationId": "revoke_api_v1_ai_delegations__delegation_id__revoke_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "delegation_id",
+      "required": true,
+      "schema": {
+       "title": "Delegation Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Revoke",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/events/batches": {
+   "post": {
+    "operationId": "import_events_api_v1_ai_events_batches_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AiEventBatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Import Events",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/inventory": {
+   "post": {
+    "operationId": "import_inventory_api_v1_ai_inventory_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AiInventoryImport"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Import Inventory",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/mode": {
+   "get": {
+    "operationId": "mode_api_v1_ai_mode_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Mode",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/reviews": {
+   "get": {
+    "operationId": "list_reviews_api_v1_ai_reviews_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Reviews",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/reviews/{review_id}/decision": {
+   "post": {
+    "operationId": "review_api_v1_ai_reviews__review_id__decision_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "review_id",
+      "required": true,
+      "schema": {
+       "title": "Review Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AiReviewDecision"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Review",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/rules": {
+   "get": {
+    "operationId": "rule_catalog_api_v1_ai_rules_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Rule Catalog",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/rules/evaluate": {
+   "get": {
+    "description": "Every AI rule over the last hours, read-only. Candidates for a person; nothing is written.",
+    "operationId": "rule_evaluate_api_v1_ai_rules_evaluate_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "hours",
+      "required": false,
+      "schema": {
+       "default": 24,
+       "maximum": 168,
+       "minimum": 1,
+       "title": "Hours",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Evaluate",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/runs": {
+   "get": {
+    "operationId": "list_runs_api_v1_ai_runs_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Runs",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/runs/{run_id}": {
+   "get": {
+    "operationId": "get_run_api_v1_ai_runs__run_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "title": "Run Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Run",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/tools": {
+   "get": {
+    "operationId": "list_tools_api_v1_ai_tools_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Tools",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/tools/{external_id}/versions": {
+   "get": {
+    "description": "Every registered version of one tool and what changed from one to the next. Metadata only.",
+    "operationId": "tool_versions_api_v1_ai_tools__external_id__versions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "external_id",
+      "required": true,
+      "schema": {
+       "title": "External Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Tool Versions",
+    "tags": [
+     "ai-governance"
     ]
    }
   },

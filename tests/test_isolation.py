@@ -12,7 +12,8 @@ from packages.core.db import rows
 pytestmark = pytest.mark.security
 
 LISTS = ["/assets", "/findings", "/events", "/alerts", "/incidents", "/evidence", "/plans", "/imports",
-         "/quarantine", "/risk/assessments", "/graph/nodes", "/controls", "/obligations"]
+         "/quarantine", "/risk/assessments", "/graph/nodes", "/controls", "/obligations",
+         "/ai/assets", "/ai/tools", "/ai/delegations", "/ai/runs", "/ai/decisions", "/ai/reviews"]
 
 
 def _incident(t):

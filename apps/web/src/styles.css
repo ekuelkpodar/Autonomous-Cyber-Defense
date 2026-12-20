@@ -59,3 +59,5 @@ details { margin-top:12px; } summary { cursor:pointer; margin-bottom:8px; }
 .stepn { width:26px; height:26px; border-radius:50%; background:var(--accent); color:var(--accent-ink); display:grid; place-items:center; font-weight:700; font-size:13px; }
 .legend { margin:0; display:grid; gap:8px; } .legend div { display:grid; grid-template-columns:110px minmax(0,1fr); gap:10px; align-items:baseline; } .legend dd { margin:0; }
 ul.plain { margin:0 0 10px; padding-left:18px; } ul.plain li { margin-bottom:5px; }
+.tag.k-decided { border-color:var(--accent); } .tag.k-local_effect { border-color:#059669; } .tag.k-reported, .tag.k-observed { border-style:dashed; }
+pre.small { overflow:auto; max-height:260px; background:var(--hover); padding:8px; border-radius:6px; }

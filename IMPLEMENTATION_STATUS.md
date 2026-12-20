@@ -15,6 +15,11 @@ Status vocabulary (from the specification): `planned` · `fixture-only` · `inte
 - All 20 release-gate tests in the specification now have an implementation and pass (section 2).
 - Control and obligation statuses describe the evidence on file. The platform does not certify
   compliance, and only a synthetic demonstration catalog is bundled.
+- AI agent governance, first slice (2026-12-20): inventory, deterministic authorization of proposed agent
+  actions in OBSERVE / SHADOW / LOCAL_ENFORCE, two-person reviews, runtime event import, a run timeline with
+  stated gaps, and read-only evaluation of ten of sixteen AI rules. Synthetic fixtures only; it constrains
+  nothing outside a bundled demo tool. Tracked apart from the 100 capability areas, whose counts are unchanged:
+  [docs/ai-governance.md](docs/ai-governance.md), [checkpoint](docs/evolution/ai-governance-checkpoint.md).
 - Not production-ready. Synthetic testing only; no real tenant data, no deployment, no security review.
 
 ## 2. Test results (actual, this environment)
@@ -25,8 +30,8 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **319 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **42 passed** (277 deselected) |
+| Python tests | `make test` | **376 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **91 passed** (285 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |

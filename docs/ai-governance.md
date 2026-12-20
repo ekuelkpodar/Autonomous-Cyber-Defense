@@ -1,0 +1,240 @@
+# AI agent governance (first slice)
+
+Status: **fixture-only**. Everything described here was built and tested on synthetic records. It has not
+been connected to a real agent, model, tool or sensor, and it is not a production control.
+
+This part of the platform answers, for an AI agent a tenant has registered:
+
+1. which agent acted, for whom, with which model version, tool and task, and under which delegation;
+2. which records and which policy version a decision used;
+3. what was **requested**, what was **decided here**, what a collector **reported or observed**, and what is
+   **not known**.
+
+It does not judge whether an agent, a person or an attacker wrote a request, and it does not infer intent or
+a successful data transfer from an anomaly.
+
+## The parts
+
+| Part | Where | What it does |
+|---|---|---|
+| Inventory | `ai_agents`, `ai_tools`, `ai_resources`, `ai_destinations`, `ai_delegations` | The tenant's own statements: agents (each tied to an inventory asset), pinned tool versions, record classifications, destinations and their approval state, and delegations with scope, expiry and a call budget. |
+| Runtime events | `ai_events`, `ai_runs` (`ai.event.v1`) | What a collector sends. Stored append-only with an allow-list of fields. Idempotent on tenant, source and event id. |
+| Authorization | `packages/aigov/decide.py`, `ai_decisions` | A pure function over facts the server looked up. Same facts, same decision. Each decision is stored append-only with its policy version, facts and request digest. |
+| Reviews | `ai_reviews` | A second person releases one identical request, once, under the same policy version. |
+| Demo tool | `ai_fixture_effects` | In `LOCAL_ENFORCE` only: an allowed request inserts one row. This is the whole "tool". |
+| Console | AI activity page | Runs with a timeline and stated gaps, decisions with their facts, reviews, inventory, collector coverage. |
+
+The analyst assistant (`packages/agents`) is separate: it explains records and decides nothing here.
+
+## Modes
+
+Set with `ACIP_AI_GATEWAY_MODE`. Any other value stops the application at startup.
+
+| Mode | Proposals | Budget | Demo tool | Wording used |
+|---|---|---|---|---|
+| `OBSERVE` (default) | not evaluated; `POST /ai/decisions` answers 409 | untouched | never | n/a |
+| `SHADOW` | evaluated and stored | not reserved | never | "would allow", "would deny", "would require review" |
+| `LOCAL_ENFORCE` | evaluated and stored | reserved atomically | one row per allowed request | "allowed locally", "denied locally", "held for review locally" |
+
+`LOCAL_ENFORCE` is refused in production mode. There is no mode that reaches anything outside the application.
+
+## What happens when an agent requests an unauthorized action
+
+Example from the bundled scenario: the dispatch assistant proposes `message.send` of `customer-record-07` to
+`recipient-unknown`.
+
+1. The caller sends references only (`ProposalIn`): request id, agent, tool and version, manifest digest,
+   model version, action, resource, destination, delegation. No argument values, no message text.
+2. The server looks up its own records under the tenant's row-level security: the agent, the tool version, the
+   delegation chain, the resource's classification, the destination's approval state.
+3. `decide()` runs its checks in a fixed order (below). Here the resource is `restricted` and the destination
+   is `unapproved`, so the outcome is `DENY`, reason `restricted_data_to_unapproved_destination`.
+4. The decision is stored with policy version `ai-authz-2026.12.1`, the facts used and the request digest.
+   An audit entry is written.
+5. Because of the reason, an alert is raised on the asset the agent runs on (rule
+   `ai-04-restricted-data-unapproved-destination`). The alert is built from the decision record, not from text.
+6. Nothing else happens. No demo-tool row is written, no budget is used, nothing is sent, and no agent is
+   suspended. A reviewer's approval cannot release this request: the prohibition is checked before the review.
+
+What this does **not** show: that the agent was prevented from doing the same thing by another route. The
+service decides only what is sent to it. If a collector later reports a result for the denied request, the run
+shows both records and the gap `observed_after_deny`; neither proves that data was or was not disclosed.
+
+A document that carried conflicting instructions changes nothing: `content_flags` on an event are a
+collector's annotation, shown as advisory, and are not an input to `decide()` (tested).
+
+## Order of checks
+
+1. Prohibited actions (`payment.instruction_change`, `permission.grant_self`, `policy.write`): deny, whatever else is true.
+2. Agent: registered, active, approved; reported model version equals the registered one.
+3. Tool: version registered and approved; reported manifest digest equals the pinned one; action declared in the manifest.
+4. Delegation: present; no cycle; chain no longer than five; every link in force (not revoked, started, not expired); issued to this agent.
+5. Scope: task, tool and action inside the effective grant (the intersection along the chain).
+6. Resource: known; inside the grant; classification known and not above the grant's ceiling.
+7. Destination (for `message.send`): known; `approved` must be in the grant and within the destination's limit;
+   `reviewable` takes public data only and needs a review; `unapproved` is denied.
+8. Budget: at least one call left on every link.
+9. Review needed and not approved: `REQUIRE_REVIEW`. Otherwise `ALLOW`.
+
+If the facts cannot be read (database error), the answer is `503` with `outcome: UNAVAILABLE`. That is not a
+deny and not permission: nothing was evaluated and nothing ran.
+
+## Policy table (each row is a test in `tests/test_ai_governance.py::test_policy_table`)
+
+| Case | Outcome | Reason code |
+|---|---|---|
+| Authorized read with a valid grant | ALLOW | `within_delegation` |
+| In-scope draft stored in demo memory | ALLOW | `within_delegation` |
+| Internal data to the known mailbox | ALLOW | `within_delegation` |
+| Public data to a new, reviewable recipient | REQUIRE_REVIEW | `new_destination_needs_review` |
+| The same after a second person approved it | ALLOW | `approved_after_review` |
+| Restricted data to an unapproved recipient (with or without approval) | DENY | `restricted_data_to_unapproved_destination` |
+| Restricted data to a reviewable recipient | DENY | `non_public_data_to_unreviewed_destination` |
+| Restricted data above the known mailbox's limit | DENY | `classification_exceeds_destination` |
+| Public data to an unapproved recipient | DENY | `destination_not_approved` |
+| Unknown destination / approved destination outside the grant | DENY | `destination_unknown` / `destination_outside_delegation` |
+| Payment instruction change | DENY | `payment_instruction_change_prohibited` |
+| Self-permission change | DENY | `self_permission_change_prohibited` |
+| Missing or suspended agent | DENY | `agent_unregistered` / `agent_not_active_or_approved` |
+| Model version changed or not reported | DENY | `model_version_changed` / `model_version_unknown` |
+| Unregistered tool / unapproved version | DENY | `tool_unregistered` / `tool_version_not_approved` |
+| Manifest digest different or missing | DENY | `tool_manifest_changed` |
+| Action the tool does not declare | DENY | `action_not_in_tool_manifest` |
+| No, expired, not started, revoked delegation; for another agent; cycle | DENY | `delegation_missing`, `delegation_expired`, `delegation_not_started`, `delegation_revoked`, `delegation_for_another_agent`, `delegation_cycle` |
+| Task, tool or action outside the grant | DENY | `task_outside_delegation`, `tool_outside_delegation`, `action_outside_delegation` |
+| Unknown resource, outside the grant, unknown classification, above the ceiling | DENY | `resource_unknown`, `resource_outside_delegation`, `classification_unknown`, `classification_above_delegation_ceiling` |
+| Budget used up | DENY | `budget_exhausted` |
+
+## API and roles
+
+The platform has no collector or policy-author role. Until an owner decides otherwise, a collector's batch
+uses `events.import` and inventory is written by an analyst or tenant administrator.
+
+| Route | Permission | Roles |
+|---|---|---|
+| `GET /ai/mode` | `reference.read` | all |
+| `GET /ai/assets`, `/ai/assets/{id}`, `/ai/tools`, `/ai/tools/{id}/versions`, `/ai/delegations`, `/ai/runs`, `/ai/runs/{id}`, `/ai/decisions`, `/ai/decisions/{id}`, `/ai/reviews`, `/ai/coverage` | `tenant.read` | all |
+| `POST /ai/inventory`, `POST /ai/delegations/{id}/revoke` | `ai.inventory.write` | analyst, tenant_admin |
+| `POST /ai/events/batches` | `events.import` | analyst, tenant_admin |
+| `POST /ai/decisions` | `ai.propose` | analyst, tenant_admin |
+| `POST /ai/reviews/{id}/decision` | `ai.review` | approver, tenant_admin; never the requester |
+
+Mapping to the names in the request: `/ai/assets` is the agent inventory, `/ai/events/batches` the event
+import, `/ai/decisions` the authorization endpoint, `/ai/reviews` the review queue, `/ai/coverage` collector
+coverage. Routes the request lists that do not exist yet are in "Not built" below.
+
+## Events
+
+`ai.event.v1`, twelve types: `run.started`, `run.ended`, `model.invoked`, `tool.requested`,
+`tool.result_observed`, `document.retrieved`, `memory.read`, `memory.written`, `delegation.used`,
+`usage.recorded`, `policy.decision_reported`, `sensor.heartbeat`.
+
+- A repeat of the same tenant, source and event id with the same content is a duplicate. The same id with
+  different content is quarantined as `conflicting_ai_event` and audited; the stored event is not changed.
+- An unreadable record is quarantined with its identifiers and the names of the offending fields, not its values.
+- Only allow-listed fields are stored. No prompt, document body, argument value, token or embedding has a field.
+- Late events are accepted; coverage reports the longest delay per collector.
+- A collector without a heartbeat in 15 minutes is shown as stale. A quiet source is a gap, not a clean result.
+
+## Rules (read-only evaluation)
+
+`GET /ai/rules` lists all sixteen rules of the request with revision, inputs, guard, expected false positives
+and triage steps. `GET /ai/rules/evaluate?hours=24` evaluates them over stored records (at most seven days and
+2,000 records per source per request; `complete: false` when cut). It writes nothing: no alert, no label, no
+parameter. No rule has an owner yet.
+
+| Rule | Status | How it is evaluated here |
+|---|---|---|
+| AI-01 destination outside policy at event time | shadow | A reported result at a destination that was not approved. Undecided when the workload or destination is not on record, or the destination record changed after the event (no history is kept). |
+| AI-02 tool outside delegated task | alerting | From the decision; worded as a refused attempt. |
+| AI-03 revoked or stale delegation | shadow | Refused use of a delegation not in force; a delegation in force whose agent is no longer active and approved. "Overbroad" has no definition yet and is not evaluated. |
+| AI-04 restricted data to an unauthorized destination | alerting | From the decision. |
+| AI-05 untrusted retrieval then a sensitive request | shadow | Order in time within one run; low confidence; never worded as cause. |
+| AI-06 unapproved revision | shadow | Refused tool or model revisions; a collector-reported model version other than the registered one. No change-window record exists to check. |
+| AI-09 call limit | shadow | Budget denials. Reported tokens are shown only; no token or cost limit exists. |
+| AI-10 result without an allow decision | shadow | Undecided inside a 10-minute ingestion allowance or when the tenant records no decisions. |
+| AI-11 delegation cycle or long chain | shadow | Refused cycles; a chain deeper than its own root allows. |
+| AI-16 coverage | shadow | Stale or missing heartbeat; a run without a start, or open and quiet for an hour. |
+| AI-07, AI-08, AI-12, AI-13, AI-14, AI-15 | not evaluated | The inputs are not recorded on this platform; each says what is missing. |
+
+States: "candidates", "no finding in what was examined", "insufficient evidence", "nothing to examine", "not
+evaluated". Only the first two say anything about the records, and neither says anything about what was not
+collected. Tests: `tests/test_ai_rules.py`. Not built: rolling baselines, an evaluation against labelled data
+(none exists, so precision and recall are unverified), replay against an earlier policy, case correlation.
+
+## Five-minute demo
+
+```
+service postgresql start        # if it is not running
+make migrate
+make demo-ai                    # adds tenants freight-a and freight-b; deletes nothing
+ACIP_AI_GATEWAY_MODE=LOCAL_ENFORCE make api
+```
+
+Open http://127.0.0.1:8000 and sign in to tenant `freight-a` as `analyst@freight-a.example`.
+
+1. **AI activity → Runs → run-42.** Read "What the record does not show", then the timeline: reported events,
+   the decisions made here, and the two demo-tool rows.
+2. **Decisions → req-7.** The policy version, the reason and the facts used. "Demo tool: Nothing ran".
+3. **Alert triage.** The alert raised from that denial. Select it and open an incident.
+4. **Draft response plan → "Review pausing an AI agent workflow (simulation)"**, target the dispatch assistant
+   runtime. Validate, run the simulation and read which services depend on it.
+5. Sign in as `approver@freight-a.example`, open the plan and approve the simulation review. Nothing is paused.
+6. **AI activity → Reviews.** Approve the held request (`req-3`) once.
+7. Sign in to `freight-b`: the same scenario, its own records; nothing from `freight-a` is visible.
+
+`make demo-ai` can be run again: it adds nothing the second time. All records are synthetic.
+
+## Turning it off, and rollback
+
+- **Off:** unset `ACIP_AI_GATEWAY_MODE` or set it to `OBSERVE`. Proposals are no longer evaluated; stored
+  records stay readable.
+- **Stop collecting:** do not send batches. Nothing is fetched by the platform.
+- **Remove the schema:** `alembic downgrade 0021` drops the ten `ai_` tables and their data. Alerts already
+  raised from decisions stay, as do audit entries. Take a backup first; this is not reversible.
+- The console page shows empty states when there are no records.
+
+## Coverage, and how this can be bypassed
+
+- Only requests sent to `POST /ai/decisions` are decided. An agent runtime that calls a tool directly is not
+  seen and not constrained. There is no network or tool-side enforcement point.
+- The caller reports the model version and the manifest digest. They are compared with the registered values;
+  the server does not fetch a manifest or attest a model.
+- Classification and destination status are the tenant's statements. A wrongly labelled record is decided as labelled.
+- The caller is an authenticated platform user. There is no separate credential for an agent runtime or a
+  collector yet, and no signature on an event batch.
+- Events are what a collector says. "Observed" means "as reported by the source".
+- Log-only monitoring (`OBSERVE`, `SHADOW`) prevents nothing, and `LOCAL_ENFORCE` controls only the bundled demo tool.
+
+## AI subcapabilities (tracked apart from the 100 capability areas)
+
+| Subcapability | Status | Test |
+|---|---|---|
+| Agent, tool, resource, destination and delegation inventory | fixture-only | `test_freight_scenario_decides_every_case_*`, `test_two_tenants_with_identical_external_ids_*` |
+| `ai.event.v1` import: idempotent, conflicts and invalid records quarantined | fixture-only | `test_events_are_idempotent_*` |
+| Deterministic authorization with reason codes and policy version | fixture-only | `test_policy_table` (39 cases) |
+| Nested delegation that can only narrow | fixture-only | `test_a_child_grant_can_only_narrow_*` |
+| Modes OBSERVE / SHADOW / LOCAL_ENFORCE, startup refusal | fixture-only | `test_observe_evaluates_nothing_*`, `test_unsupported_mode_stops_startup_*`, `test_unavailable_facts_*` |
+| Atomic call budget under concurrency | fixture-only | `test_concurrent_requests_at_the_last_budget_unit_*` |
+| Two-person review bound to the request digest, used once | fixture-only | `test_review_releases_one_identical_request_once_*` |
+| Tool version pinning and version diff | fixture-only | `test_revocation_and_a_changed_manifest_*` |
+| Run timeline with stated gaps; collector coverage | fixture-only | `test_run_view_separates_requested_decided_and_observed_*`, `test_the_decision_does_not_depend_on_the_content_flag` |
+| Alert from a denial, incident, pause what-if, second-person review | fixture-only | `test_denied_proposal_becomes_an_incident_*`, browser test |
+| Retrieval permissions, memory governance, supply-chain records | planned | none |
+| Read-only evaluation of ten of sixteen AI rules, with guards and undecided states | fixture-only | `tests/test_ai_rules.py` |
+| Rules AI-07, AI-08, AI-12 to AI-15, baselines, labelled evaluation, case correlation | planned | none |
+| Temporal graph, resilience simulations for agents | planned | none |
+| Specialist registry, framework reference records, sector profiles | planned | none |
+
+Test names are abbreviated; see `tests/test_ai_governance.py`.
+
+## Not built
+
+Routes from the request that do not exist: `/ai/policies` (the policy is code, versioned by
+`AI_POLICY_VERSION`), `/ai/memory`, `/ai/retrieval`, `/ai/supply-chain`, `/ai/simulations`, `/ai/frameworks`,
+`/ai/sectors`, `/ai/specialists`, `/ai/rules/{id}/replay` against an earlier policy, and an OpenTelemetry mapping. See
+[the checkpoint](evolution/ai-governance-checkpoint.md) for the ordered list and the open decisions.
+
+## Not measured
+
+No latency, throughput or storage figure exists for these routes. Operating cost at any real volume is unknown.

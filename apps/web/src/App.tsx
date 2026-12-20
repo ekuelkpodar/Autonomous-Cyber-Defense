@@ -6,6 +6,7 @@ import { Audit, Capabilities, Connectors, Graph, Risk, Settings } from "./pages3
 import { Compliance } from "./pages4";
 import { Ask, Network, Ontology } from "./pages5";
 import { Guide } from "./pages6";
+import { AiActivity } from "./pages7";
 import { ErrorBox } from "./ui";
 
 export type Me = { user: { id: string; email: string; display_name: string; role: string }; tenant: { slug: string; name: string; emergency_stop: boolean }; environment: string };
@@ -13,7 +14,8 @@ export type Me = { user: { id: string; email: string; display_name: string; role
 type PageC = (p: { me: Me; arg?: string }) => JSX.Element;
 const GROUPS: [string, [string, string, PageC][]][] = [
   ["", [["guide", "Start here", Guide]]],
-  ["Monitor", [["overview", "Overview", Overview], ["alerts", "Alert triage", Alerts], ["findings", "Exposure queue", Findings]]],
+  ["Monitor", [["overview", "Overview", Overview], ["alerts", "Alert triage", Alerts], ["findings", "Exposure queue", Findings],
+    ["ai", "AI activity", AiActivity]]],
   ["Investigate", [["incidents", "Incidents", Incidents], ["assets", "Assets", Assets], ["events", "Event search", Events],
     ["graph", "Graph explorer", Graph], ["network", "Dependency network", Network], ["ask", "Ask your records", Ask]]],
   ["Decide", [["risk", "Risk and simulation", Risk], ["plans", "Plans and approval", Plans]]],

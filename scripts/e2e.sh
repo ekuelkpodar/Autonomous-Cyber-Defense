@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PY=${PY:-.venv/bin/python}
+# LOCAL_ENFORCE reaches only the in-process demo tool (one row in this database); see docs/ai-governance.md.
+export ACIP_AI_GATEWAY_MODE=LOCAL_ENFORCE
 export ACIP_ENV=test ACIP_INLINE_WORKER=true ACIP_RATE_LIMIT_PER_MINUTE=100000
 export ACIP_DATABASE_URL=${ACIP_TEST_DATABASE_URL:-postgresql+psycopg://acip_app:acip_app_dev@localhost:5432/acip_test}
 export ACIP_DATABASE_ADMIN_URL=${ACIP_TEST_DATABASE_ADMIN_URL:-postgresql+psycopg://acip_owner:acip_owner_dev@localhost:5432/acip_test}

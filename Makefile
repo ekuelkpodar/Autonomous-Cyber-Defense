@@ -4,7 +4,7 @@
 PY ?= .venv/bin/python
 COMPOSE ?= docker compose -f infra/docker-compose.yml
 
-.PHONY: bootstrap up down migrate seed-demo reset-demo demo api worker web-build test test-security test-e2e lint catalog perf restore-drill neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages retention demo-test load-test ontology-validate ontology-export
+.PHONY: bootstrap up down migrate seed-demo reset-demo demo demo-ai api worker web-build test test-security test-e2e lint catalog perf restore-drill neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages retention demo-test load-test ontology-validate ontology-export
 
 bootstrap:            ## Create venv, install locked Python deps, install and build the web app
 	python3 -m venv .venv
@@ -26,6 +26,9 @@ seed-demo:            ## Seed two isolated synthetic demo tenants (idempotent)
 
 reset-demo:           ## Delete and re-seed ONLY the demo tenants; other tenants are untouched
 	$(PY) scripts/seed_demo.py --reset
+
+demo-ai:              ## Seed the synthetic freight-agent scenario into tenants freight-a and freight-b (adds only)
+	ACIP_AI_GATEWAY_MODE=$${ACIP_AI_GATEWAY_MODE:-LOCAL_ENFORCE} $(PY) scripts/seed_ai_demo.py
 
 demo:                 ## Compose: start, migrate, seed. Then open http://localhost:8000
 	$(COMPOSE) up -d --build --wait

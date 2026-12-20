@@ -416,3 +416,32 @@ plans, risk and simulation records.
 3. M1.4 validation as a durable job.
 
 **Open decisions**: D-1 to D-8 in `implementation-roadmap.md`.
+
+## Twenty-third entry (2026-12-20): AI agent governance, first slice
+
+Request: the "Autonomous Cyber Defense 2.0" implementation prompt. Full record, traceability table and the
+ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkpoint.md).
+
+**Done**
+
+- Migration 0022 (ten tenant tables, RLS forced), `packages/aigov` (pure decision function, service, strict
+  contracts, freight scenario, rules), 19 routes under `/ai`, the AI activity console page, `make demo-ai`.
+- One new registered action, `pause_agent_workflow_review` (R2, simulation only); registry 2026.12.2.
+- Guide, ADR 0006, threat-model section, README and working notes updated.
+
+**Verified (actual results)**
+
+- Before: `make lint` passed; `make test` 319 passed.
+- After: `make lint` passed; `make test` 376 passed, 0 failed, 0 skipped (52 + 5 new); `make test-security`
+  91 passed; `make ontology-validate` 50 checks, none failed; `make test-e2e` passed with two new AI steps;
+  `make demo-ai` run twice against the test database (second run adds nothing).
+- Not run: `make demo-test` (Compose), `make perf`, a migration on a clean database other than the test
+  database's upgrade from 0021.
+
+**Not done**
+
+- Milestones M3, M5, M6, M7 and the rest of M4. Nothing is measured: latency, throughput, precision and
+  recall are unverified.
+- Nothing was published or pushed as part of this request.
+
+**Open decisions**: D-13 and the defaults listed in the checkpoint.

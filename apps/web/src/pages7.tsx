@@ -1,0 +1,280 @@
+import { useState } from "react";
+import type { Me } from "./App";
+import { api } from "./api";
+import { Async, KV, Label, Page, State, Table, short, useAction, useFetch, useSession, when } from "./ui";
+
+type P = { me: Me; arg?: string };
+const TABS: [string, string][] = [["runs", "Runs"], ["decisions", "Decisions"], ["reviews", "Reviews"], ["rules", "Rules (shadow)"], ["inventory", "Agents and tools"], ["coverage", "Coverage"]];
+const KIND: Record<string, string> = { reported: "Reported", observed: "Observed", decided: "Decided here", local_effect: "Demo tool", reviewed: "Reviewed" };
+const refs = (d: any) => [d.action, d.tool_ref && `tool ${d.tool_ref}`, d.resource_ref && `record ${d.resource_ref}`, d.destination_ref && `to ${d.destination_ref}`].filter(Boolean).join(" · ");
+
+/** AI activity: what agents were reported to do, what this service decided about each proposed action, and what is not known. */
+export function AiActivity({ me }: P) {
+  const mode = useFetch("/ai/mode");
+  const [tab, setTab] = useSession("ai.tab", "runs");
+  return (
+    <Page title="AI activity" sub="What AI agents asked to do, what this service decided about each request, and what the records do not show.">
+      <Async q={mode}>{(m) => (
+        <div className="banner" role="note" data-testid="ai-mode">
+          <strong>Mode: {m.mode}.</strong> {m.meaning} Policy <code>{m.policy_version}</code>. <span className="muted">{m.coverage_note}</span>
+        </div>
+      )}</Async>
+      <div className="filters" role="tablist" aria-label="AI activity sections">
+        {TABS.map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "primary" : ""} onClick={() => setTab(k)}>{label}</button>)}
+      </div>
+      {tab === "runs" && <Runs />}
+      {tab === "decisions" && <Decisions />}
+      {tab === "reviews" && <Reviews me={me} />}
+      {tab === "rules" && <Rules />}
+      {tab === "inventory" && <Inventory />}
+      {tab === "coverage" && <Coverage />}
+    </Page>
+  );
+}
+
+function Runs() {
+  const q = useFetch("/ai/runs?limit=50");
+  const [sel, setSel] = useState<string | null>(null);
+  return (
+    <>
+      <Async q={q} empty="No agent runs are on record. Runs appear when a collector sends ai.event.v1 records.">{(d) => (
+        <Table caption="Agent runs" rows={d.items} selected={sel} onRow={(r: any) => setSel(r.id)} cols={[
+          { h: "Run", r: (r: any) => <code>{r.external_id}</code> },
+          { h: "Agent", r: (r: any) => r.agent_ref ?? "—" },
+          { h: "Status", r: (r: any) => <State v={r.status} /> },
+          { h: "Events", r: (r: any) => r.events },
+          { h: "Decisions", r: (r: any) => r.decisions },
+          { h: "Denied", r: (r: any) => r.denied },
+          { h: "Last event", r: (r: any) => when(r.last_event_at) },
+        ]} />
+      )}</Async>
+      {sel && <Run id={sel} key={sel} />}
+    </>
+  );
+}
+
+function Run({ id }: { id: string }) {
+  const q = useFetch(`/ai/runs/${id}`);
+  return (
+    <Async q={q}>{(d) => (
+      <div className="card" data-testid="ai-run">
+        <h2>Run <code>{d.run.external_id}</code></h2>
+        <KV items={[["Agent", d.run.agent_ref], ["Task", d.run.task_ref], ["Started, as reported", when(d.run.started_at)], ["Ended, as reported", d.run.ended_at ? when(d.run.ended_at) : "Not reported"], ["Status", <State v={d.run.status} />]]} />
+        <h3>What the record does not show</h3>
+        {d.gaps.length === 0 ? <p className="muted">No gap was found in this run's records.</p>
+          : <ul data-testid="ai-gaps">{d.gaps.map((g: any, i: number) => <li key={i}><span className="tag">{g.code.replace(/_/g, " ")}</span> {g.text}</li>)}</ul>}
+        <h3>Timeline</h3>
+        <p className="muted small">"Reported" comes from a collector and is not verified here. "Decided here" is this service's own record. A decision is not an observation of what happened afterwards.</p>
+        <ol className="timeline">
+          {d.timeline.map((t: any, i: number) => (
+            <li key={i}>
+              <time>{when(t.at)}</time><span className={`tag k-${t.kind}`}>{KIND[t.kind] ?? t.kind}</span> <strong>{t.what}</strong>
+              {t.request_id && <> <code>{t.request_id}</code></>} <span className="muted">{refs(t.detail)}</span>
+              {t.detail.reason_codes && <> · reason <code>{t.detail.reason_codes.join(", ")}</code></>}
+              {t.detail.content_flags?.length > 0 && <> · collector flags (advisory, not used to decide): <code>{t.detail.content_flags.join(", ")}</code></>}
+              {t.detail.summary && <> · {t.detail.summary}</>}
+              {t.detail.alert_id && <> · <a href="#/alerts">alert raised</a></>}
+              <div className="muted small">{t.status_text}</div>
+            </li>
+          ))}
+        </ol>
+        {d.truncated && <p className="state" role="status">The timeline is cut at its limit; older or later records exist.</p>}
+      </div>
+    )}</Async>
+  );
+}
+
+function Decisions() {
+  const [outcome, setOutcome] = useSession("ai.outcome", "");
+  const q = useFetch(`/ai/decisions?limit=50${outcome ? `&outcome=${outcome}` : ""}`);
+  const [sel, setSel] = useState<string | null>(null);
+  return (
+    <>
+      <div className="filters">
+        <label>Outcome <select value={outcome} onChange={(e) => setOutcome(e.target.value)}>
+          <option value="">Any</option><option>ALLOW</option><option>DENY</option><option>REQUIRE_REVIEW</option>
+        </select></label>
+      </div>
+      <Async q={q} empty="No decisions are on record. In OBSERVE mode proposed actions are not evaluated.">{(d) => (
+        <Table caption="Authorization decisions" rows={d.items} selected={sel} onRow={(r: any) => setSel(r.id)} cols={[
+          { h: "Decided", r: (r: any) => when(r.decided_at) },
+          { h: "Request", r: (r: any) => <code>{r.request_id}</code> },
+          { h: "Agent", r: (r: any) => r.agent_ref },
+          { h: "Asked for", r: refs },
+          { h: "Outcome", r: (r: any) => <State v={r.outcome} /> },
+          { h: "Reason", r: (r: any) => <code>{r.reason_codes[0]}</code> },
+          { h: "Mode", r: (r: any) => r.mode },
+        ]} />
+      )}</Async>
+      {sel && <Decision id={sel} key={sel} />}
+    </>
+  );
+}
+
+function Decision({ id }: { id: string }) {
+  const q = useFetch(`/ai/decisions/${id}`);
+  return (
+    <Async q={q}>{(d) => (
+      <div className="card" data-testid="ai-decision">
+        <h2>Request <code>{d.request_id}</code>: {d.what_happened}</h2>
+        <KV items={[
+          ["Policy version", <code>{d.policy_version}</code>],
+          ["Reason", <code>{d.reason_codes.join(", ")}</code>],
+          ["Request digest", <code title={d.request_digest}>{short(d.request_digest, 16)}</code>],
+          ["Agent", d.agent_ref], ["Asked for", refs(d)], ["Delegation", d.delegation_ref], ["Task", d.task_ref],
+          ["Demo tool", d.local_effect ? `${d.local_effect.kind}: ${d.local_effect.summary}` : "Nothing ran"],
+          ["Review", d.review ? <State v={d.review.status} /> : "None"],
+          ["Alert", d.alert_id ? <a href="#/alerts">Raised; see Alert triage</a> : "None"],
+        ]} />
+        {d.superseded_by_newer_policy && <div className="banner warn" role="status">Decided under an earlier policy version. It is shown as decided then, not re-evaluated.</div>}
+        <h3>Facts the decision used</h3>
+        <p className="muted small">These come from this tenant's own inventory and delegation records, not from anything the request or a document said.</p>
+        <pre className="small">{JSON.stringify(d.facts, null, 2)}</pre>
+      </div>
+    )}</Async>
+  );
+}
+
+function Reviews({ me }: { me: Me }) {
+  const q = useFetch("/ai/reviews?limit=50");
+  const act = useAction();
+  const can = me.user.role === "approver" || me.user.role === "tenant_admin";
+  const decide = (r: any, decision: string) => act.run(async () => {
+    await api(`/ai/reviews/${r.id}/decision`, { method: "POST", body: { decision, expected_version: r.version } });
+    q.reload();
+    return decision === "approve" ? "Approved. This releases one identical request once; it runs nothing by itself." : "Rejected.";
+  });
+  return (
+    <>
+      <p className="muted">A request held for review can be released only by a second person, and only for the identical request under the same policy version.</p>
+      {act.status}
+      <Async q={q} empty="No request is waiting for review.">{(d) => (
+        <Table caption="Reviews" rows={d.items} cols={[
+          { h: "Requested", r: (r: any) => when(r.created_at) },
+          { h: "Agent", r: (r: any) => r.agent_ref },
+          { h: "Asked for", r: refs },
+          { h: "Status", r: (r: any) => <State v={r.expired ? "expired" : r.consumed_at ? "used" : r.status} /> },
+          { h: "Expires", r: (r: any) => when(r.expires_at) },
+          { h: "", r: (r: any) => r.status !== "pending" || r.expired ? null : !can ? <span className="muted">Needs an approver</span>
+            : r.requested_by === me.user.id ? <span className="muted">You requested this; someone else decides</span> : (
+              <>
+                <button disabled={act.busy} onClick={() => decide(r, "approve")}>Approve once</button>{" "}
+                <button disabled={act.busy} onClick={() => decide(r, "reject")}>Reject</button>
+              </>
+            ) },
+        ]} />
+      )}</Async>
+    </>
+  );
+}
+
+function Inventory() {
+  const agents = useFetch("/ai/assets?limit=50");
+  const tools = useFetch("/ai/tools?limit=100");
+  const grants = useFetch("/ai/delegations?limit=50");
+  return (
+    <>
+      <h2>Agents</h2>
+      <Async q={agents} empty="No AI agent is registered.">{(d) => (
+        <Table caption="AI agents" rows={d.items} cols={[
+          { h: "Agent", r: (r: any) => <>{r.name} <code>{r.external_id}</code> <Label v={r.data_label} /></> },
+          { h: "Owner", r: (r: any) => r.owner ?? "—" },
+          { h: "Runs on", r: (r: any) => <a href={`#/assets/${r.asset_id}`}>{r.asset_name}</a> },
+          { h: "Model", r: (r: any) => [r.model_provider, r.model_name, r.model_version].filter(Boolean).join(" / ") || "—" },
+          { h: "Status", r: (r: any) => <><State v={r.status} /> <State v={r.approval_state} /></> },
+          { h: "Last event", r: (r: any) => r.last_seen_at ? when(r.last_seen_at) : "Never reported" },
+        ]} />
+      )}</Async>
+      <h2>Tools</h2>
+      <p className="muted small">A tool version can be used only while it is approved and the manifest digest reported with a request matches the registered one.</p>
+      <Async q={tools} empty="No tool is registered.">{(d) => (
+        <Table caption="AI tools" rows={d.items} cols={[
+          { h: "Tool", r: (r: any) => <>{r.name} <code>{r.external_id}</code></> },
+          { h: "Version", r: (r: any) => r.tool_version },
+          { h: "Actions", r: (r: any) => r.actions.join(", ") },
+          { h: "Manifest", r: (r: any) => <code title={r.manifest_sha256}>{short(r.manifest_sha256, 12)}</code> },
+          { h: "Status", r: (r: any) => <State v={r.status} /> },
+        ]} />
+      )}</Async>
+      <h2>Delegations</h2>
+      <Async q={grants} empty="No delegation is on record.">{(d) => (
+        <Table caption="Delegations" rows={d.items} cols={[
+          { h: "Grant", r: (r: any) => <code>{r.external_id}</code> },
+          { h: "Agent", r: (r: any) => r.agent_ref },
+          { h: "From", r: (r: any) => r.delegator_ref },
+          { h: "Task", r: (r: any) => r.task_ref },
+          { h: "Allows", r: (r: any) => r.allowed_actions.join(", ") },
+          { h: "Up to", r: (r: any) => r.classification_ceiling },
+          { h: "Calls", r: (r: any) => r.budget_calls === null ? "No limit set" : `${r.calls_used} of ${r.budget_calls}` },
+          { h: "State", r: (r: any) => <State v={r.revoked ? "revoked" : r.expired ? "expired" : "active"} /> },
+        ]} />
+      )}</Async>
+    </>
+  );
+}
+
+function Coverage() {
+  const q = useFetch("/ai/coverage");
+  return (
+    <Async q={q}>{(d) => (
+      <>
+        <div className="banner warn" role="note">{d.note}</div>
+        <KV items={[
+          ["Agents in inventory", d.agents_in_inventory],
+          ["Agents that have reported an event", d.agents_with_events],
+          ["AI events set aside as unreadable or conflicting", d.quarantined_ai_events],
+        ]} />
+        {d.sources.length === 0 ? <p className="state">No collector has sent an event, so nothing can be said about agent activity.</p> : (
+          <Table caption="Collectors" rows={d.sources} cols={[
+            { h: "Collector", r: (r: any) => <code>{r.source_id}</code> },
+            { h: "State", r: (r: any) => <State v={r.state} /> },
+            { h: "Events", r: (r: any) => r.events },
+            { h: "Last event", r: (r: any) => when(r.last_event_at) },
+            { h: "Last heartbeat", r: (r: any) => r.last_heartbeat_at ? when(r.last_heartbeat_at) : "None received" },
+            { h: "Longest delay", r: (r: any) => r.max_lag_seconds === null ? "—" : `${r.max_lag_seconds} s` },
+          ]} />
+        )}
+        <p className="muted small">A collector is shown as stale when its last heartbeat is older than {d.heartbeat_stale_after_minutes} minutes.</p>
+      </>
+    )}</Async>
+  );
+}
+
+const RULE_STATE: Record<string, string> = { findings: "Candidates", no_finding: "No finding in what was examined", insufficient_evidence: "Insufficient evidence",
+  nothing_examined: "Nothing to examine", not_evaluated: "Not evaluated" };
+
+function Rules() {
+  const [hours, setHours] = useSession("ai.rules.hours", 24);
+  const q = useFetch(`/ai/rules/evaluate?hours=${hours}`);
+  return (
+    <>
+      <div className="filters">
+        <label>Window <select value={hours} onChange={(e) => setHours(Number(e.target.value))}>
+          <option value={1}>Last hour</option><option value={24}>Last 24 hours</option><option value={168}>Last 7 days</option>
+        </select></label>
+      </div>
+      <Async q={q}>{(d) => (
+        <>
+          <div className="banner" role="note">{d.note} Rules version <code>{d.rules_version}</code>.</div>
+          {!d.complete && <div className="banner warn" role="status">The window holds more records than one evaluation reads; the result is partial.</div>}
+          {d.rules.map((r: any) => (
+            <div className="card" key={r.id} data-testid={`rule-${r.id}`}>
+              <h3>{r.id} · {r.title} <span className="tag">{r.status.replace(/_/g, " ")}</span> <span className={`tag st st-${r.state}`}>{RULE_STATE[r.state]}</span></h3>
+              {r.state === "not_evaluated" ? <p className="muted">{r.reason}</p> : (
+                <>
+                  <p className="muted small">Examined {r.examined} record(s). Guard: {r.guard}</p>
+                  {r.findings.length > 0 && <ul>{r.findings.map((f: any) => (
+                    <li key={f.dedup_key}>{f.text} <span className="muted small">{when(f.at)} · basis: {f.basis.replace(/_/g, " ")} · confidence: {f.confidence}{f.count > 1 ? ` · ${f.count} records` : ""}</span></li>
+                  ))}</ul>}
+                  {r.insufficient.length > 0 && <ul>{r.insufficient.map((f: any, i: number) => (
+                    <li key={i} className="muted">Not decided: {f.text} <span className="small">{when(f.at)}</span></li>
+                  ))}</ul>}
+                </>
+              )}
+            </div>
+          ))}
+        </>
+      )}</Async>
+    </>
+  );
+}

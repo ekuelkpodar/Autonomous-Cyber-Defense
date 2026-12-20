@@ -143,6 +143,30 @@ connection, no caller-supplied graph or query, a refusal above its size limits, 
 Not addressed: the export is not signed, and it contains asset names and owners, so the file needs the
 same care as a database extract.
 
+### AI agent proposals and runtime events (fixture slice)
+
+Assets: the AI inventory (agents, pinned tools, classifications, destinations, delegations), decisions and
+reviews. Untrusted: everything a caller or collector sends, including identifiers, annotations and any text.
+
+| Threat | Mitigation | Verified by |
+|---|---|---|
+| Instructions hidden in a document or tool description steer a decision (T/E) | The request carries references only; `decide()` reads server-resolved facts; `content_flags` are stored as advisory and never read by it | `test_the_decision_does_not_depend_on_the_content_flag` |
+| A model's output grants itself scope or writes policy (E) | Policy is code with no write route; `permission.grant_self` and `policy.write` are denied before anything else, also after an approval | `test_policy_table` |
+| Confused deputy: an available tool used for another task or grant (E) | Task, tool, action, resource and destination must all be inside the effective grant, the intersection along the chain | `test_policy_table`, `test_a_child_grant_can_only_narrow_and_every_link_must_be_in_force` |
+| Silent tool or model change (T) | Tool version and manifest digest are pinned; model version must equal the registered one | `test_revocation_and_a_changed_manifest_take_effect_on_the_next_decision` |
+| Replay of an approval, or approval reused for a changed request (S/E) | Review bound to request digest and policy version, single use, four-hour expiry, re-evaluated at release; requester cannot review | `test_review_releases_one_identical_request_once_and_never_the_reviewers_own` |
+| Race for the last unit of a budget (T) | One atomic conditional update per chain link inside a savepoint | `test_concurrent_requests_at_the_last_budget_unit_let_exactly_one_through` |
+| Duplicate or conflicting event rewrites history (T/R) | Append-only table; same id with other content is quarantined and audited | `test_events_are_idempotent_conflicts_are_quarantined_and_no_payload_is_kept` |
+| Sensitive content in events or logs (I) | Allow-listed fields; quarantine keeps identifiers and field names only | same test (canary) |
+| Cross-tenant read through identical external ids (I) | RLS on all ten tables; uniform 404 | `test_two_tenants_with_identical_external_ids_never_see_each_other` |
+| Decision facts unavailable treated as permission (E) | 503 `UNAVAILABLE`; nothing runs | `test_unavailable_facts_are_not_a_deny_and_nothing_runs` |
+| Enforcement mode reaching a real system (E) | Only an in-process row insert exists; the module imports no network client; mode refused in production | `test_observe_evaluates_nothing_shadow_runs_nothing_and_local_enforce_only_writes_a_row`, `test_unsupported_mode_stops_startup_and_local_enforce_is_not_a_production_setting` |
+
+Not addressed: an agent that does not send its requests here is neither seen nor constrained; the caller is a
+platform user, not an attested workload, and reports its own model version and manifest digest; event batches are
+not signed; classifications and destination states are the tenant's statements and are not checked against
+content; there is no rate limit specific to these routes and no measurement of them under load.
+
 ## Cross-cutting gaps (not yet addressed)
 
 - No TLS termination, encryption at rest, secret manager integration or network egress restriction:

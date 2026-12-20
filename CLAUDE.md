@@ -120,3 +120,13 @@
 - The snapshot digest covers the redundancy flag since `dependency-snapshot-1.1`. Anything a simulation reads from
   the snapshot must be in the digest; a change there needs a new version in `SNAPSHOT_VERSIONS`, and a stored
   run is checked with the version it recorded.
+- AI governance (`packages/aigov`): `decide()` stays pure and reads only server-resolved facts; never give it text,
+  model output or `content_flags`. Modes are OBSERVE (default), SHADOW, LOCAL_ENFORCE; the only "tool" is a row in
+  `ai_fixture_effects`: never add a network call, a real tool or a production enforcement mode. `ai_events` and
+  `ai_decisions` are append-only. A changed rule needs a new `AI_POLICY_VERSION`; a review releases one identical
+  request once and the request is evaluated again. Keep the wording "would allow" / "allowed locally", keep gaps
+  stated, and never word a decision as an observation or as prevention outside the demo tool.
+- AI rules (`packages/aigov/rules.py`) are evaluated read-only: never write an alert, label or parameter from there,
+  and never move a rule from `shadow` to `alerting` without an owner decision. Keep each guard: what cannot be
+  decided is `insufficient_evidence` or `nothing_examined`, never `no_finding`. A changed rule needs a new revision
+  and `RULES_VERSION`.

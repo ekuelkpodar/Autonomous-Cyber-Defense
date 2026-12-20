@@ -1,0 +1,141 @@
+"""AI rules evaluated read-only over stored records: each evaluated rule has a positive fixture and its guard,
+nothing is written, and what cannot be decided is said to be undecided."""
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from packages.aigov import demo, rules, service
+from packages.aigov.contracts import AiInventoryImport, ProposalIn
+from packages.core.db import execute, scalar
+
+SHADOW = {"AI-01", "AI-03", "AI-05", "AI-06", "AI-09", "AI-10", "AI-11", "AI-16"}
+ABSENT = {"AI-07", "AI-08", "AI-12", "AI-13", "AI-14", "AI-15"}
+COUNTED = ("alerts", "ai_decisions", "ai_events", "ai_reviews", "ai_fixture_effects", "audit_log", "alert_labels", "outbox")
+
+
+def seed(t, gateway="LOCAL_ENFORCE"):
+    with t.conn() as c:
+        return demo.seed_freight(c, t.id, t.users["analyst"], gateway)
+
+
+def by_id(result):
+    return {r["id"]: r for r in result["rules"]}
+
+
+def later(minutes):
+    return datetime.now(UTC) + timedelta(minutes=minutes)
+
+
+def test_catalog_lists_all_sixteen_rules_and_says_which_are_not_evaluated(tenant_a):
+    cat = tenant_a.get("/ai/rules", role="viewer").json()
+    got = {r["id"]: r for r in cat["rules"]}
+    assert list(got) == [f"AI-{n:02d}" for n in range(1, 17)] and cat["rules_version"] == rules.RULES_VERSION
+    assert {i for i, r in got.items() if r["status"] == "shadow"} == SHADOW
+    assert {i for i, r in got.items() if r["status"] == "alerting"} == {"AI-02", "AI-04"}
+    assert {i for i, r in got.items() if r["status"] == "not_evaluated"} == ABSENT and all(got[i]["missing"] for i in ABSENT)
+    assert all(r["owner"] == "unassigned" and r["revision"] == 1 for r in got.values())           # nobody has accepted a rule
+    assert all(r["guard"] and r["triage"] and r["false_positives"] and r["dedup"] for i, r in got.items() if i not in ABSENT)
+
+
+@pytest.mark.security
+def test_evaluating_the_scenario_finds_what_the_records_support_and_writes_nothing(tenant_a, tenant_b):
+    seed(tenant_a)
+    with tenant_a.conn() as c:
+        before = {t: scalar(c, f"SELECT count(*) FROM {t}") for t in COUNTED}                     # noqa: S608 - constant names
+    res = tenant_a.get("/ai/rules/evaluate", role="viewer").json()
+    r = by_id(res)
+    assert res["complete"] is True and "writes no alert" in res["note"]
+    # Decision-based rules: a refused attempt, worded as one.
+    assert [f["refs"].get("alert_id") is not None for f in r["AI-04"]["findings"]] == [True]
+    assert "refused attempt, not observed use" in r["AI-04"]["findings"][0]["text"] and r["AI-04"]["findings"][0]["basis"] == "denied_attempt"
+    assert r["AI-02"]["state"] == "no_finding" and r["AI-02"]["examined"] == 9
+    assert ["delegation_expired" in f["text"] for f in r["AI-03"]["findings"]] == [True]
+    assert sorted(f["dedup_key"].split(":")[2] for f in r["AI-06"]["findings"]) == ["tool_unregistered", "tool_version_not_approved"]
+    assert r["AI-09"]["state"] == "no_finding" and r["AI-11"]["state"] == "no_finding"
+    # AI-01: the destination record was written after the reported event, so its state at the time is not known.
+    assert r["AI-01"]["state"] == "insufficient_evidence" and r["AI-01"]["findings"] == []
+    assert "changed after this event" in r["AI-01"]["insufficient"][0]["text"]
+    # AI-10: the result reported for the denied request; the one for the allowed request is not a finding.
+    assert [f["dedup_key"] for f in r["AI-10"]["findings"]] == ["AI-10:req-7"] and "neither shows" in r["AI-10"]["findings"][0]["text"]
+    # AI-05: order in time only, low confidence.
+    f5 = r["AI-05"]["findings"]
+    assert len(f5) == 1 and f5[0]["confidence"] == "low" and f5[0]["refs"]["document"] == "doc-rev-03" and "does not show" in f5[0]["text"]
+    # AI-16: the partial run is a coverage finding; the collector reported a heartbeat a minute ago.
+    assert [f["dedup_key"] for f in r["AI-16"]["findings"]] == ["AI-16:run:run-43"]
+    assert all(r[i]["state"] == "not_evaluated" and r[i]["reason"] for i in ABSENT)
+    with tenant_a.conn() as c:
+        assert {t: scalar(c, f"SELECT count(*) FROM {t}") for t in COUNTED} == before               # noqa: S608
+    # Another tenant: nothing examined, which is not the same as no finding.
+    other = by_id(tenant_b.get("/ai/rules/evaluate").json())
+    assert all(other[i]["state"] == "nothing_examined" and other[i]["findings"] == [] for i in SHADOW | {"AI-02", "AI-04"})
+    assert tenant_a.get("/ai/rules/evaluate", params={"hours": 1000}).status_code == 422
+
+
+def test_observed_destination_is_judged_only_against_a_record_that_stood_at_the_time(tenant_a):
+    seed(tenant_a)
+    at = later(1)
+    obs = lambda n, dest, **kw: demo._event(n, "tool.result_observed", at, request_id=f"obs-{n}", destination_ref=dest, **kw)  # noqa: E731
+    with tenant_a.conn() as c:
+        service.import_events(c, tenant_a.id, None, [
+            obs(60, "recipient-unknown"), obs(61, "broker-known"), obs(62, "never-registered"),
+            {**obs(63, "recipient-unknown"), "agent_ref": "unknown-workload"}])
+        r = by_id(rules.evaluate(c, 1, now=later(2)))["AI-01"]
+    assert [(f["dedup_key"], f["confidence"]) for f in r["findings"]] == [("AI-01:dispatch-assistant:recipient-unknown", "medium")]
+    assert "does not show what, if anything, was transferred" in r["findings"][0]["text"]
+    texts = " ".join(i["text"] for i in r["insufficient"])
+    assert "never-registered is not on record" in texts and "not in the AI inventory" in texts
+    assert not any("broker-known" in f["text"] for f in r["findings"])                              # an approved destination is no finding
+
+
+def test_a_result_without_a_decision_waits_for_the_ingestion_allowance_and_observe_mode_is_undecided(tenant_a, tenant_b):
+    seed(tenant_a)
+    seed(tenant_b, gateway="OBSERVE")                                                              # events only, no decisions
+    with tenant_b.conn() as c:
+        r = by_id(rules.evaluate(c, 24))["AI-10"]
+        assert r["findings"] == [] and r["state"] == "insufficient_evidence" and "OBSERVE" in r["insufficient"][0]["text"]
+    with tenant_a.conn() as c:
+        service.import_events(c, tenant_a.id, None, [demo._event(70, "tool.result_observed", later(1), request_id="req-undecided")])
+        soon = by_id(rules.evaluate(c, 1, now=later(2)))["AI-10"]
+        assert "AI-10:req-undecided" not in [f["dedup_key"] for f in soon["findings"]]
+        assert any("ingestion allowance" in i["text"] for i in soon["insufficient"])
+        late = by_id(rules.evaluate(c, 1, now=later(12)))["AI-10"]
+        f = next(f for f in late["findings"] if f["dedup_key"] == "AI-10:req-undecided")
+        assert "has no decision on record" in f["text"]
+
+
+def test_delegation_model_budget_and_coverage_rules_each_have_a_positive_and_a_quiet_case(tenant_a):
+    seed(tenant_a)
+    now = datetime.now(UTC)
+    with tenant_a.conn() as c:
+        base = by_id(rules.evaluate(c, 1, now=later(1)))
+        assert not any(f["dedup_key"].startswith(("AI-03:stale", "AI-11:depth", "AI-16:source")) for i in ("AI-03", "AI-11", "AI-16") for f in base[i]["findings"])
+        assert not any(":model:" in f["dedup_key"] for f in base["AI-06"]["findings"])
+
+        # AI-11: a third link under a root that allows two.
+        grant = next(d for d in demo.inventory(now)["delegations"] if d["external_id"] == "grant-01")
+        chain = [{**grant, "external_id": "root-2", "max_depth": 2}, {**grant, "external_id": "child-1", "parent": "root-2"},
+                 {**grant, "external_id": "child-2", "parent": "child-1"}]
+        out = service.import_inventory(c, tenant_a.id, None, AiInventoryImport.model_validate({"data_label": "synthetic", "delegations": chain}))
+        assert out["rejected"] == []
+        # AI-06: a collector reports another model version. AI-09: the budget is used up, then one more request.
+        service.import_events(c, tenant_a.id, None, [demo._event(80, "model.invoked", later(0), model_version="other-model"),
+                                                     demo._event(81, "usage.recorded", later(0), tokens=1200)])
+        execute(c, "UPDATE ai_delegations SET calls_used = budget_calls WHERE external_id = 'grant-01'")
+        body = {**next(b for _, b, _ in demo.proposals() if b["request_id"] == "req-1"), "request_id": "req-over"}
+        assert service.evaluate(c, tenant_a.id, None, "LOCAL_ENFORCE", ProposalIn.model_validate(body))["reason_codes"] == ["budget_exhausted"]
+        # AI-03: the agent is suspended while its delegation is still in force.
+        execute(c, "UPDATE ai_agents SET status = 'suspended' WHERE external_id = 'dispatch-assistant'")
+
+        res = rules.evaluate(c, 1, now=later(1))
+        r = by_id(res)
+        assert [f["dedup_key"] for f in r["AI-11"]["findings"]] == ["AI-11:depth:child-2"]
+        assert any(f["dedup_key"] == "AI-06:dispatch-assistant:model:other-model" and "No change-window record" in f["text"] for f in r["AI-06"]["findings"])
+        assert any("budget_exhausted" in f["text"] and f["basis"] == "denied_attempt" for f in r["AI-09"]["findings"])
+        assert res["reported_tokens_in_window"] == 1200 and "no token limit exists" in res["note"]
+        assert "AI-03:stale:grant-01" in [f["dedup_key"] for f in r["AI-03"]["findings"]]
+
+        # AI-16: two hours on, the heartbeat is stale and the open run has been quiet.
+        quiet = by_id(rules.evaluate(c, 24, now=later(120)))["AI-16"]
+        keys = [f["dedup_key"] for f in quiet["findings"]]
+        assert "AI-16:source:demo-collector" in keys and "AI-16:run:run-42" in keys
+        assert all("unobserved" in f["text"] for f in quiet["findings"])

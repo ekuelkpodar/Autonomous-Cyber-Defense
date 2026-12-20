@@ -1,0 +1,117 @@
+# AI governance programme: checkpoint
+
+Source request: "Autonomous Cyber Defense 2.0" implementation prompt (2026-12-20). This file is the
+continuation record for that work. Guide: [docs/ai-governance.md](../ai-governance.md). Decision:
+[ADR 0006](../decisions/0006-ai-action-authorization.md).
+
+## M0 Baseline (2026-12-20, before any change)
+
+- Branch `claude/nice-euler-o09tq9`, clean working tree, migration head 0021.
+- `make lint` passed. `make test`: 319 passed, 0 failed, 0 skipped (186 s). No pre-existing failure.
+- Architecture as in [docs/architecture.md](../architecture.md): FastAPI, PostgreSQL 16 with forced
+  row-level security as the system of record, Neo4j projection, outbox worker, React console.
+- Compatibility plan: add, do not change. New tables behind a new migration; a new package
+  (`packages/aigov`) that the existing policy engine, detection and agent gateway do not import; one new
+  registered action; default mode `OBSERVE`, in which existing flows behave as before.
+- Risks named at the start: the request is far larger than one session; no agent runtime, sensor or
+  sibling repository is available, so everything is fixture-level; role names in the request do not exist here.
+
+## Milestone status
+
+| Milestone | Status | Evidence |
+|---|---|---|
+| M0 Baseline | done | this section |
+| M1 Freight demonstration | done on synthetic data | `make demo-ai`; `tests/test_ai_governance.py`; browser steps "AI activity: ..." in `tests/e2e/flow.mjs` |
+| M2 Authorization | mostly done | delegation chain, budgets, reviews, manifest pinning, modes, local demo tool, all tested. Open: machine credential and signer (D-13), policy history |
+| M3 AI data security | not started | |
+| M4 Monitoring | partly done | event import, coverage and read-only evaluation of ten of sixteen rules (`packages/aigov/rules.py`, `tests/test_ai_rules.py`). Open: six rules without inputs, baselines, labelled evaluation, case correlation |
+| M5 Resilience | not started | the pause what-if reuses the existing service-dependency simulation |
+| M6 Governance | not started | |
+| M7 Release review | not started | |
+
+## Implemented paths
+
+- `migrations/versions/0022_ai_governance.py`: ten tenant tables, RLS forced, FK indexes, append-only grants.
+- `packages/aigov/decide.py` (pure decision), `contracts.py` (strict inputs), `service.py` (resolve facts,
+  evaluate, budgets, reviews, events, run view, coverage), `demo.py` (freight scenario).
+- `packages/aigov/rules.py`: sixteen rule records and their read-only evaluation.
+- `apps/api/routes/ai.py`: 19 routes. `apps/web/src/pages7.tsx`: AI activity page.
+- `scripts/seed_ai_demo.py`, `make demo-ai`, `fixtures/synthetic/freight_inventory.json`.
+- Existing files touched: `apps/api/main.py`, `apps/api/settings.py` (mode), `packages/policy/engine.py`
+  (three permissions), `packages/policy/registry.py` (action `pause_agent_workflow_review`, registry 2026.12.2),
+  `packages/workflows/plans.py` (service impact for the new action), `packages/core/provision.py`,
+  `scripts/e2e.sh`, `scripts/e2e_prepare.py`, `tests/test_isolation.py`, `tests/e2e/flow.mjs`.
+
+## Traceability
+
+| Threat | Event source | Control | Rule | Test | Console view | Limitation | Owner |
+|---|---|---|---|---|---|---|---|
+| Restricted data sent to an unapproved destination | proposal to `POST /ai/decisions` | deny on classification and destination facts | AI-04 (alert from the decision) | `test_freight_scenario_decides_every_case_*`, `test_policy_table` | AI activity, Decisions; Alert triage | decides only what is sent to it | unassigned |
+| Tool used outside the delegated task | proposal | effective grant check | AI-02 (alert from the decision) | `test_policy_table` | Decisions | a denied attempt, not observed use | unassigned |
+| Injected instructions in a document | `document.retrieved` with `content_flags` | flags are never an input | none | `test_the_decision_does_not_depend_on_the_content_flag` | run timeline ("advisory") | no content inspection at all | unassigned |
+| Tool or model revision changed | proposal (reported version and digest) | pinning | AI-06 (shadow) | `test_revocation_and_a_changed_manifest_*` | Agents and tools | caller-reported values | unassigned |
+| Approval reuse | review | digest binding, single use, re-evaluation | none | `test_review_releases_one_identical_request_once_*` | Reviews | four-hour expiry is a default, not an owner decision | unassigned |
+| Budget overrun | proposal | atomic reservation | AI-09 (shadow) | `test_concurrent_requests_at_the_last_budget_unit_*` | Decisions, Delegations | counts calls only: no token or cost budget | unassigned |
+| Action after a denial, by another route | `tool.result_observed` | none: stated as a gap | AI-10 (shadow) | `test_run_view_separates_*` | run "What the record does not show" | needs a sensor that reports results | unassigned |
+| Collector silent | `sensor.heartbeat` | coverage state | AI-16 (shadow) | `test_run_view_separates_*` | Coverage | 15-minute threshold is a default | unassigned |
+| Cross-tenant read | any | RLS on all ten tables | none | `test_two_tenants_with_identical_external_ids_*`, `test_isolation.py` | all | graph and retrieval do not hold AI records yet | unassigned |
+
+"Owner: unassigned" is literal: no person has accepted any of these.
+
+## Mandatory cases from the request, and where each stands
+
+| Case | State |
+|---|---|
+| Two tenants with identical external ids: API, review queue | tested |
+| The same for graph, retrieval, background jobs, caches, exports | not applicable yet: AI records are in none of them |
+| Nested grants, cycles, expiry boundary, immediate revocation | tested |
+| Concurrent review changes | version conflict tested; two reviewers racing not tested |
+| Changed manifest, changed destination, stale policy, reused approval cannot trigger a local action | tested |
+| Missing signer | not built (D-13) |
+| Classifier misses the marker, data policy still denies | tested (flag present or absent, same decision) |
+| Harmless similar text does not become an incident | tested (`test_the_decision_does_not_depend_on_the_content_flag`) |
+| Citation and cached-answer cases | existing retrieval tests only; nothing AI-specific |
+| Duplicate event, conflicting id | tested |
+| Reordered traces, failed outbox consumer retry | reorder: timeline sorts by time, not tested with a decision; AI import uses no outbox |
+| Canary values in ingestion and audit | tested for event import and quarantine; not for model calls |
+| Database outage fails closed | tested (503 `UNAVAILABLE`) |
+| Disconnected sensor is explicit | tested (coverage state, run gaps) |
+| Simulation approval cannot reach an execution state | existing T11/T14 tests; the new action is R2 simulation-only |
+| Local demo tools cannot reach the network | source check in a test; no sandbox |
+| Existing flows pass with the feature disabled | the whole previous suite runs in `OBSERVE` |
+
+## Pilot targets
+
+| Target | State |
+|---|---|
+| All deterministic prohibited fixture cases denied | met on fixtures (39-row table, 9-case scenario) |
+| Zero isolation failures | met in the tests that exist |
+| Audit linkage for local actions, no duplicate effects | met: unique effect per request, audit entry per decision |
+| Precision at least 90%, recall at least 85% | **unverified**: no labelled set exists |
+| p95 authorization under 100 ms | **unverified**: not measured |
+| p95 ingestion to alert under 10 s | **unverified**: not measured |
+
+## Open decisions (no approval is assumed)
+
+- D-13: machine credential and role for agent runtimes and collectors; signed event batches.
+- Review expiry (four hours), decision validity (five minutes), heartbeat threshold (15 minutes): defaults I chose.
+- Whether a denial should raise an alert for reasons other than the two mapped today.
+- Retention for the `ai_` tables: none is set, and the retention job does not touch them.
+- D-9, D-11, D-12 and graph weights: untouched, as instructed.
+
+## Next precise task
+
+Continue at the first unmet criterion, in this order. Verify the working tree first; do not re-create anything above.
+
+1. M4: rolling baselines for usage and denial counts (sufficient history, zero variance, cold start), then
+   case correlation by run and request. Keep destination history (a revision table) so AI-01 and a replay
+   against an earlier policy can be decided instead of reported as undecided.
+2. M3: retrieval permissions (`/ai/retrieval`), memory revisions with provenance (`/ai/memory`),
+   supply-chain version records (`/ai/supply-chain`); then rules AI-05, AI-07, AI-08.
+3. M5: project agents, tools and delegations into the graph (new `PROJECTION_VERSION`, tenant-bound
+   templates) and the ontology (new `MAPPING_VERSION`); identity layer from existing identity records;
+   scoped snapshots for comparison over time.
+4. M6: specialist registry, framework reference records (verify licences first; bundle nothing unverified),
+   sixteen sector profiles labelled as templates, read-only integration contracts with fixture adapters.
+5. M7: measure authorization latency and ingestion-to-alert with `scripts/perf_baseline.py`; migration check
+   on a clean database; capability matrix review.

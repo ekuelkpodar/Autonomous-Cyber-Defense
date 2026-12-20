@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
 from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
-from packages.aigov import decide, service
+from packages.aigov import decide, rules, service
 from packages.aigov.contracts import AiEventBatch, AiInventoryImport, AiReviewDecision, ProposalIn
 from packages.core.db import one, plain, rows
 
@@ -113,7 +113,9 @@ def import_events(body: AiEventBatch, ctx: Ctx = Depends(get_ctx, scope="functio
 def list_runs(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None):
     ctx.require("tenant.read")
     return paginate(ctx.conn, """SELECT r.*, (SELECT count(*) FROM ai_decisions d WHERE d.run_ref = r.external_id) AS decisions,
-                                   (SELECT count(*) FROM ai_decisions d WHERE d.run_ref = r.external_id AND d.outcome = 'DENY') AS denied
+                                   (SELECT count(*) FROM ai_decisions d WHERE d.run_ref = r.external_id AND d.outcome = 'DENY') AS denied,
+                                   (SELECT count(*) FROM ai_events e WHERE e.run_ref = r.external_id) AS events,
+                                   (SELECT max(e.occurred_at) FROM ai_events e WHERE e.run_ref = r.external_id) AS last_event_at
                                  FROM ai_runs r WHERE true""", {}, limit, cursor, alias="r")
 
 
@@ -179,3 +181,16 @@ def review(review_id: str, body: AiReviewDecision, ctx: Ctx = Depends(get_ctx, s
 def coverage(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
     return service.coverage(ctx.conn)
+
+
+@router.get("/ai/rules")
+def rule_catalog(ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("reference.read")
+    return rules.catalog()
+
+
+@router.get("/ai/rules/evaluate")
+def rule_evaluate(ctx: Ctx = Depends(get_ctx, scope="function"), hours: int = Query(24, ge=1, le=168)):
+    """Every AI rule over the last hours, read-only. Candidates for a person; nothing is written."""
+    ctx.require("tenant.read")
+    return plain(rules.evaluate(ctx.conn, hours))
