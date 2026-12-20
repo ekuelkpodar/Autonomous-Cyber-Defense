@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 COMPOSE=${COMPOSE:-docker compose -f infra/docker-compose.yml}
 BASE=http://127.0.0.1:8000
 export ACIP_RATE_LIMIT_PER_MINUTE=100000   # one browser run makes more requests than the default allows per minute
+export ACIP_AI_GATEWAY_MODE=LOCAL_ENFORCE    # the browser test exercises the local demo tool; the stack is removed afterwards
 TMP=$(mktemp -d)
 finish() {
   code=$?

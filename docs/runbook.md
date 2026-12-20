@@ -117,6 +117,10 @@ make demo COMPOSE="docker compose -f infra/docker-compose.yml -f compose.proxy.y
 
 Without a proxy nothing changes: the secret is optional and `make demo` works as is.
 
+`make demo-test` takes the same override: `COMPOSE="docker compose -f infra/docker-compose.yml -f compose.proxy.yml" ./scripts/compose_e2e.sh`.
+The script starts its stack with `ACIP_AI_GATEWAY_MODE=LOCAL_ENFORCE`, because the browser test exercises the
+in-process demo tool; the stack is removed afterwards. `make demo` itself stays in `OBSERVE` unless you set the variable.
+
 ## Reference feeds
 
 | Feed | Bundled data | Live mode (`ACIP_ALLOW_LIVE_FEEDS=true`) |

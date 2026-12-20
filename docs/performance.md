@@ -469,6 +469,29 @@ When the log is longer than the window and nothing is wrong, the reply is `ok: n
 the chain was not rehashed to the end in this request, and that is not a pass. A problem is reported
 whatever the window left unchecked.
 
+## Re-run after the AI governance work (2026-12-20)
+
+One run of `make perf` on a new scratch database at migration 0027, same machine class and dataset size
+(10,000 assets, 100,000 events), after the AI governance tables, routes and console views were added.
+None of the AI routes is in this baseline; their latency is in docs/ai-governance.md.
+
+| Step or request | This run |
+|---|---|
+| Inventory import / worker afterwards | 2.8 s / 9.8 s |
+| Event import (100,000) / worker afterwards | 20.6 s (about 4,850 events per second) / 10.5 s |
+| Worker after one asset change | 0.13 s |
+| `GET /overview` p95 | 38 ms |
+| `GET /assets` page 1 / with `q=` p95 | 22 ms / 33 ms |
+| `GET /events` page 1 / with `q=` p95 | 16 ms / 71 ms |
+| `GET /alerts`, `GET /findings`, `GET /risk/assessments` p95 | 22 ms, 20 ms, 22 ms |
+| Graph neighborhood, 2 hops / 3 hops / service 5 hops limit 500, p95 | 41 ms / 41 ms / 121 ms |
+| `GET /audit` page 1 / `GET /audit/verify` p95 | 21 ms / 31 ms |
+| Assistant answer: one identifier / common word / no match, p95 | 155 ms / 100 ms / 101 ms |
+
+Read against the earlier sections, nothing here is slower in a way one run can establish: the differences are
+within what separate runs on this machine have shown before. It is one run, single client, and says nothing
+about concurrent load, which was not repeated.
+
 ## What this does not show
 
 - A realistic deployment: clients on other machines, several tenants competing, longer runs, or

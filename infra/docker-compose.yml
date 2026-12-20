@@ -43,6 +43,8 @@ services:
       ACIP_INLINE_WORKER: "true"
       ACIP_RETENTION_SCHEDULE: ${ACIP_RETENTION_SCHEDULE:-off}
       ACIP_RATE_LIMIT_PER_MINUTE: ${ACIP_RATE_LIMIT_PER_MINUTE:-600}
+      # OBSERVE unless set: proposed AI actions are not evaluated. LOCAL_ENFORCE only reaches the in-process demo tool.
+      ACIP_AI_GATEWAY_MODE: ${ACIP_AI_GATEWAY_MODE:-OBSERVE}
     # Migrations create the non-owner application role, so they run before the server starts.
     command: ["sh", "-c", "python -m alembic upgrade head && python -m uvicorn apps.api.main:app --host 0.0.0.0 --port 8000"]
     depends_on: {db: {condition: service_healthy}, graph: {condition: service_healthy}}

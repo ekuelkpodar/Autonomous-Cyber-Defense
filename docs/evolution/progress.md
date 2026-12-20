@@ -562,3 +562,13 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Thin by necessity and labelled so: cloud (no cloud inventory), identity (use exists only as counts), threat
   references (no AI threat feed), agent activity (no cost data, no drawn waterfall).
 - Not checked: narrow screens and keyboard-only use of the new views.
+
+## 35. Container demo test and performance baseline re-run (2026-12-20)
+
+- `make demo-test` first failed twice: the image build could not verify TLS behind this environment's proxy (the
+  runbook's override with the proxy CA fixed that, kept outside the repository), then the browser test's AI step
+  timed out because the container ran in `OBSERVE`. `infra/docker-compose.yml` now passes `ACIP_AI_GATEWAY_MODE`
+  through (default `OBSERVE`) and `scripts/compose_e2e.sh` sets `LOCAL_ENFORCE` for its own stack. Third run: passed.
+  This step had not been run in a container since the AI work began, so it had been failing unnoticed.
+- `make perf` on a scratch database at migration 0027: figures in docs/performance.md, no regression one run can show.
+- Not repeated: `make load-test`, the restore drill.

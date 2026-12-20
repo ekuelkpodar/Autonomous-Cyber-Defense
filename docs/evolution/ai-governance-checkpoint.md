@@ -117,4 +117,4 @@ Continue at the first unmet criterion, in this order. Verify the working tree fi
 4. M7 done as far as it can be here: all 25 migrations applied to an empty database (version 0025, 65 tables, 55
    with forced row-level security); `scripts/ai_perf.py` measured (see the guide: the 100 ms p95 target is met except with 8 threads in one process); subcapability table reviewed, every row fixture-only
    or planned. The slow concurrent result was the single Python process: with 8 worker processes p95 is 41 to 61 ms; the
-   per-tenant audit lock costs a few ms. Open: `make demo-test` and `make perf` were not re-run.
+   per-tenant audit lock costs a few ms. `make demo-test` and `make perf` re-run on 2026-12-20 (progress 35): both pass after the container was given the gateway mode for its test stack.
