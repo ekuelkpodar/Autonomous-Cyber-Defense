@@ -640,3 +640,11 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Console: the cloud view lists accounts, identifiers and imported files and has an import form.
 - Not built: links to agents or assets, graph or RDF projection, any rule over cloud records. No file from a real
   cloud command has been read; the bundled listings are synthetic.
+
+## 43. Person-declared links between agents and cloud identifiers (2026-12-20)
+
+- Migration 0029: `ai_cloud_links`. The application role can insert a row and set only its withdrawal columns.
+- `packages/aigov/cloud.py`: `declare_link`, `withdraw_link`, `links`. A link is one person's statement ("runs on",
+  "uses"); what its resource and agent look like now is derived on read, including "not in the newest export".
+- Console: the cloud view lists the links of the selected account and has a form to record or withdraw one.
+- Not built: observed or suggested links, links to tools or assets, graph or RDF projection, second-person acceptance.

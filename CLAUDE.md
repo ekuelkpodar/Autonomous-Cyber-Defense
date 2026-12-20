@@ -163,6 +163,8 @@
   field allow-list (identifier, account, type, region, the one named owner tag), never store the file, never delete a resource a
   later export lacks, never let an older export overwrite a newer one, and word it as an inventory with its stated age, never as
   coverage. `ai_cloud_imports` is append-only. The AI type list is the maintainers' own: keep it labelled so.
+  A cloud link (`ai_cloud_links`) is one person's statement: never derive or suggest one from a name, tag or type, never word it as
+  observed or as use, withdraw instead of deleting, and let no decision, rule, score or projection read it without an owner decision.
 - SPDX 3 AI reader (`packages/aigov/spdx_ai.py`): same rules as the ML-BOM reader; the `@context` is compared as text and
   never fetched, `validated` stays `None`, and no `ai_*` text or assessment field is read without an owner decision.
 - ML-BOM reader (`packages/aigov/mlbom.py`): pure, allow-listed metadata from an operator-supplied document; never

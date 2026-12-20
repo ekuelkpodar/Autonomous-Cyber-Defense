@@ -331,7 +331,7 @@ function Cloud({ me }: { me: Me }) {
                 { h: "Data", r: (a: any) => <Label v={a.data_label} /> },
                 { h: "What the listing leaves out", r: (a: any) => <span className="small">{a.gap}</span>, w: "26%" },
               ]} />
-              {sel && <CloudResources key={sel.id} provider={sel.provider} account={sel.account_ref} />}
+              {sel && <CloudResources key={sel.id} provider={sel.provider} account={sel.account_ref} can={can} />}
               <h3>Imported files</h3>
               <Table caption="Imported cloud listings" rows={d.imports} cols={[
                 { h: "Imported", r: (i: any) => when(i.imported_at) }, { h: "Format", r: (i: any) => i.format },
@@ -361,7 +361,55 @@ function Cloud({ me }: { me: Me }) {
   );
 }
 
-function CloudResources({ provider, account }: { provider: string; account: string }) {
+const RELATIONS: Record<string, string> = { runs_on: "is said to run on", uses: "is said to use" };
+
+function CloudLinks({ provider, account, resources, can }: { provider: string; account: string; resources: any[]; can: boolean }) {
+  const q = useFetch("/ai/cloud/links");
+  const agents = useFetch("/ai/assets?limit=100");
+  const act = useAction();
+  const [res, setRes] = useState("");
+  const [agent, setAgent] = useState("");
+  const [rel, setRel] = useState("runs_on");
+  const declare = () => act.run(async () => {
+    if (!res || !agent) throw { code: "missing", message: "Choose an identifier and an agent first." };
+    await api("/ai/cloud/links", { method: "POST", body: { resource_id: res, agent_id: agent, relation: rel } });
+    q.reload();
+    return "Recorded as your statement. Nothing was checked against the cloud account.";
+  });
+  const withdraw = (id: string) => act.run(async () => { await api(`/ai/cloud/links/${id}/withdraw`, { method: "POST", body: {} }); q.reload(); return "Link withdrawn. The record of who declared it is kept."; });
+  return (
+    <div data-testid="cloud-links">
+      <h3>Agents a person linked to these identifiers</h3>
+      <Async q={q}>{(d) => {
+        const mine = d.items.filter((l: any) => l.provider === provider && l.account_ref === account);
+        return (
+          <>
+            <p className="muted small">{d.note}</p>
+            {mine.length === 0 ? <p className="muted">No link has been declared for this account.{d.items.length >= d.limit ? ` Only the newest ${d.limit} links are read.` : ""}</p>
+              : <Table caption="Declared links between agents and the selected account's identifiers" rows={mine} cols={[
+                { h: "Agent", r: (l: any) => <>{l.agent_name}<div className="small"><code>{l.agent_external_id}</code>, {l.agent_status}</div></> },
+                { h: "Statement", r: (l: any) => RELATIONS[l.relation] ?? l.relation },
+                { h: "Identifier", r: (l: any) => <><code>{l.resource_identifier}</code>{l.resource_not_in_newest_export && <div className="small">Not in the newest export of this account</div>}</>, w: "34%" },
+                { h: "Declared", r: (l: any) => when(l.declared_at) },
+                { h: "State", r: (l: any) => l.state === "withdrawn" ? `Withdrawn ${when(l.withdrawn_at)}` : "Standing (declared, not observed)" },
+                { h: "Data", r: (l: any) => <Label v={l.data_label} /> },
+                ...(can ? [{ h: "Action", r: (l: any) => l.state === "standing" ? <button disabled={act.busy} onClick={() => withdraw(l.id)}>Withdraw</button> : "None" }] : []),
+              ]} />}
+          </>
+        );
+      }}</Async>
+      {can && <div className="filters">
+        <label>Identifier to link<select value={res} onChange={(e) => setRes(e.target.value)}><option value="">Choose</option>{resources.map((r: any) => <option key={r.id} value={r.id}>{r.resource_type}: {short(r.resource_id, 60)}</option>)}</select></label>
+        <label>Registered agent<select value={agent} onChange={(e) => setAgent(e.target.value)}><option value="">Choose</option>{(agents.data?.items ?? []).map((a: any) => <option key={a.id} value={a.id}>{a.name} ({a.external_id})</option>)}</select></label>
+        <label>Your statement<select value={rel} onChange={(e) => setRel(e.target.value)}><option value="runs_on">The agent runs on it</option><option value="uses">The agent uses it</option></select></label>
+        <button disabled={act.busy} onClick={declare}>Record link</button>
+      </div>}
+      {act.status}
+    </div>
+  );
+}
+
+function CloudResources({ provider, account, can }: { provider: string; account: string; can: boolean }) {
   const q = useFetch(`/ai/cloud/resources?limit=100&provider=${encodeURIComponent(provider)}&account=${encodeURIComponent(account)}`);
   return (
     <Async q={q} empty="No identifier is on record for this account.">{(d) => (
@@ -374,6 +422,7 @@ function CloudResources({ provider, account }: { provider: string; account: stri
           { h: "Last listed, as stated", r: (r: any) => <>{when(r.last_exported_at)}{r.not_in_newest_export && <div className="small">Not in the newest export of this account</div>}</> },
         ]} />
         {d.next_cursor && <p className="muted small">More identifiers exist than the 100 shown.</p>}
+        <CloudLinks provider={provider} account={account} resources={d.items} can={can} />
       </section>
     )}</Async>
   );

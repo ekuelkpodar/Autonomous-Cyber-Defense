@@ -237,6 +237,13 @@ class MlBomIn(Strict):
     document: dict[str, Any]
 
 
+class CloudLinkIn(Strict):
+    """A person's statement that an agent runs on, or uses, a listed cloud resource."""
+    resource_id: uuid.UUID
+    agent_id: uuid.UUID
+    relation: Literal["runs_on", "uses"]
+
+
 class CloudExportIn(Strict):
     """An operator-supplied cloud listing. ``exported_at`` is the operator's statement of when it was taken."""
     format: Literal["aws-tagging", "azure-resources", "gcp-assets"]

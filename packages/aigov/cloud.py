@@ -222,6 +222,67 @@ def import_export(conn: Connection, tenant_id: str, actor_id: str | None, *, fmt
             "exported_at": exported_at, "data_label": data_label, "owner_tag": owner_tag, **out}
 
 
+class CloudLinkError(Exception):
+    def __init__(self, status: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status, self.code, self.message = status, code, message
+
+
+LINK_NOTE = ("Each link is a statement a named person recorded here: that the agent runs on, or uses, the listed resource. Nothing "
+             "derived it from a name, tag or type, nothing observed it, and it was not checked against the cloud account. A link "
+             "is not evidence that the agent used the resource, and no decision, rule or score reads it.")
+
+_LINKS = """
+    SELECT l.id, l.created_at AS declared_at, l.declared_by, l.relation, l.withdrawn_at, l.withdrawn_by,
+           l.agent_id, g.external_id AS agent_external_id, g.name AS agent_name, g.status AS agent_status,
+           l.resource_id, r.provider, r.account_ref, r.resource_id AS resource_identifier, r.resource_type, r.owner AS resource_owner,
+           r.last_exported_at AS resource_last_exported_at,
+           r.last_exported_at < (SELECT max(o.last_exported_at) FROM ai_cloud_resources o
+                                 WHERE o.provider = r.provider AND o.account_ref = r.account_ref) AS resource_not_in_newest_export,
+           CASE WHEN g.data_label = 'synthetic' OR r.data_label = 'synthetic' THEN 'synthetic' ELSE 'imported' END AS data_label
+    FROM ai_cloud_links l JOIN ai_agents g ON g.id = l.agent_id JOIN ai_cloud_resources r ON r.id = l.resource_id
+    WHERE (CAST(:r AS uuid) IS NULL OR l.resource_id = :r) AND (CAST(:a AS uuid) IS NULL OR l.agent_id = :a)
+    ORDER BY l.seq DESC LIMIT 200"""
+
+
+def links(conn: Connection, *, resource_id: str | None = None, agent_id: str | None = None) -> dict[str, Any]:
+    """Declared links, newest first, standing and withdrawn. What each one's resource and agent look like now is derived on read."""
+    items = rows(conn, _LINKS, r=resource_id, a=agent_id)
+    for x in items:
+        x["state"] = "withdrawn" if x["withdrawn_at"] else "standing"
+        x["assertion"] = "declared"
+    return {"items": items, "standing": sum(1 for x in items if x["state"] == "standing"), "limit": 200, "note": LINK_NOTE}
+
+
+def declare_link(conn: Connection, tenant_id: str, actor_id: str | None, *, resource_id: str, agent_id: str, relation: str) -> dict[str, Any]:
+    """Record a person's statement. Both records must exist in this tenant; one standing link per resource, agent and relation."""
+    if not one(conn, "SELECT id FROM ai_cloud_resources WHERE id = :i", i=resource_id):
+        raise CloudLinkError(404, "not_found", "No such cloud resource identifier.")
+    if not one(conn, "SELECT id FROM ai_agents WHERE id = :i", i=agent_id):
+        raise CloudLinkError(404, "not_found", "No such AI agent.")
+    if one(conn, "SELECT id FROM ai_cloud_links WHERE resource_id = :r AND agent_id = :a AND relation = :k AND withdrawn_at IS NULL",
+           r=resource_id, a=agent_id, k=relation):
+        raise CloudLinkError(409, "already_declared", "This link is already on record and has not been withdrawn.")
+    row = one(conn, """INSERT INTO ai_cloud_links (tenant_id, resource_id, agent_id, relation, declared_by)
+                       VALUES (:t, :r, :a, :k, :u) RETURNING id""", t=tenant_id, r=resource_id, a=agent_id, k=relation, u=actor_id) or {}
+    audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.cloud.link.declare", object_type="ai_cloud_link", object_id=str(row["id"]),
+          after={"resource_id": resource_id, "agent_id": agent_id, "relation": relation})
+    return {"id": str(row["id"]), "state": "standing", "assertion": "declared", "note": LINK_NOTE}
+
+
+def withdraw_link(conn: Connection, tenant_id: str, actor_id: str | None, link_id: str) -> dict[str, Any]:
+    """Mark a link withdrawn. The row stays: who declared it and when is not rewritten."""
+    row = one(conn, "SELECT id, withdrawn_at FROM ai_cloud_links WHERE id = :i", i=link_id)
+    if not row:
+        raise CloudLinkError(404, "not_found", "No such link.")
+    if row["withdrawn_at"]:
+        raise CloudLinkError(409, "already_withdrawn", "This link was already withdrawn.")
+    one(conn, "UPDATE ai_cloud_links SET withdrawn_at = now(), withdrawn_by = :u WHERE id = :i AND withdrawn_at IS NULL RETURNING id",
+        u=actor_id, i=link_id)
+    audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.cloud.link.withdraw", object_type="ai_cloud_link", object_id=link_id)
+    return {"id": link_id, "state": "withdrawn"}
+
+
 def _ai_match_sql() -> str:
     """Constant SQL for the named type rule, built from the constants above only."""
     parts = []
@@ -257,7 +318,9 @@ def view(conn: Connection) -> dict[str, Any]:
         a["gap"] = GAPS[a["provider"]]
     imports = rows(conn, """SELECT id, provider, format, file_sha256, exported_at, created_at AS imported_at, data_label, owner_tag,
                                    recorded, rejected, skipped FROM ai_cloud_imports ORDER BY seq DESC LIMIT 20""")
+    standing = one(conn, "SELECT count(*) AS n FROM ai_cloud_links WHERE withdrawn_at IS NULL") or {"n": 0}
     return {"reader_version": READER_VERSION, "accounts": accounts, "imports": imports,
+            "links": {"standing": standing["n"], "note": LINK_NOTE},
             "totals": {"accounts": len(accounts), "resources": sum(a["resources"] for a in accounts),
                        "without_owner": sum(a["without_owner"] for a in accounts),
                        "type_on_ai_list": sum(a["type_on_ai_list"] for a in accounts),

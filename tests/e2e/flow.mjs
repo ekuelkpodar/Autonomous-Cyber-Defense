@@ -403,9 +403,19 @@ try {
   await page.getByTestId("cloud-note").getByText(/an inventory, not coverage/).waitFor();
   await page.getByTestId("cloud-age-aws").first().getByText(/days ago/).waitFor();
   await page.getByRole("row", { name: /000000000000/ }).click();
-  await page.getByTestId("cloud-resources").getByText("bedrock:agent").waitFor();
+  await page.getByTestId("cloud-resources").getByRole("cell", { name: "bedrock:agent", exact: true }).waitFor();
   await page.getByTestId("cloud-resources").getByText("Not stated").first().waitFor();
+  // A link between an agent and an identifier is a person's statement: recorded as declared, then withdrawn, never removed.
+  const links = page.getByTestId("cloud-links");
+  await links.getByText(/No link has been declared for this account/).waitFor();
+  await links.getByLabel("Identifier to link").selectOption({ index: 1 });
+  await links.getByLabel("Registered agent").selectOption({ index: 1 });
+  await links.getByRole("button", { name: "Record link" }).click();
+  await links.getByText(/Recorded as your statement/).waitFor();
+  await links.getByText("Standing (declared, not observed)").waitFor();
   await shot("18-ai-cloud");
+  await links.getByRole("button", { name: "Withdraw" }).click();
+  await links.getByText(/^Withdrawn /).waitFor();
   await page.getByText(/a quiet source is a gap, not a clean result/).waitFor();
   await page.getByRole("tab", { name: "AI security queue" }).click();
   await page.getByRole("tab", { name: "Rules (shadow)" }).click();

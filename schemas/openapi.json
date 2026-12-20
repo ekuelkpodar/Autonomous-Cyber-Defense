@@ -446,6 +446,37 @@
     "title": "CloudExportIn",
     "type": "object"
    },
+   "CloudLinkIn": {
+    "additionalProperties": false,
+    "description": "A person's statement that an agent runs on, or uses, a listed cloud resource.",
+    "properties": {
+     "agent_id": {
+      "format": "uuid",
+      "title": "Agent Id",
+      "type": "string"
+     },
+     "relation": {
+      "enum": [
+       "runs_on",
+       "uses"
+      ],
+      "title": "Relation",
+      "type": "string"
+     },
+     "resource_id": {
+      "format": "uuid",
+      "title": "Resource Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "resource_id",
+     "agent_id",
+     "relation"
+    ],
+    "title": "CloudLinkIn",
+    "type": "object"
+   },
    "ComplianceImport": {
     "additionalProperties": false,
     "description": "One control catalog (a framework at one version) and the obligations that point at it.",
@@ -3691,6 +3722,151 @@
      }
     },
     "summary": "Cloud Export Import",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
+  "/api/v1/ai/cloud/links": {
+   "get": {
+    "description": "Links a person declared between an agent and a listed cloud resource. Declared, never observed.",
+    "operationId": "cloud_links_api_v1_ai_cloud_links_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "resource_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Resource Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "agent_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Agent Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Cloud Links",
+    "tags": [
+     "ai-data-security"
+    ]
+   },
+   "post": {
+    "description": "Record a person's statement that an agent runs on, or uses, a listed cloud resource. Nothing is checked against the cloud.",
+    "operationId": "cloud_link_declare_api_v1_ai_cloud_links_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CloudLinkIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Cloud Link Declare",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
+  "/api/v1/ai/cloud/links/{link_id}/withdraw": {
+   "post": {
+    "operationId": "cloud_link_withdraw_api_v1_ai_cloud_links__link_id__withdraw_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "link_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Link Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Cloud Link Withdraw",
     "tags": [
      "ai-data-security"
     ]

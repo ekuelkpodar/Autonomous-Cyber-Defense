@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from packages.aigov import cloud
+from packages.aigov import cloud, demo
 from packages.core.db import scalar
 
 D = Path(__file__).parent.parent / "fixtures/synthetic/cloud"
@@ -120,3 +120,67 @@ def test_a_resource_missing_from_a_later_export_is_kept_and_an_older_export_neve
     assert again["bedrock:agent"]["owner"] == "platform-team (synthetic)"
     assert again["bedrock:agent"]["last_exported_at"] == items["bedrock:agent"]["last_exported_at"]
     assert again["sagemaker:endpoint"]["not_in_newest_export"] is True
+
+
+def _ids(tenant):
+    with tenant.conn() as c:
+        demo.seed_freight(c, tenant.id, tenant.users["analyst"], "OBSERVE")
+        agent = str(scalar(c, "SELECT id FROM ai_agents ORDER BY external_id LIMIT 1"))
+    resource = next(x["id"] for x in tenant.get("/ai/cloud/resources", params={"account": ACCOUNT}).json()["items"]
+                    if x["resource_type"] == "sagemaker:endpoint")
+    return agent, resource
+
+
+def test_a_link_between_an_agent_and_a_cloud_resource_is_a_persons_statement_that_can_only_be_withdrawn(tenant_a, tenant_b):
+    tenant_a.seed()
+    tenant_b.seed()
+    old, new = datetime.now(UTC) - timedelta(days=10), datetime.now(UTC) - timedelta(days=1)
+    assert _post(tenant_a, "aws-tagging", AWS, old, owner_tag="owner").status_code == 201
+    assert _post(tenant_b, "aws-tagging", AWS, old).status_code == 201
+    agent, resource = _ids(tenant_a)
+    # Importing listings and registering agents links nothing: no link is derived from a name, tag or type.
+    assert tenant_a.get("/ai/cloud/links").json()["items"] == [] and tenant_a.get("/ai/cloud").json()["links"]["standing"] == 0
+    body = {"resource_id": resource, "agent_id": agent, "relation": "runs_on"}
+    assert tenant_a.post("/ai/cloud/links", body, role="viewer").status_code == 403
+    assert tenant_a.post("/ai/cloud/links", {**body, "relation": "observed"}).status_code == 422
+    with tenant_a.conn() as c:
+        before = {t: scalar(c, f"SELECT count(*) FROM {t}") for t in ("ai_decisions", "alerts", "outbox")}
+    made = tenant_a.post("/ai/cloud/links", body)
+    assert made.status_code == 201, made.text
+    assert made.json()["assertion"] == "declared" and "nothing observed it" in made.json()["note"]
+    assert tenant_a.post("/ai/cloud/links", body).status_code == 409
+    assert tenant_a.post("/ai/cloud/links", {**body, "relation": "uses"}).status_code == 201
+    # A record of another tenant cannot be linked, and another tenant sees no link.
+    other_agent, other_resource = _ids(tenant_b)
+    assert tenant_a.post("/ai/cloud/links", {**body, "resource_id": other_resource}).status_code == 404
+    assert tenant_a.post("/ai/cloud/links", {**body, "agent_id": other_agent}).status_code == 404
+    assert tenant_b.get("/ai/cloud/links").json()["items"] == []
+    # A later export that no longer lists the resource leaves the link standing and says so next to it.
+    later = {"ResourceTagMappingList": [e for e in AWS["ResourceTagMappingList"] if "sagemaker" not in e["ResourceARN"]
+                                        and e["ResourceARN"].startswith("arn:")][:3]}
+    assert _post(tenant_a, "aws-tagging", later, new, owner_tag="owner").status_code == 201
+    out = tenant_a.get("/ai/cloud/links", params={"agent_id": agent}, role="viewer").json()
+    assert out["standing"] == 2 and all(x["state"] == "standing" and x["resource_not_in_newest_export"] is True for x in out["items"])
+    one_link = next(x for x in out["items"] if x["relation"] == "runs_on")
+    assert one_link["declared_by"] == tenant_a.users["analyst"] and one_link["resource_type"] == "sagemaker:endpoint"
+    assert one_link["agent_external_id"] and one_link["data_label"] == "synthetic"
+    assert tenant_a.get("/ai/cloud/links", params={"resource_id": other_resource}).json()["items"] == []
+    # Withdrawing keeps the row and who declared it; it cannot be withdrawn twice.
+    assert tenant_a.post(f"/ai/cloud/links/{one_link['id']}/withdraw", {}, role="viewer").status_code == 403
+    assert tenant_a.post(f"/ai/cloud/links/{one_link['id']}/withdraw", {}).status_code == 200
+    assert tenant_a.post(f"/ai/cloud/links/{one_link['id']}/withdraw", {}).status_code == 409
+    assert tenant_b.post(f"/ai/cloud/links/{one_link['id']}/withdraw", {}).status_code == 404
+    after = tenant_a.get("/ai/cloud/links").json()
+    gone = next(x for x in after["items"] if x["id"] == one_link["id"])
+    assert after["standing"] == 1 and gone["state"] == "withdrawn" and gone["declared_by"] == one_link["declared_by"]
+    assert gone["declared_at"] == one_link["declared_at"] and gone["withdrawn_by"] == tenant_a.users["analyst"]
+    # The same link can be declared again after a withdrawal.
+    assert tenant_a.post("/ai/cloud/links", body).status_code == 201
+    with tenant_a.conn() as c:
+        # Declaring a link writes no decision or alert and queues nothing: it is not projected into the graph.
+        assert before == {t: scalar(c, f"SELECT count(*) FROM {t}") for t in before}
+        assert scalar(c, "SELECT count(*) FROM audit_log WHERE action LIKE 'ai.cloud.link.%'") == 4
+        # The application role cannot rewrite or delete what was declared.
+        for sql in ("UPDATE ai_cloud_links SET relation = 'uses'", "UPDATE ai_cloud_links SET declared_by = NULL", "DELETE FROM ai_cloud_links"):
+            with pytest.raises(Exception, match="permission denied"), c.begin_nested():
+                c.exec_driver_sql(sql)

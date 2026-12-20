@@ -2,6 +2,8 @@
 
 Metadata only. No route here returns or accepts a document body, a memory text, a prompt or a model file.
 """
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, Query
 from pydantic import ValidationError
 
@@ -10,6 +12,7 @@ from packages.aigov import cloud, datasec, mlbom, service, spdx_ai, supply
 from packages.aigov.contracts import (
     AiReviewDecision,
     CloudExportIn,
+    CloudLinkIn,
     ComponentApproval,
     ComponentImport,
     DocumentImport,
@@ -214,3 +217,31 @@ def cloud_resources(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 
                                   FROM ai_cloud_resources
                                   WHERE (CAST(:p AS text) IS NULL OR provider = :p) AND (CAST(:a AS text) IS NULL OR account_ref = :a)""",  # noqa: S608
                     {"p": provider, "a": account[:200] if account else None}, limit, cursor)
+
+
+def _link(fn, *a, **kw):
+    try:
+        return plain(fn(*a, **kw))
+    except cloud.CloudLinkError as e:
+        raise ApiError(e.status, e.code, e.message) from None
+
+
+@router.get("/ai/cloud/links")
+def cloud_links(ctx: Ctx = Depends(get_ctx, scope="function"), resource_id: UUID | None = None, agent_id: UUID | None = None):
+    """Links a person declared between an agent and a listed cloud resource. Declared, never observed."""
+    ctx.require("tenant.read")
+    return plain(cloud.links(ctx.conn, resource_id=str(resource_id) if resource_id else None, agent_id=str(agent_id) if agent_id else None))
+
+
+@router.post("/ai/cloud/links", status_code=201)
+def cloud_link_declare(body: CloudLinkIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Record a person's statement that an agent runs on, or uses, a listed cloud resource. Nothing is checked against the cloud."""
+    ctx.require("ai.inventory.write")
+    return _link(cloud.declare_link, ctx.conn, ctx.tenant_id, ctx.user_id, resource_id=str(body.resource_id), agent_id=str(body.agent_id),
+                 relation=body.relation)
+
+
+@router.post("/ai/cloud/links/{link_id}/withdraw")
+def cloud_link_withdraw(link_id: UUID, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("ai.inventory.write")
+    return _link(cloud.withdraw_link, ctx.conn, ctx.tenant_id, ctx.user_id, str(link_id))
