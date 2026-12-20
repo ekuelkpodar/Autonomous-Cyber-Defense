@@ -4,7 +4,7 @@ Everything a caller sends is a claim. Tenant, collector, ingestion time, classif
 and the applicable policy are set or resolved by the server and are not fields here.
 """
 import uuid
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, Field, StringConstraints, field_validator
 
@@ -228,6 +228,20 @@ class ComponentIn(Strict):
 class ComponentImport(Strict):
     data_label: Label
     components: list[ComponentIn] = Field(min_length=1, max_length=500)
+
+
+class MlBomIn(Strict):
+    """An operator-supplied CycloneDX JSON document. Only its machine-learning components are read."""
+    data_label: Label
+    document: dict[str, Any]
+
+
+class LinkReviewIn(Strict):
+    rule: Annotated[str, StringConstraints(min_length=1, max_length=50)]
+    framework: Annotated[str, StringConstraints(min_length=1, max_length=100)]
+    item: Annotated[str, StringConstraints(min_length=1, max_length=100)]
+    decision: Literal["accepted", "rejected"]
+    reason: Annotated[str, StringConstraints(min_length=10, max_length=500)]
 
 
 class ComponentApproval(Strict):

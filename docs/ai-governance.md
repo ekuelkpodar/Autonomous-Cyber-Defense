@@ -218,7 +218,21 @@ derives the open points on every read: not approved, digest changed since approv
 missing, training provenance unknown, no or stale evaluation (180 days), and which registered agents use it. An
 approval is given by someone other than the importer, for one version and one digest. `digest_basis` is always
 `declared`: nothing is verified against an artifact. A component can name the `bom-ref` of an SBOM component
-already imported; the CycloneDX and SPDX parsers themselves are unchanged and do not read ML-BOM fields.
+already imported. The CycloneDX and SPDX parsers are unchanged.
+
+`POST /ai/supply-chain/ml-bom` takes an operator-supplied CycloneDX JSON document (1.4 to 1.6) and records its
+`machine-learning-model` and `data` components as pending components (`packages/aigov/mlbom.py`,
+`ml-bom-reader-1.0`). It reads name, version, supplier name, the stated SHA-256, the first licence identifier, the
+bom-ref, and which listed datasets a model card refers to. It does not read performance figures, considerations or
+any other model-card text, and takes no training provenance or evaluation date from the card. Every component is
+accounted for: recorded, rejected with a reason (no version, two different hashes, unusable identifier, listed
+twice) or counted as not machine-learning. The document is not stored and nothing is fetched or opened. SPDX 3 AI
+profiles are not read. The bundled example `fixtures/synthetic/demo_ml_bom.cdx.json` is synthetic.
+
+`GET /ai/documents/{id}/history` shows how a document's access rule changed (`ai_document_revisions`, migration
+0027, append-only, written only when the rule differs from its last revision) and the recorded retrieval checks
+that named the document, with the stored reason of each refusal. It looks through the newest 2,000 checks and says
+so when there are more. A check records that access was asked for; it is not a record that a document was read.
 
 **Providers.** `GET /ai/vendors` sets the approved inventory against what collectors reported (the optional
 `provider_ref` on an event) in four lists that are never merged: approved deployments, reported and matching,
@@ -289,7 +303,8 @@ Open http://127.0.0.1:8000 and sign in to tenant `freight-a` as `analyst@freight
 | Memory as reviewed, expiring, append-only revisions that can be restored | fixture-only | `test_memory_is_a_proposal_until_a_second_person_approves_*` |
 | AI component records with approval pinned to a digest; provider view | fixture-only | `test_a_component_approval_is_pinned_*`, `test_vendor_view_*` |
 | Structured claim check for the assistant (record, field, value, revision; unrelated citation withheld; conflicts flagged) | fixture-only; compares with stored records, not truth | `tests/test_retrieval.py` |
-| ML-BOM parsing; document access history | planned | none |
+| ML-BOM reading: machine-learning components of an operator-supplied CycloneDX document, metadata only | fixture-only; SPDX 3 AI profile not read | `tests/test_ai_mlbom.py` |
+| Document access history: rule revisions and the checks that named a document | fixture-only; a check is not a read | `test_a_documents_access_rule_and_the_checks_*` |
 | Read-only evaluation of thirteen of sixteen AI rules, with guards and undecided states | fixture-only | `tests/test_ai_rules.py` |
 | Destination history; usual ranges per agent; related records for an alert | fixture-only | `tests/test_ai_rules.py`, `tests/test_ai_baselines.py` |
 | Rules AI-13 to AI-15, labelled evaluation, policy-history replay | planned | none |
@@ -298,10 +313,11 @@ Open http://127.0.0.1:8000 and sign in to tenant `freight-a` as `analyst@freight
 | Grant history: every recorded, changed or revoked delegation kept as an append-only revision; grants as recorded at a past time | fixture-only | `test_a_replaced_or_revoked_grant_stays_readable_in_its_history` |
 | Observed-use edges, probabilistic trials, stale-index scenario | planned | none |
 | Specialist registry: 12 of 16 wired to tested read-only functions | fixture-only | `tests/test_ai_specialists.py` |
-| Framework reference identifiers with proposed, unreviewed rule links | fixture-only; no link reviewed | `tests/test_ai_frameworks.py` |
+| Framework reference identifiers with proposed rule links; a person can accept or reject a link per tenant (`POST /ai/frameworks/links/review`, append-only, tied to the catalog version) | fixture-only; a review is an opinion, no link has evidence | `tests/test_ai_frameworks.py` |
 | Sector profiles: 3 of 16 exercised with synthetic records | fixture-only; 13 are templates | `tests/test_ai_sectors.py` |
 | Integration contracts (5 proposed, unconfirmed) with fixture adapters; inert proposal export | fixture-only; off by default | `tests/test_ai_integrations.py` |
-| Review workflow for framework links; CSF and ATLAS identifiers; contract confirmed by another system | planned | none |
+| NIST CSF 2.0 functions and categories; MITRE ATLAS 5.6.0 tactics (identifiers and names, read from the publishers on 2026-12-20) | fixture-only; no subcategories, no ATLAS techniques, nothing linked to ATLAS | `tests/test_ai_frameworks.py` |
+| Contract confirmed by another system | planned | none |
 
 Test names are abbreviated; see `tests/test_ai_governance.py`.
 
@@ -432,9 +448,12 @@ network or tool, no call to another specialist, no retry. A result is a suggesti
 
 `GET /ai/frameworks` (`packages/aigov/frameworks.py`). Identifiers and titles only, read from the publisher's page on
 2026-12-20: OWASP Top 10 for LLM Applications 2025, OWASP Top 10 For Agentic Applications 2026, and the four function
-names of NIST AI RMF 1.0. NIST CSF 2.0 and MITRE ATLAS are listed with their source and no identifiers, because the
-pages read did not give them; nothing is linked to them. ATT&CK and D3FEND are the already loaded reference subsets.
-Every link from an AI rule to an item is the maintainers' proposal: no reviewer, no evidence, `verified_links: 0`.
+names of NIST AI RMF 1.0; the six functions and 22 categories of NIST CSF 2.0 (from the text of NIST CSWP 29, no
+subcategories); and the sixteen tactics of MITRE ATLAS 5.6.0 (from the publisher's data file, which marks itself
+deprecated; technique names were not confirmed and are not listed, and nothing is linked to ATLAS). ATT&CK and
+D3FEND are the already loaded reference subsets. Every link from an AI rule to an item is the maintainers'
+proposal. A person with the review permission can accept or reject a link for their tenant; that is an opinion
+tied to the catalog version, with no evidence attached, and `verified_links` stays 0.
 Nothing states conformance or certification. OWASP content is CC BY-SA 4.0 per the site footer "unless otherwise
 specified"; the licence statement inside the documents was not read.
 

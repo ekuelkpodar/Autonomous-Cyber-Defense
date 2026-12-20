@@ -22,9 +22,9 @@ Status vocabulary (from the specification): `planned` · `fixture-only` · `inte
   [docs/ai-governance.md](docs/ai-governance.md), [checkpoint](docs/evolution/ai-governance-checkpoint.md).
 - Added on 2026-12-20, all fixture-only: a structured claim check for the assistant; AI inventory in the graph
   (`projection-3.4`) and the ontology (module `ai`, `semantic-mapping-1.3`); kept snapshots, as-of view and a
-  deterministic what-if; a specialist registry (12 of 16 wired); framework reference identifiers with proposed,
-  unreviewed links; 16 sector profiles (3 exercised); 5 proposed integration contracts (off by default) and an inert
-  proposal export. Migrations to 0026 (0025 and earlier applied from empty on a scratch database; 0026 checked the same way, see progress 32). Measured: authorization p95 23 to
+  deterministic what-if; a specialist registry (12 of 16 wired); framework reference identifiers with proposed
+  links a person can accept or reject (an opinion, not evidence); ML-BOM reading and document access history; 16 sector profiles (3 exercised); 5 proposed integration contracts (off by default) and an inert
+  proposal export. Migrations to 0027, applied from empty on a scratch database. Measured: authorization p95 23 to
   26 ms with one client and 41 to 61 ms with 8 worker processes; about 200 ms with 8 threads in one process, so
   the proposed 100 ms target needs one worker process per core.
 - Not production-ready. Synthetic testing only; no real tenant data, no deployment, no security review.
@@ -124,7 +124,7 @@ on pushes to `claude/**` branches; its result for this commit is reported in the
 | MITRE ATT&CK (Enterprise) | `fixture-only`: bundled **subset of 11 techniques** from ATT&CK v20.1 (T1078, T1110 and their sub-techniques, T1190), retrieved 2026-12-07 from the official TAXII server, sha256 in `fixtures/public/attack/SNAPSHOT.json` | Contract, idempotent-load, API, alert-context and graph tests (`tests/test_attack.py`); e2e. No live mode. Only one rule (`auth-failure-burst` → T1110) is mapped |
 | MITRE D3FEND | `fixture-only`: **derived subset** of D3FEND 1.6.0, 206 technique-to-countermeasure mappings (40 countermeasures) for those 11 techniques, reduced from the public API responses, sha256 in `fixtures/public/d3fend/SNAPSHOT.json` | Same tests. No live mode. Licence terms recorded as published, not independently verified |
 | OSV-schema advisories (matched by package URL) | `fixture-only`: bundled data is a **synthetic** fixture of 3 records (`fixtures/synthetic/osv_advisories.json`) about packages that do not exist; it is not data from osv.dev. `make osv-import` loads OSV files an operator downloaded (record, list, `.zip`, directory) | Parser, interval, matching, ownership, correction and CLI tests (`tests/test_osv.py`); demo SBOM has one fictional package that matches. **No real OSV record has been loaded** and nothing is fetched |
-| ATLAS, Wazuh/Zeek/Suricata, cloud, identity providers, ticketing | `planned` | Nothing implemented |
+| ATLAS, Wazuh/Zeek/Suricata, cloud, identity providers, ticketing | `planned` | Nothing implemented as a connector. The AI reference catalog lists the sixteen ATLAS tactic identifiers only |
 
 All 100 tools in the research catalog are in `catalog/tools.json`; 97 are `planned` (KEV, NVD and Neo4j are `fixture-tested`). Evidence classes
 (A/G/I) are copied from the brief as **provisional** and were not re-audited; `source_url`, `license` and

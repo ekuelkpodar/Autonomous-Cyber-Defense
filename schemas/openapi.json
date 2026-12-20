@@ -1410,6 +1410,52 @@
     "title": "LegalHold",
     "type": "object"
    },
+   "LinkReviewIn": {
+    "additionalProperties": false,
+    "properties": {
+     "decision": {
+      "enum": [
+       "accepted",
+       "rejected"
+      ],
+      "title": "Decision",
+      "type": "string"
+     },
+     "framework": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Framework",
+      "type": "string"
+     },
+     "item": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Item",
+      "type": "string"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 10,
+      "title": "Reason",
+      "type": "string"
+     },
+     "rule": {
+      "maxLength": 50,
+      "minLength": 1,
+      "title": "Rule",
+      "type": "string"
+     }
+    },
+    "required": [
+     "rule",
+     "framework",
+     "item",
+     "decision",
+     "reason"
+    ],
+    "title": "LinkReviewIn",
+    "type": "object"
+   },
    "MemoryProposalIn": {
     "additionalProperties": false,
     "description": "A proposed memory revision. The text itself is not sent: a digest of it and where it came from are.",
@@ -1558,6 +1604,31 @@
      "to_revision"
     ],
     "title": "MemoryRollbackIn",
+    "type": "object"
+   },
+   "MlBomIn": {
+    "additionalProperties": false,
+    "description": "An operator-supplied CycloneDX JSON document. Only its machine-learning components are read.",
+    "properties": {
+     "data_label": {
+      "enum": [
+       "synthetic",
+       "imported"
+      ],
+      "title": "Data Label",
+      "type": "string"
+     },
+     "document": {
+      "additionalProperties": true,
+      "title": "Document",
+      "type": "object"
+     }
+    },
+    "required": [
+     "data_label",
+     "document"
+    ],
+    "title": "MlBomIn",
     "type": "object"
    },
    "ObligationIn": {
@@ -4050,6 +4121,47 @@
     ]
    }
   },
+  "/api/v1/ai/documents/{external_id}/history": {
+   "get": {
+    "description": "How the document's access rule changed and which recorded checks named it. A check is not a read.",
+    "operationId": "document_history_api_v1_ai_documents__external_id__history_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "external_id",
+      "required": true,
+      "schema": {
+       "title": "External Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Document History",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
   "/api/v1/ai/documents/{external_id}/revoke": {
    "post": {
     "operationId": "revoke_document_api_v1_ai_documents__external_id__revoke_post",
@@ -4144,6 +4256,46 @@
      }
     },
     "summary": "List Frameworks",
+    "tags": [
+     "ai-resilience"
+    ]
+   }
+  },
+  "/api/v1/ai/frameworks/links/review": {
+   "post": {
+    "description": "One person's decision on one proposed link. It is an opinion that the link is apt, not evidence of conformance.",
+    "operationId": "review_framework_link_api_v1_ai_frameworks_links_review_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LinkReviewIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Review Framework Link",
     "tags": [
      "ai-resilience"
     ]
@@ -5437,6 +5589,46 @@
      }
     },
     "summary": "Component Approval",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
+  "/api/v1/ai/supply-chain/ml-bom": {
+   "post": {
+    "description": "Record the machine-learning components an operator-supplied CycloneDX document lists. Each is pending and its\ndigest is the document's statement. The document itself is not stored.",
+    "operationId": "ml_bom_import_api_v1_ai_supply_chain_ml_bom_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MlBomIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Ml Bom Import",
     "tags": [
      "ai-data-security"
     ]

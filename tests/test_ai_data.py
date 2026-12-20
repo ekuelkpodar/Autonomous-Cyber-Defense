@@ -83,6 +83,34 @@ def test_document_access_is_checked_before_retrieval_and_again_before_rendering(
     assert "sop-loads" not in tenant_b.get("/ai/documents").text and tenant_b.get("/ai/retrieval/checks").json()["items"] != []
 
 
+def test_a_documents_access_rule_and_the_checks_that_named_it_stay_readable(tenant_a, tenant_b):
+    setup(tenant_a)
+    tenant_b.seed()
+    first = tenant_a.get("/ai/documents/sop-loads/history").json()
+    assert [(r["doc_version"], r["change"]) for r in first["revisions"]] == [("3", "recorded")] and first["checks"] == []
+    tenant_a.post("/ai/documents", DOCS)                                                 # the same rule again: no new revision
+    assert len(tenant_a.get("/ai/documents/sop-loads/history").json()["revisions"]) == 1
+    with mode(tenant_a, "SHADOW"):
+        check(tenant_a, ["sop-loads", "customer-file"])
+        sop = next(d for d in DOCS["documents"] if d["external_id"] == "sop-loads")
+        tenant_a.post("/ai/documents", {"data_label": "synthetic", "documents": [{**sop, "allowed_agents": []}]})
+        check(tenant_a, ["sop-loads"], request_id="ret-2")
+        tenant_a.post("/ai/documents/sop-loads/revoke")
+    h = tenant_a.get("/ai/documents/sop-loads/history", role="viewer").json()
+    assert [(r["change"], r["changed_fields"]) for r in h["revisions"]] == [("recorded", []), ("changed", ["allowed_agents"]), ("revoked", ["status"])]
+    assert h["revisions"][0]["state"]["allowed_agents"] == sop["allowed_agents"]          # the replaced rule is still there
+    assert [(c["request_id"], c["outcome"], c["stored_reason"]) for c in h["checks"]] == [
+        ("ret-1", "permitted", None), ("ret-2", "withheld", "agent_not_permitted")]
+    assert h["checks_complete"] is True and "not a record that a document was" in h["note"]
+    other = tenant_a.get("/ai/documents/customer-file/history").json()
+    assert [(c["outcome"], c["stored_reason"]) for c in other["checks"]] == [("withheld", "agent_not_permitted")]
+    assert tenant_a.get("/ai/documents/no-such-doc/history").status_code == 404
+    assert tenant_b.get("/ai/documents/sop-loads/history").status_code == 404
+    with tenant_a.conn() as c:
+        with pytest.raises(Exception, match="permission denied"):
+            execute(c, "DELETE FROM ai_document_revisions")
+
+
 MEM = {"subject_ref": "customer-07", "task_ref": "compare-loads", "memory_key": "preferred-broker", "kind": "preference",
        "content_sha256": H["b"], "agent_ref": "dispatch-assistant", "source_kind": "document", "source_refs": ["sop-loads"], "data_label": "synthetic"}
 

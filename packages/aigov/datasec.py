@@ -38,6 +38,7 @@ def import_documents(conn: Connection, tenant_id: str, actor_id: str | None, dat
                            data_label = EXCLUDED.data_label, updated_at = clock_timestamp(), version = ai_documents.version + 1""",
                 t=tenant_id, e=d.external_id, v=d.doc_version, s=d.source_ref, tr=d.trust_label, c=d.classification,
                 a=jdump(sorted(set(d.allowed_agents))), h=d.content_sha256, l=data.data_label)
+        _document_revision(conn, tenant_id, d.external_id, actor_id)
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.documents.import", object_type="ai_document",
           reason=f"{len(data.documents)} document versions")
     return {"documents": len(data.documents)}
@@ -46,9 +47,65 @@ def import_documents(conn: Connection, tenant_id: str, actor_id: str | None, dat
 def revoke_document(conn: Connection, tenant_id: str, actor_id: str | None, external_id: str) -> dict[str, Any]:
     n = len(rows(conn, """UPDATE ai_documents SET status = 'revoked', revoked_at = clock_timestamp(), updated_at = clock_timestamp(),
                             version = version + 1 WHERE external_id = :e AND status = 'active' RETURNING id""", e=external_id))
+    _document_revision(conn, tenant_id, external_id, actor_id)
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.document.revoke", object_type="ai_document", object_id=external_id,
           reason=f"{n} version(s) revoked; takes effect on the next check, including a render of an earlier retrieval")
     return {"external_id": external_id, "revoked_versions": n}
+
+
+# Access rule and labels only. The same shape as the backfill in migration 0027.
+DOCUMENT_STATE = """jsonb_build_object('source_ref', d.source_ref, 'trust_label', d.trust_label, 'classification', d.classification,
+  'allowed_agents', d.allowed_agents, 'content_sha256', d.content_sha256, 'status', d.status)"""
+CHECK_WINDOW = 2000     # the newest retrieval checks looked through for one document's history
+
+
+def _document_revision(conn: Connection, tenant_id: str, external_id: str, actor_id: str | None) -> None:
+    """Append the present access rule of each version of the document whose rule differs from its last revision.
+    Dated by this server; earlier rows are never changed."""
+    execute(conn, f"""
+        INSERT INTO ai_document_revisions (tenant_id, document_id, external_id, doc_version, change, state, changed_by)
+        SELECT :t, d.id, d.external_id, d.doc_version,
+               CASE WHEN last.state IS NULL THEN 'recorded'
+                    WHEN d.status = 'revoked' AND last.state->>'status' <> 'revoked' THEN 'revoked' ELSE 'changed' END,
+               now_state.state, CAST(:u AS uuid)
+        FROM ai_documents d
+        CROSS JOIN LATERAL (SELECT {DOCUMENT_STATE} AS state) now_state
+        LEFT JOIN LATERAL (SELECT r.state FROM ai_document_revisions r WHERE r.document_id = d.id ORDER BY r.seq DESC LIMIT 1) last ON true
+        WHERE d.external_id = :e AND now_state.state IS DISTINCT FROM last.state
+        ORDER BY d.created_at, d.doc_version""", t=tenant_id, e=external_id, u=actor_id)
+
+
+def document_history(conn: Connection, external_id: str) -> dict[str, Any] | None:
+    """How a document's access rule changed, and the recorded checks that named it. For people who review access:
+    it shows the stored reason of a refusal, which the caller of a check never sees."""
+    revisions = rows(conn, """SELECT doc_version, change, state, effective_from, changed_by, document_id FROM ai_document_revisions
+                              WHERE external_id = :e ORDER BY seq LIMIT 500""", e=external_id)
+    if not revisions:
+        return None
+    last: dict[str, dict[str, Any]] = {}
+    for r in revisions:
+        prev = last.get(str(r["document_id"]))
+        r["changed_fields"] = [] if prev is None else sorted(k for k in r["state"] if r["state"][k] != prev.get(k))
+        last[str(r.pop("document_id"))] = r["state"]
+    recent = rows(conn, """SELECT id, request_id, phase, agent_ref, delegation_ref, mode, checked_at, permitted, withheld
+                           FROM (SELECT * FROM ai_retrieval_checks ORDER BY checked_at DESC, id DESC LIMIT :w) c
+                           ORDER BY checked_at, id""", w=CHECK_WINDOW + 1)
+    complete = len(recent) <= CHECK_WINDOW
+    checks = []
+    for c in recent[-CHECK_WINDOW:]:
+        ok = next((p for p in c["permitted"] if p.get("external_id") == external_id), None)
+        no = next((w for w in c["withheld"] if w.get("document_ref") == external_id), None)
+        if ok or no:
+            checks.append({"check_id": str(c["id"]), "request_id": c["request_id"], "phase": c["phase"], "agent_ref": c["agent_ref"],
+                           "delegation_ref": c["delegation_ref"], "mode": c["mode"], "checked_at": c["checked_at"],
+                           "outcome": "permitted" if ok else "withheld", "doc_version": ok["doc_version"] if ok else None,
+                           "stored_reason": None if ok else no.get("reason")})
+    return {"external_id": external_id, "revisions": revisions, "checks": checks,
+            "checks_examined": min(len(recent), CHECK_WINDOW), "checks_complete": complete,
+            "note": "A check records that access was asked for and what the answer was. It is not a record that a document was "
+                    "read: this platform holds no document text and serves none. Revisions are dated by when the change was "
+                    "recorded here." + ("" if complete else f" Only the newest {CHECK_WINDOW} checks were looked through; "
+                                        "an older check naming this document is not shown.")}
 
 
 def _judge(conn: Connection, agent: dict[str, Any] | None, ceiling: str | None, ref: str) -> tuple[dict[str, Any] | None, str]:

@@ -10,7 +10,7 @@ from pydantic import AwareDatetime
 
 from apps.api.deps import ApiError, Ctx, get_ctx, paginate
 from packages.aigov import frameworks, integrations, sectors, service, specialists, whatif
-from packages.aigov.contracts import SnapshotIn, WhatIfIn
+from packages.aigov.contracts import LinkReviewIn, SnapshotIn, WhatIfIn
 from packages.core.db import plain, scalar
 
 router = APIRouter(tags=["ai-resilience"])
@@ -93,7 +93,18 @@ def run_specialist(specialist_id: str, body: dict, ctx: Ctx = Depends(get_ctx, s
 def list_frameworks(ctx: Ctx = Depends(get_ctx, scope="function")):
     """Published frameworks by identifier, and the maintainers' proposed links from AI rules. None is reviewed."""
     ctx.require("tenant.read")
-    return frameworks.catalog()
+    return plain(frameworks.catalog(frameworks.latest_reviews(ctx.conn)))
+
+
+@router.post("/ai/frameworks/links/review", status_code=201)
+def review_framework_link(body: LinkReviewIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """One person's decision on one proposed link. It is an opinion that the link is apt, not evidence of conformance."""
+    ctx.require("ai.review")
+    try:
+        return plain(frameworks.review_link(ctx.conn, ctx.tenant_id, ctx.user_id, body.rule, body.framework, body.item,
+                                            body.decision, body.reason))
+    except LookupError:
+        raise ApiError(404, "not_found", "No such proposed link.") from None
 
 
 @router.get("/ai/sectors")

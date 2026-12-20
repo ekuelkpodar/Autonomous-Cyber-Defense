@@ -154,6 +154,10 @@
 - Specialists (`packages/aigov/specialists.py`): read-only functions wired to tested handlers. Never add one without a
   handler and a test (mark it unavailable with the reason instead), never let one write beyond its audit entry, call
   another specialist, retry, or call a model, network or tool, and keep every result worded as a suggestion.
+- ML-BOM reader (`packages/aigov/mlbom.py`): pure, allow-listed metadata from an operator-supplied document; never
+  keep model-card text, never store the document, never fetch. `ai_document_revisions` and
+  `ai_framework_link_reviews` are append-only. A retrieval check is never worded as a read. A link review is one
+  person's opinion for one catalog version: never word it as evidence, verification or conformance.
 - Framework references (`frameworks.py`): identifiers and titles only, and only ones read from the publisher's page
   (record the date). Every rule link stays `proposed` until a person reviews it; never word anything as conformance.
 - Sector profiles (`sectors.py`): `exercised` only when a test runs the exercise with synthetic records; otherwise

@@ -540,3 +540,16 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - A revision is written only when a grant's limits differ from its last revision (`recorded`, `changed`, `revoked`).
 - `GET /ai/delegations/{id}/history`; `GET /ai/dependencies?as_of=` now also returns the grants as recorded then.
 - Not covered: agents, tools and identities are still updated in place; a revision says what was recorded, not used.
+
+## 33. ML-BOM reading, document access history, link review (2026-12-20)
+
+- `packages/aigov/mlbom.py` and `POST /ai/supply-chain/ml-bom`: machine-learning components of an operator-supplied
+  CycloneDX document become pending components with declared digests. Model-card text is not read. SPDX 3 not read.
+- Migration 0027: `ai_document_revisions` (rule history) and `ai_framework_link_reviews`, both append-only.
+- `GET /ai/documents/{id}/history`: rule revisions plus the newest 2,000 retrieval checks that named the document.
+- `POST /ai/frameworks/links/review` (permission `ai.review`): accepted or rejected per tenant and catalog version;
+  `verified_links` stays 0 and `evidence_status` stays `none`.
+- Not done: CSF 2.0 and ATLAS identifiers (still not read from the publisher), SPDX 3 AI profile.
+- Later the same day: NIST CSF 2.0 (6 functions, 22 categories, from the text of NIST CSWP 29) and MITRE ATLAS 5.6.0
+  (16 tactics, from the publisher's data file, which marks itself deprecated) loaded as identifiers and names; catalog
+  version `ai-frameworks-2026.12.2`; two new proposed links to CSF, none to ATLAS. Seventeen proposed links in all.

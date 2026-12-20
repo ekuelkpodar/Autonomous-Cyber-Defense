@@ -23,7 +23,7 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 | M0 Baseline | done | this section |
 | M1 Freight demonstration | done on synthetic data | `make demo-ai`; `tests/test_ai_governance.py`; browser steps "AI activity: ..." in `tests/e2e/flow.mjs` |
 | M2 Authorization | mostly done | delegation chain, budgets, reviews, manifest pinning, modes, local demo tool, all tested. Open: machine credential and signer (D-13), policy history |
-| M3 AI data security | mostly done | structured claim check (`tests/test_retrieval.py`); migration 0024; `packages/aigov/datasec.py` (retrieval checked twice, memory revisions), `packages/aigov/supply.py` (components, provider view); `apps/api/routes/ai_data.py`; `tests/test_ai_data.py`; rules AI-07, AI-08, AI-12. Open: structured claim verification in the assistant (`packages/agents/retrieval.py::check_support` is still lexical), ML-BOM fields in the SBOM parsers, document access history |
+| M3 AI data security | mostly done | structured claim check (`tests/test_retrieval.py`); migration 0024; `packages/aigov/datasec.py` (retrieval checked twice, memory revisions), `packages/aigov/supply.py` (components, provider view); `apps/api/routes/ai_data.py`; `tests/test_ai_data.py`; rules AI-07, AI-08, AI-12. ML-BOM reading (`mlbom.py`, `tests/test_ai_mlbom.py`) and document access history (migration 0027). Open: SPDX 3 AI profile |
 | M4 Monitoring | done for the inputs that exist | event import, coverage, thirteen of sixteen rules evaluated read-only, destination history (migration 0023), usual ranges (`packages/aigov/baselines.py`), related records (`packages/aigov/correlate.py`). Open: three rules without inputs (AI-13 to AI-15), evaluation on labelled data, replay against an earlier policy version |
 | M5 Resilience | mostly done | `projection-3.4`, ontology module `ai`, `packages/aigov/whatif.py`, migration 0025, `tests/test_ai_graph.py`, `tests/test_ai_whatif.py`, grant history (migration 0026); open: observed-use edges, probabilistic trials |
 | M6 Governance | mostly done | specialist registry (12 of 16 wired), framework references (proposed links only), 16 sector profiles (3 exercised), 5 proposed contracts and an inert export; open: console reorganisation, link review workflow |
@@ -105,7 +105,7 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 Continue at the first unmet criterion, in this order. Verify the working tree first; do not re-create anything above.
 
 1. Done: structured claim check for the assistant (`packages/agents/retrieval.py::check_facts`, `conflicts_of`;
-   output schema `agent-result-1.1`). Still open in M3: ML-BOM fields in the SBOM parsers, document access history.
+   output schema `agent-result-1.1`). ML-BOM reading (`mlbom.py`) and document access history (migration 0027) done; SPDX 3 AI profile not read.
 2. M5 done for declared records: graph projection 3.4 and ontology module `ai` (mapping 1.3); snapshots, as-of
    view, comparison and what-if (`packages/aigov/whatif.py`, migration 0025). Grant history done (migration 0026, `ai_delegation_revisions`;
    agents, tools and identities are still updated in place). Open in M5: observed-use edges, cloud resource
@@ -113,8 +113,7 @@ Continue at the first unmet criterion, in this order. Verify the working tree fi
    assumptions), stale-index scenario (no index record exists).
 3. M6 done for the registry, references, profiles and contracts (`specialists.py`, `frameworks.py`, `sectors.py`,
    `integrations.py`, tests `test_ai_specialists.py`, `test_ai_frameworks.py`, `test_ai_sectors.py`,
-   `test_ai_integrations.py`). Open in M6: console reorganisation into the twelve views, a review workflow for
-   framework links, CSF and ATLAS identifiers (read them from the publisher first), thirteen sector exercises.
+   `test_ai_integrations.py`). Open in M6: console reorganisation into the twelve views, thirteen sector exercises. CSF 2.0 functions and categories and ATLAS 5.6.0 tactics are loaded (catalog `ai-frameworks-2026.12.2`); ATLAS techniques are not.
 4. M7 done as far as it can be here: all 25 migrations applied to an empty database (version 0025, 65 tables, 55
    with forced row-level security); `scripts/ai_perf.py` measured (see the guide: the 100 ms p95 target is met except with 8 threads in one process); subcapability table reviewed, every row fixture-only
    or planned. The slow concurrent result was the single Python process: with 8 worker processes p95 is 41 to 61 ms; the

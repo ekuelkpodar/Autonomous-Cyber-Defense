@@ -3,9 +3,10 @@
 Metadata only. No route here returns or accepts a document body, a memory text, a prompt or a model file.
 """
 from fastapi import APIRouter, Depends, Query
+from pydantic import ValidationError
 
 from apps.api.deps import ApiError, Ctx, get_ctx, paginate
-from packages.aigov import datasec, service, supply
+from packages.aigov import datasec, mlbom, service, supply
 from packages.aigov.contracts import (
     AiReviewDecision,
     ComponentApproval,
@@ -13,8 +14,10 @@ from packages.aigov.contracts import (
     DocumentImport,
     MemoryProposalIn,
     MemoryRollbackIn,
+    MlBomIn,
     RetrievalCheckIn,
 )
+from packages.connectors.sbom import SbomError
 from packages.core.db import plain
 
 router = APIRouter(tags=["ai-data-security"])
@@ -110,6 +113,35 @@ def memory_restore(body: MemoryRollbackIn, ctx: Ctx = Depends(get_ctx, scope="fu
 def components_import(body: ComponentImport, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("ai.inventory.write")
     return supply.import_components(ctx.conn, ctx.tenant_id, ctx.user_id, body)
+
+
+@router.post("/ai/supply-chain/ml-bom", status_code=201)
+def ml_bom_import(body: MlBomIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Record the machine-learning components an operator-supplied CycloneDX document lists. Each is pending and its
+    digest is the document's statement. The document itself is not stored."""
+    ctx.require("ai.inventory.write")
+    try:
+        read = mlbom.read(body.document)
+    except SbomError as e:
+        raise ApiError(422, "not_an_ml_bom", str(e)) from None
+    if not read["components"]:
+        raise ApiError(422, "nothing_usable", "The document lists no machine-learning component that can be recorded.",
+                       details={"rejected": read["rejected"], "ignored_not_ml": read["ignored_not_ml"]})
+    try:
+        components = ComponentImport.model_validate({"data_label": body.data_label, "components": read.pop("components")})
+    except ValidationError:
+        raise ApiError(422, "not_an_ml_bom", "A component in the document does not fit the component record.") from None
+    return {"recorded": supply.import_components(ctx.conn, ctx.tenant_id, ctx.user_id, components), **read}
+
+
+@router.get("/ai/documents/{external_id}/history")
+def document_history(external_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """How the document's access rule changed and which recorded checks named it. A check is not a read."""
+    ctx.require("tenant.read")
+    out = datasec.document_history(ctx.conn, external_id[:200])
+    if out is None:
+        raise ApiError(404, "not_found", "Document not found.")
+    return plain(out)
 
 
 @router.get("/ai/supply-chain")

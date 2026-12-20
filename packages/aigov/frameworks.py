@@ -6,9 +6,13 @@ reviewed by nobody, backed by no evidence. Nothing here states or implies confor
 """
 from typing import Any
 
-from packages.aigov import rules
+from sqlalchemy import Connection
 
-FRAMEWORKS_VERSION = "ai-frameworks-2026.12.1"
+from packages.aigov import rules
+from packages.core.audit import audit
+from packages.core.db import execute, rows
+
+FRAMEWORKS_VERSION = "ai-frameworks-2026.12.2"
 READ = "2026-12-20"
 OWASP_LICENCE = ("Site footer: content is Creative Commons Attribution-ShareAlike 4.0 unless otherwise specified. The licence "
                  "statement inside the document itself was not read. Identifiers and titles are reproduced with attribution to "
@@ -37,12 +41,35 @@ FRAMEWORKS: tuple[dict[str, Any], ...] = (
      "items": (("GOVERN", "Govern"), ("MAP", "Map"), ("MEASURE", "Measure"), ("MANAGE", "Manage")),
      "gaps": "Functions only. Categories and subcategories were not read and are not listed. The document number comes from "
              "a link target, the exact publication date was not found."},
-    {"id": "nist-csf-2.0", "title": "NIST Cybersecurity Framework", "version": "2.0",
-     "source_url": "https://www.nist.gov/cyberframework", "identifiers": "not_loaded", "read_on": READ, "licence_note": None, "items": (),
-     "gaps": "The page read does not list the functions, so no identifier is recorded and nothing is linked to it."},
-    {"id": "mitre-atlas", "title": "MITRE ATLAS", "version": None, "source_url": "https://atlas.mitre.org/",
-     "identifiers": "not_loaded", "read_on": READ, "licence_note": None, "items": (),
-     "gaps": "The site could not be read as text; no version, licence or identifier is recorded and nothing is linked to it."},
+    {"id": "nist-csf-2.0", "title": "The NIST Cybersecurity Framework (CSF)", "version": "2.0 (NIST CSWP 29, February 26, 2024)",
+     "source_url": "https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf", "identifiers": "read_from_publisher_page", "read_on": READ,
+     "licence_note": "The document names a 'Copyright, Use, and Licensing Statements' page that was not read. Only function and "
+                     "category identifiers and names from its Table 1 are listed here, attributed to NIST.",
+     "items": (("GV", "GOVERN"), ("ID", "IDENTIFY"), ("PR", "PROTECT"), ("DE", "DETECT"), ("RS", "RESPOND"), ("RC", "RECOVER"),
+               ("GV.OC", "Organizational Context"), ("GV.RM", "Risk Management Strategy"),
+               ("GV.RR", "Roles, Responsibilities, and Authorities"), ("GV.PO", "Policy"), ("GV.OV", "Oversight"),
+               ("GV.SC", "Cybersecurity Supply Chain Risk Management"), ("ID.AM", "Asset Management"), ("ID.RA", "Risk Assessment"),
+               ("ID.IM", "Improvement"), ("PR.AA", "Identity Management, Authentication, and Access Control"),
+               ("PR.AT", "Awareness and Training"), ("PR.DS", "Data Security"), ("PR.PS", "Platform Security"),
+               ("PR.IR", "Technology Infrastructure Resilience"), ("DE.CM", "Continuous Monitoring"),
+               ("DE.AE", "Adverse Event Analysis"), ("RS.MA", "Incident Management"), ("RS.AN", "Incident Analysis"),
+               ("RS.CO", "Incident Response Reporting and Communication"), ("RS.MI", "Incident Mitigation"),
+               ("RC.RP", "Incident Recovery Plan Execution"), ("RC.CO", "Incident Recovery Communication")),
+     "gaps": "Functions and the 22 categories only, read from the text of the publisher's PDF. Subcategories, their wording and "
+             "the function descriptions are not listed."},
+    {"id": "mitre-atlas", "title": "MITRE ATLAS", "version": "5.6.0",
+     "source_url": "https://raw.githubusercontent.com/mitre-atlas/atlas-data/main/dist/ATLAS.yaml",
+     "identifiers": "read_from_publisher_page", "read_on": READ,
+     "licence_note": "The repository's LICENSE file is the Apache License, Version 2.0, copyright MITRE. Identifiers and names "
+                     "are reproduced with attribution to MITRE ATLAS.",
+     "items": (("AML.TA0002", "Reconnaissance"), ("AML.TA0003", "Resource Development"), ("AML.TA0004", "Initial Access"),
+               ("AML.TA0000", "AI Model Access"), ("AML.TA0005", "Execution"), ("AML.TA0006", "Persistence"),
+               ("AML.TA0012", "Privilege Escalation"), ("AML.TA0007", "Defense Evasion"), ("AML.TA0013", "Credential Access"),
+               ("AML.TA0008", "Discovery"), ("AML.TA0015", "Lateral Movement"), ("AML.TA0009", "Collection"),
+               ("AML.TA0001", "AI Attack Staging"), ("AML.TA0014", "Command and Control"), ("AML.TA0010", "Exfiltration"),
+               ("AML.TA0011", "Impact")),
+     "gaps": "The sixteen tactics only. The file read says it is deprecated and no longer updated, so a newer release may differ. "
+             "Technique names could not be confirmed line by line and are not listed; nothing is linked to this framework."},
     {"id": "mitre-attack", "title": "MITRE ATT&CK", "version": "see the loaded dataset", "source_url": "https://attack.mitre.org/",
      "identifiers": "loaded_elsewhere", "read_on": None, "licence_note": "Recorded with the loaded dataset.", "items": (),
      "gaps": "A subset is loaded as reference data (techniques table). No AI rule is mapped to a technique."},
@@ -69,21 +96,57 @@ _LINKS: tuple[tuple[str, str, str, str], ...] = (
     ("AI-11", "owasp-agentic-2026", "ASI08", "Delegation cycles and over-long chains are how one failure reaches many agents."),
     ("AI-16", "nist-ai-rmf-1.0", "MEASURE", "Collector freshness and trace completeness say what monitoring can and cannot measure."),
     ("AI-03", "nist-ai-rmf-1.0", "GOVERN", "Reviewing delegations is an accountability practice."),
+    ("AI-03", "nist-csf-2.0", "PR.AA", "Revoked, stale or overbroad delegations are a matter of managing what an identity may access."),
+    ("AI-16", "nist-csf-2.0", "DE.CM", "Collector freshness says whether monitoring of AI activity is in fact continuous."),
 )
 
 
-def catalog() -> dict[str, Any]:
+def link_keys() -> set[tuple[str, str, str]]:
+    return {(rule, framework, item) for rule, framework, item, _ in _LINKS}
+
+
+def catalog(reviews: dict[tuple[str, str, str], dict[str, Any]] | None = None) -> dict[str, Any]:
+    """``reviews``: the tenant's newest review per link, as ``reviews.latest`` returns it. A review made for another
+    catalog version does not carry over: the link is proposed again and the earlier review is only mentioned."""
+    reviews = reviews or {}
     known_rules = {r["id"] for r in rules.catalog()["rules"]}
     items_of = {f["id"]: dict(f["items"]) for f in FRAMEWORKS}
     links = []
     for rule, framework, item, why in _LINKS:
         assert rule in known_rules and item in items_of[framework], (rule, framework, item)   # a link never points at nothing
+        r = reviews.get((rule, framework, item))
+        current = r if r and r["catalog_version"] == FRAMEWORKS_VERSION else None
         links.append({"rule": rule, "framework": framework, "item": item, "item_title": items_of[framework][item], "rationale": why,
-                      "status": "proposed", "reviewer": None, "reviewed_at": None, "evidence_status": "none"})
+                      "status": f"{current['decision']}_by_reviewer" if current else "proposed",
+                      "reviewer": str(current["reviewed_by"]) if current else None, "reviewed_at": current["reviewed_at"] if current else None,
+                      "review_reason": current["reason"] if current else None,
+                      "earlier_review": {"catalog_version": r["catalog_version"], "decision": r["decision"]} if r and not current else None,
+                      "evidence_status": "none"})
     linked = {x["rule"] for x in links}
     return {"version": FRAMEWORKS_VERSION,
-            "note": "Reference identifiers and proposed links only. No link has been reviewed, none is verified, and nothing here "
-                    "states conformance with or certification against any framework.",
+            "note": "Reference identifiers and proposed links only. A reviewed link is one person's opinion that the link is apt; "
+                    "none is verified, none has evidence attached, and nothing here states conformance with or certification "
+                    "against any framework." + ("" if any(x["status"] != "proposed" for x in links) else " No link has been reviewed."),
             "frameworks": [{**f, "items": [{"id": i, "title": t} for i, t in f["items"]]} for f in FRAMEWORKS],
             "links": links, "verified_links": 0,
+            "reviewed_links": sum(1 for x in links if x["status"] != "proposed"),
             "rules_without_a_link": sorted(known_rules - linked)}
+
+
+def latest_reviews(conn: Connection) -> dict[tuple[str, str, str], dict[str, Any]]:
+    return {(r["rule_id"], r["framework"], r["item"]): r for r in rows(conn, """
+        SELECT DISTINCT ON (rule_id, framework, item) rule_id, framework, item, catalog_version, decision, reason, reviewed_by, reviewed_at
+        FROM ai_framework_link_reviews ORDER BY rule_id, framework, item, seq DESC LIMIT 1000""")}
+
+
+def review_link(conn: Connection, tenant_id: str, actor_id: str, rule: str, framework: str, item: str, decision: str, reason: str) -> dict[str, Any]:
+    """Record one person's decision on one proposed link, for the present catalog version. Append-only: a later
+    decision is a new row. It changes no rule, no alert and no evidence."""
+    if (rule, framework, item) not in link_keys():
+        raise LookupError("No such proposed link.")
+    execute(conn, """INSERT INTO ai_framework_link_reviews (tenant_id, rule_id, framework, item, catalog_version, decision, reason, reviewed_by)
+                     VALUES (:t, :r, :f, :i, :v, :d, :why, CAST(:u AS uuid))""",
+            t=tenant_id, r=rule, f=framework, i=item, v=FRAMEWORKS_VERSION, d=decision, why=reason, u=actor_id)
+    audit(conn, tenant_id=tenant_id, actor_id=actor_id, action=f"ai.framework_link.{decision}", object_type="ai_framework_link",
+          object_id=f"{rule}|{framework}|{item}", reason=f"catalog {FRAMEWORKS_VERSION}")
+    return next(x for x in catalog(latest_reviews(conn))["links"] if (x["rule"], x["framework"], x["item"]) == (rule, framework, item))
