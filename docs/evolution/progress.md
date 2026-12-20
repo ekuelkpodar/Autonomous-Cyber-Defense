@@ -527,3 +527,9 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Subcapability table reviewed: every AI row is fixture-only or planned. The 100-area registry is unchanged
   (23 fixture-only, 2 planned groups as before).
 - Not run in this pass: `make demo-test`, `make perf`.
+
+## 31. Concurrency result explained (2026-12-20)
+
+- `scripts/ai_perf.py` now runs four layouts. 8 threads in one process: p95 about 200 ms. 8 processes, one tenant:
+  44 to 61 ms. 8 processes, 8 tenants: 41 to 53 ms. The limit was the single process; the per-tenant audit lock
+  costs a few milliseconds and was left as it is.

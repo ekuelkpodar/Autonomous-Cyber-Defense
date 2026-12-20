@@ -116,7 +116,6 @@ Continue at the first unmet criterion, in this order. Verify the working tree fi
    `test_ai_integrations.py`). Open in M6: console reorganisation into the twelve views, a review workflow for
    framework links, CSF and ATLAS identifiers (read them from the publisher first), thirteen sector exercises.
 4. M7 done as far as it can be here: all 25 migrations applied to an empty database (version 0025, 65 tables, 55
-   with forced row-level security); `scripts/ai_perf.py` measured (see the guide: the 100 ms p95 target is met with
-   one client and not with 8 concurrent clients on one tenant); subcapability table reviewed, every row fixture-only
-   or planned. Open: find whether the concurrent result is the per-tenant audit lock or the single test process
-   (measure with separate worker processes and several tenants), `make demo-test` and `make perf` were not re-run.
+   with forced row-level security); `scripts/ai_perf.py` measured (see the guide: the 100 ms p95 target is met except with 8 threads in one process); subcapability table reviewed, every row fixture-only
+   or planned. The slow concurrent result was the single Python process: with 8 worker processes p95 is 41 to 61 ms; the
+   per-tenant audit lock costs a few ms. Open: `make demo-test` and `make perf` were not re-run.

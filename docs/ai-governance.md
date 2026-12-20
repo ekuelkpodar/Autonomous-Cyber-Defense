@@ -314,29 +314,42 @@ table above is more than fixture-only: nothing here has run against a real agent
 
 ## Measured, and not measured
 
-Measured 2026-12-20 with `scripts/ai_perf.py` (`make perf-ai`), results written to `var/ai_perf.json` (not committed). One run on one
-machine: 4 vCPU container, Python 3.13, PostgreSQL 16 on the same host with default settings, a database migrated
-from empty for the run, one synthetic tenant with the freight inventory (a dozen inventory rows). Calls go through
-the application in-process (routing, auth, RLS session, middleware): no network hop, no TLS. `SHADOW` mode,
-50 warm-up calls, then 600 samples per row. Concurrent rows use 8 threads in the same Python process.
+Measured 2026-12-20 with `scripts/ai_perf.py` (`make perf-ai`), results written to `var/ai_perf.json` (not committed).
+One run on one machine: 4 vCPU container, Python 3.13, PostgreSQL 16 on the same host with default settings, a
+database migrated from empty for the run, synthetic tenants holding the freight inventory (a dozen inventory rows
+each). Calls go through the application in-process (routing, auth, RLS session, middleware): no network hop, no TLS.
+`SHADOW` mode, warm-up calls first, then 600 samples per row. "8 processes" means eight application instances, each
+with its own database connections, started together.
 
-| `POST /ai/decisions` | Clients | p50 ms | p95 ms | p99 ms | max ms | requests/s |
-|---|---|---|---|---|---|---|
-| allowed | 1 | 16.5 | 21.1 | 24.0 | 115.2 | 59.0 |
-| allowed | 8 | 168.5 | 197.8 | 216.8 | 258.5 | 47.1 |
-| denied, alert recorded in the same transaction | 1 | 21.0 | 25.8 | 29.8 | 38.0 | 47.2 |
-| denied, alert recorded in the same transaction | 8 | 196.4 | 215.9 | 342.3 | 355.0 | 40.2 |
+| `POST /ai/decisions` | Layout | Tenants | p50 ms | p95 ms | p99 ms | max ms | requests/s |
+|---|---|---|---|---|---|---|---|
+| allowed | 1 client | 1 | 18.1 | 22.9 | 26.9 | 125.5 | 54 |
+| allowed | 8 threads, 1 process | 1 | 168.1 | 196.8 | 219.9 | 290.9 | 47 |
+| allowed | 8 processes | 1 | 32.9 | 44.3 | 50.5 | 59.9 | 229 |
+| allowed | 8 processes | 8 | 26.7 | 40.8 | 46.1 | 56.2 | 263 |
+| denied, alert in the same transaction | 1 client | 1 | 20.2 | 25.5 | 29.0 | 35.3 | 49 |
+| denied, alert in the same transaction | 8 threads, 1 process | 1 | 183.0 | 208.3 | 277.1 | 297.9 | 43 |
+| denied, alert in the same transaction | 8 processes | 1 | 50.3 | 61.2 | 80.3 | 98.7 | 156 |
+| denied, alert in the same transaction | 8 processes | 8 | 33.5 | 52.6 | 306.1 | 327.4 | 192 |
 
-Single calls on the same tenant after those runs (2,609 decisions, 1,301 alerts, 3,915 audit entries): rule
-evaluation over 24 hours 64.5 ms, one stored what-if 42.7 ms, the dependency view 18.6 ms.
+Single calls on the first tenant after those runs (4,067 decisions, 2,030 alerts, 6,102 audit entries): rule
+evaluation over 24 hours 54.4 ms, one stored what-if 49.5 ms, the dependency view 17.6 ms.
 
-What this says about the proposed pilot targets:
+What the layouts show:
 
-- p95 authorization under 100 ms: met with one client (21 to 26 ms); **not met with 8 concurrent clients on one
-  tenant** (198 to 216 ms), and throughput did not rise with concurrency. Every decision appends to the tenant's
-  audit hash chain, which orders a tenant's writes one after another (a per-tenant advisory lock for the transaction), and the 8 clients were
-  threads of one Python process; the measurement does not separate the two causes. Unverified for several tenants
-  in parallel and for separate worker processes.
+- Eight threads in one Python process are slow (p95 about 200 ms) and no faster in total than one client. Eight
+  processes on the same tenant are not (p95 44 to 61 ms, about four times the throughput). The earlier slow result
+  was therefore the single process, not the database: a deployment needs one worker process per core, not threads.
+- Every decision appends to its tenant's audit chain, and a per-tenant advisory lock orders those appends. Its cost
+  is the difference between one tenant and eight under eight processes: p95 44 against 41 ms for an allowed request,
+  61 against 53 ms for a denied one. It is visible and not the limit at this load.
+- The 306 ms p99 in the last row is a handful of slow calls in one run on a 4 vCPU machine running eight application
+  processes and the database together. It was not investigated and one run cannot say whether it repeats.
+
+Against the proposed pilot targets:
+
+- p95 authorization under 100 ms: met in every layout except eight threads in one process. Measured on one small
+  machine with tiny tenants; unverified with a network hop, TLS, a large inventory or a long audit chain.
 - p95 ingestion to alert under 10 s: an AI alert is written in the same transaction as the denied decision, so for
   this path the time to alert is the decision time above. Alerts from imported AI events do not exist (the AI
   rules that read events are evaluated read-only and raise none), so there is nothing to measure there.
@@ -344,9 +357,9 @@ What this says about the proposed pilot targets:
 - Deterministic prohibited fixture cases denied, zero isolation failures, audit linkage of local effects, no
   duplicate effects: checked by tests on synthetic fixtures (`tests/test_ai_governance.py`, `tests/test_isolation.py`).
 
-Not measured: `LOCAL_ENFORCE`, a network hop or TLS, a tenant with a large inventory or a long audit chain, event
-import throughput, storage growth, operating cost at any real volume. Passing synthetic tests does not establish
-production readiness.
+Not measured: `LOCAL_ENFORCE`, a network hop or TLS, a tenant with a large inventory or a long audit chain, more
+than eight clients, event import throughput, storage growth, operating cost at any real volume. Passing synthetic
+tests does not establish production readiness.
 
 ## AI inventory in the graph and the RDF view
 
