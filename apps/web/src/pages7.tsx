@@ -1,3 +1,4 @@
+import type React from "react";
 import { useState } from "react";
 import type { Me } from "./App";
 import { api } from "./api";
@@ -21,14 +22,27 @@ const VIEWS: [string, string, string][] = [
 const KIND: Record<string, string> = { reported: "Reported", observed: "Observed", decided: "Decided here", local_effect: "Demo tool", reviewed: "Reviewed" };
 const refs = (d: any) => [d.action, d.tool_ref && `tool ${d.tool_ref}`, d.resource_ref && `record ${d.resource_ref}`, d.destination_ref && `to ${d.destination_ref}`].filter(Boolean).join(" · ");
 
+/** Arrow keys, Home and End move between the tabs of one tab list and activate the tab they land on. */
+const tabKeys = (e: React.KeyboardEvent<HTMLDivElement>) => {
+  const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "Home" ? "first" : e.key === "End" ? "last" : null;
+  if (step === null) return;
+  const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const at = tabs.indexOf(document.activeElement as HTMLButtonElement);
+  if (at < 0) return;
+  e.preventDefault();
+  const next = step === "first" ? 0 : step === "last" ? tabs.length - 1 : (at + step + tabs.length) % tabs.length;
+  sessionStorage.setItem("acip.ai.focus", tabs[next].textContent ?? "");
+  tabs[next].focus(); tabs[next].click();
+};
+
 /** A second row of tabs inside one view. The choice is kept for the browser session. */
 function Sub({ id, items, children }: { id: string; items: [string, string][]; children: (k: string) => any }) {
   const [k, setK] = useSession(`ai.sub.${id}`, items[0][0]);
   const cur = items.some(([x]) => x === k) ? k : items[0][0];
   return (
     <>
-      <div className="filters" role="tablist" aria-label="Sections of this view">
-        {items.map(([x, label]) => <button key={x} role="tab" aria-selected={cur === x} className={cur === x ? "primary" : ""} onClick={() => setK(x)}>{label}</button>)}
+      <div className="filters" role="tablist" aria-label="Sections of this view" onKeyDown={tabKeys}>
+        {items.map(([x, label]) => <button key={x} role="tab" aria-selected={cur === x} tabIndex={cur === x ? 0 : -1} className={cur === x ? "primary" : ""} onClick={() => setK(x)}>{label}</button>)}
       </div>
       {children(cur)}
     </>
@@ -40,6 +54,10 @@ export function AiActivity({ me, arg }: P) {
   const mode = useFetch("/ai/mode");
   const view = VIEWS.find(([k]) => k === arg) ?? VIEWS[0];
   const tab = view[0];
+  // Changing the view changes the address, which mounts the page again: put the focus back on the tab that was chosen by key.
+  const refocus = (el: HTMLButtonElement | null) => {
+    if (el && sessionStorage.getItem("acip.ai.focus") === el.textContent) { sessionStorage.removeItem("acip.ai.focus"); el.focus(); }
+  };
   return (
     <Page title="AI activity" sub="What AI agents asked to do, what this service decided about each request, and what the records do not show.">
       <Async q={mode}>{(m) => (
@@ -47,8 +65,8 @@ export function AiActivity({ me, arg }: P) {
           <strong>Mode: {m.mode}.</strong> {m.meaning} Policy <code>{m.policy_version}</code>. <span className="muted">{m.coverage_note}</span>
         </div>
       )}</Async>
-      <div className="filters" role="tablist" aria-label="AI activity views">
-        {VIEWS.map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "primary" : ""} onClick={() => { window.location.hash = `#/ai/${k}`; }}>{label}</button>)}
+      <div className="filters" role="tablist" aria-label="AI activity views" onKeyDown={tabKeys}>
+        {VIEWS.map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} tabIndex={tab === k ? 0 : -1} ref={tab === k ? refocus : undefined} className={tab === k ? "primary" : ""} onClick={() => { window.location.hash = `#/ai/${k}`; }}>{label}</button>)}
       </div>
       <p className="muted" data-testid="ai-view-note">{view[2]}</p>
       {tab === "command" && <CommandCenter />}
@@ -210,14 +228,14 @@ function Incident() {
       <Async q={q} empty="No denied request is on record.">{(d) => {
         const items = d.items.filter((r: any) => r.alert_id);
         return items.length === 0 ? <p className="state">None of the denied requests shown raised an alert.</p> : (
-          <Table caption="Denied requests that raised an alert" rows={items} selected={sel} onRow={(r: any) => setSel(r.alert_id)} cols={[
+          <Table caption="Denied requests that raised an alert" rows={items} selected={sel} onRow={(r: any) => setSel(r.id)} cols={[
             { h: "Request", r: (r: any) => <code>{r.request_id}</code> }, { h: "Agent", r: (r: any) => r.agent_ref },
             { h: "Asked for", r: (r: any) => refs(r) }, { h: "Reason", r: (r: any) => r.reason_codes.join(", ") },
             { h: "Decided", r: (r: any) => when(r.decided_at) },
           ]} />
         );
       }}</Async>
-      {sel && <Related alertId={sel} key={sel} />}
+      {sel && q.data?.items.find((r: any) => r.id === sel)?.alert_id && <Related alertId={q.data.items.find((r: any) => r.id === sel).alert_id} key={sel} />}
     </>
   );
 }

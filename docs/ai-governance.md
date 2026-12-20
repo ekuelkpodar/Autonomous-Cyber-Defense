@@ -285,8 +285,9 @@ All twelve are tabs of the AI activity page and can be linked directly (`#/ai/co
 | Governance | documents, memory, components; specialists; sector profiles | export history for AI records |
 
 Checked by the browser test: default view, drill-down links, deep link and refresh, empty tenant, role without
-the review permission. Not checked: narrow screens and keyboard-only use of the new views beyond the shared
-components' existing behaviour.
+the review permission; each view at a 390 px wide page (no sideways scrolling of the page; wide tables scroll in
+their own frame); arrow keys, Home and End between views with the focus kept on the chosen tab, one Tab stop for
+the tab list, and Enter on a table row. Not checked: a screen reader, contrast measurements, touch input.
 
 ## Turning it off, and rollback
 

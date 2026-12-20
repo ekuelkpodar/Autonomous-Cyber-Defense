@@ -443,6 +443,38 @@ try {
   await page.reload();
   await page.getByRole("tab", { name: "AI inventory" }).and(page.locator('[aria-selected="true"]')).waitFor();
   await page.getByTestId("inv-approval").waitFor();
+  // Narrow screen: each of the twelve views fits a 390 px wide page; wide tables scroll inside their own frame.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const v of ["command", "inventory", "activity", "identity", "intel", "queue", "graph", "cloud", "incident", "twin", "response", "governance"]) {
+    await page.goto(`${BASE}/#/ai/${v}`);
+    await page.getByTestId("ai-view-note").waitFor();
+    await page.waitForFunction(() => !document.querySelector('p.state[role="status"]'));
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(over <= 1, `view ${v} is ${over}px wider than a 390px page`);
+  }
+  await page.goto(`${BASE}/#/ai/command`);
+  await page.getByTestId("ai-attention").waitFor();
+  await shot("15-ai-narrow");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Keyboard only: arrow keys move between views and keep the focus on the chosen tab; Enter opens a row.
+  const focused = () => page.evaluate(() => `${document.activeElement?.getAttribute("role")}|${document.activeElement?.getAttribute("aria-selected")}|${document.activeElement?.textContent}`);
+  await page.getByRole("tab", { name: "Command center" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.getByTestId("inv-approval").waitFor();
+  assert.equal(await focused(), "tab|true|AI inventory");
+  await page.keyboard.press("End");
+  await page.getByRole("tab", { name: "Sector profiles" }).waitFor();
+  assert.equal(await focused(), "tab|true|Governance");
+  await page.keyboard.press("Home");
+  await page.getByTestId("ai-attention").waitFor();
+  assert.equal(await focused(), "tab|true|Command center");
+  await page.keyboard.press("Tab");                                   // one stop for the whole tab list, then into the content
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), "A");
+  await page.goto(`${BASE}/#/ai/identity`);
+  await page.getByRole("tab", { name: "Granted" }).click();
+  await page.getByRole("row", { name: /grant-01/ }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("grant-history").getByText("First recorded").waitFor();
 
   step("AI activity: the denial's alert becomes an incident and a pause what-if that a second person reviews");
   await nav("Alert triage");

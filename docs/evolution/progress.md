@@ -572,3 +572,10 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
   This step had not been run in a container since the AI work began, so it had been failing unnoticed.
 - `make perf` on a scratch database at migration 0027: figures in docs/performance.md, no regression one run can show.
 - Not repeated: `make load-test`, the restore drill.
+
+## 36. AI views: narrow screens and keyboard (2026-12-20)
+
+- Tab lists take arrow keys, Home and End and are one Tab stop; the focus stays on the tab chosen by key.
+- Browser test: all twelve views fit a 390 px page; keyboard-only path through views and a table row.
+- Fixed: the selected row in the incident workspace was not highlighted.
+- Not checked: screen reader, contrast, touch.
