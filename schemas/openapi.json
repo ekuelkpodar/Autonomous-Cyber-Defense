@@ -4750,6 +4750,26 @@
     ]
    }
   },
+  "/api/v1/ai/overview": {
+   "get": {
+    "description": "Counts of stored AI records with their denominators, collector freshness, and stored states that wait for a person.",
+    "operationId": "ai_overview_api_v1_ai_overview_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Ai Overview",
+    "tags": [
+     "ai-resilience"
+    ]
+   }
+  },
   "/api/v1/ai/retrieval/checks": {
    "get": {
     "description": "For analysts of this tenant: includes the internal reason each document was withheld.",

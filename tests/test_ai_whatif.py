@@ -220,3 +220,26 @@ def test_a_replaced_or_revoked_grant_stays_readable_in_its_history(tenant_a, ten
     with tenant_a.conn() as c:
         with pytest.raises(Exception, match="permission denied"):
             c.exec_driver_sql("DELETE FROM ai_delegation_revisions")
+
+
+def test_the_overview_counts_stored_rows_with_denominators_and_names_what_waits(tenant_a, tenant_b):
+    tenant_a.seed()
+    tenant_b.seed()
+    empty = tenant_b.get("/ai/overview").json()
+    assert empty["counts"]["agents"] == {"usable": 0, "of": 0, "never_reported": 0, "synthetic": 0, "view": "inventory"}
+    assert empty["counts"]["decisions"]["counted"] == 0 and [a["what"] for a in empty["needs_attention"]] == ["No collector has sent an event"]
+    with tenant_a.conn() as c:
+        demo.seed_freight(c, tenant_a.id, tenant_a.users["analyst"], "SHADOW")
+        agents = scalar(c, "SELECT count(*) FROM ai_agents")
+        usable = scalar(c, "SELECT count(*) FROM ai_agents WHERE approval_state = 'approved' AND status = 'active'")
+        decisions = scalar(c, "SELECT count(*) FROM ai_decisions")
+        pending = scalar(c, "SELECT count(*) FROM ai_reviews WHERE status = 'pending' AND expires_at > now()")
+    o = tenant_a.get("/ai/overview", role="viewer").json()
+    assert o["counts"]["agents"]["of"] == agents and o["counts"]["agents"]["usable"] == usable and o["counts"]["agents"]["synthetic"] == agents
+    d = o["counts"]["decisions"]
+    assert d["counted"] == decisions == sum(x["count"] for x in d["by_outcome"]) and d["cap_reached"] is False and decisions > 0
+    assert {x["wording"] for x in d["by_outcome"]} <= {"would allow", "would deny", "would ask for review"}      # SHADOW: never "denied"
+    assert o["counts"]["reviews"]["pending"] == pending
+    assert all(a["view"] in {"response", "governance", "inventory", "cloud"} and a["why"] for a in o["needs_attention"])
+    assert any("Cost" in x for x in o["not_shown"]) and "prevents nothing" in o["note"]
+    assert tenant_b.get("/ai/overview").json()["counts"]["agents"]["of"] == 0

@@ -553,3 +553,12 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Later the same day: NIST CSF 2.0 (6 functions, 22 categories, from the text of NIST CSWP 29) and MITRE ATLAS 5.6.0
   (16 tactics, from the publisher's data file, which marks itself deprecated) loaded as identifiers and names; catalog
   version `ai-frameworks-2026.12.2`; two new proposed links to CSF, none to ATLAS. Seventeen proposed links in all.
+
+## 34. Console: twelve views (2026-12-20)
+
+- The AI activity page is regrouped into the twelve views of the request, linkable as `#/ai/<view>`; the command
+  center is the default and reads `GET /ai/overview` (stored counts with totals, each linking to its list).
+- New in the console: grant history, as-of selector with delegations as recorded then, inventory filters, link review.
+- Thin by necessity and labelled so: cloud (no cloud inventory), identity (use exists only as counts), threat
+  references (no AI threat feed), agent activity (no cost data, no drawn waterfall).
+- Not checked: narrow screens and keyboard-only use of the new views.

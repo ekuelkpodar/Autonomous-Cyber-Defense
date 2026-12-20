@@ -154,6 +154,9 @@
 - Specialists (`packages/aigov/specialists.py`): read-only functions wired to tested handlers. Never add one without a
   handler and a test (mark it unavailable with the reason instead), never let one write beyond its audit entry, call
   another specialist, retry, or call a model, network or tool, and keep every result worded as a suggestion.
+- AI overview (`packages/aigov/overview.py`): counts of stored rows only, each with its total and the view that lists
+  it; keep the decision window and cap stated, keep "would" for SHADOW and "locally" for the demo tool, and never add
+  a score or a number that no query produced. A console view that has no data says so instead of being left out.
 - ML-BOM reader (`packages/aigov/mlbom.py`): pure, allow-listed metadata from an operator-supplied document; never
   keep model-card text, never store the document, never fetch. `ai_document_revisions` and
   `ai_framework_link_reviews` are append-only. A retrieval check is never worded as a read. A link review is one

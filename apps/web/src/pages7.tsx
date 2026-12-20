@@ -4,14 +4,42 @@ import { api } from "./api";
 import { Async, KV, Label, Page, State, Table, short, useAction, useFetch, useSession, when } from "./ui";
 
 type P = { me: Me; arg?: string };
-const TABS: [string, string][] = [["runs", "Runs"], ["decisions", "Decisions"], ["reviews", "Reviews"], ["rules", "Rules (shadow)"], ["baselines", "Usual ranges"], ["inventory", "Agents and tools"], ["data", "Documents, memory, components"], ["whatif", "What-if"], ["reference", "Specialists and references"], ["coverage", "Coverage"]];
+const VIEWS: [string, string, string][] = [
+  ["command", "Command center", "What waits for a person, with counts of stored records and where each list is."],
+  ["inventory", "AI inventory", "Declared agents and tools: owner, model, status and approval."],
+  ["activity", "Agent activity", "Reported runs with their timeline, delegation and decisions. Cost and token use are not recorded."],
+  ["identity", "Identity explorer", "What each delegation grants and how that changed, next to the counts of what was requested."],
+  ["intel", "Threat references", "Published framework items by identifier, and the proposed links from local AI rules."],
+  ["queue", "AI security queue", "Decisions with their reason codes, and the shadow rules evaluated on stored records."],
+  ["graph", "Temporal graph", "The declared inventory now or as a kept snapshot held it. Every edge is declared, none is observed."],
+  ["cloud", "Cloud and collectors", "Which collectors report and how fresh they are. No cloud inventory is imported."],
+  ["incident", "Incident workspace", "Requests that raised an alert, with related records and counter-evidence."],
+  ["twin", "Digital twin", "What-if on the declared inventory: before and after, with the assumptions and unknowns."],
+  ["response", "Response review", "Held requests that wait for a second person. An approval runs nothing by itself."],
+  ["governance", "Governance", "Documents, memory and components; specialists; sector profiles."],
+];
 const KIND: Record<string, string> = { reported: "Reported", observed: "Observed", decided: "Decided here", local_effect: "Demo tool", reviewed: "Reviewed" };
 const refs = (d: any) => [d.action, d.tool_ref && `tool ${d.tool_ref}`, d.resource_ref && `record ${d.resource_ref}`, d.destination_ref && `to ${d.destination_ref}`].filter(Boolean).join(" · ");
 
+/** A second row of tabs inside one view. The choice is kept for the browser session. */
+function Sub({ id, items, children }: { id: string; items: [string, string][]; children: (k: string) => any }) {
+  const [k, setK] = useSession(`ai.sub.${id}`, items[0][0]);
+  const cur = items.some(([x]) => x === k) ? k : items[0][0];
+  return (
+    <>
+      <div className="filters" role="tablist" aria-label="Sections of this view">
+        {items.map(([x, label]) => <button key={x} role="tab" aria-selected={cur === x} className={cur === x ? "primary" : ""} onClick={() => setK(x)}>{label}</button>)}
+      </div>
+      {children(cur)}
+    </>
+  );
+}
+
 /** AI activity: what agents were reported to do, what this service decided about each proposed action, and what is not known. */
-export function AiActivity({ me }: P) {
+export function AiActivity({ me, arg }: P) {
   const mode = useFetch("/ai/mode");
-  const [tab, setTab] = useSession("ai.tab", "runs");
+  const view = VIEWS.find(([k]) => k === arg) ?? VIEWS[0];
+  const tab = view[0];
   return (
     <Page title="AI activity" sub="What AI agents asked to do, what this service decided about each request, and what the records do not show.">
       <Async q={mode}>{(m) => (
@@ -19,20 +47,178 @@ export function AiActivity({ me }: P) {
           <strong>Mode: {m.mode}.</strong> {m.meaning} Policy <code>{m.policy_version}</code>. <span className="muted">{m.coverage_note}</span>
         </div>
       )}</Async>
-      <div className="filters" role="tablist" aria-label="AI activity sections">
-        {TABS.map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "primary" : ""} onClick={() => setTab(k)}>{label}</button>)}
+      <div className="filters" role="tablist" aria-label="AI activity views">
+        {VIEWS.map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "primary" : ""} onClick={() => { window.location.hash = `#/ai/${k}`; }}>{label}</button>)}
       </div>
-      {tab === "runs" && <Runs />}
-      {tab === "decisions" && <Decisions />}
-      {tab === "reviews" && <Reviews me={me} />}
-      {tab === "rules" && <Rules />}
-      {tab === "baselines" && <Baselines />}
+      <p className="muted" data-testid="ai-view-note">{view[2]}</p>
+      {tab === "command" && <CommandCenter />}
       {tab === "inventory" && <Inventory />}
-      {tab === "data" && <DataSecurity />}
-      {tab === "whatif" && <WhatIf me={me} />}
-      {tab === "reference" && <Reference me={me} />}
-      {tab === "coverage" && <Coverage />}
+      {tab === "activity" && <Runs />}
+      {tab === "identity" && <Sub id="identity" items={[["granted", "Granted"], ["counts", "Usual ranges"]]}>{(k) => k === "granted" ? <Identity /> : <Baselines />}</Sub>}
+      {tab === "intel" && <Reference me={me} part="intel" />}
+      {tab === "queue" && <Sub id="queue" items={[["decisions", "Decisions"], ["rules", "Rules (shadow)"]]}>{(k) => k === "decisions" ? <Decisions /> : <Rules />}</Sub>}
+      {tab === "graph" && <><AsOf /><WhatIf me={me} part="graph" /></>}
+      {tab === "cloud" && <Sub id="cloud" items={[["coverage", "Coverage"], ["contracts", "Integration contracts"]]}>{(k) => k === "coverage" ? <Cloud /> : <Reference me={me} part="contracts" />}</Sub>}
+      {tab === "incident" && <Incident />}
+      {tab === "twin" && <WhatIf me={me} part="twin" />}
+      {tab === "response" && <><Reviews me={me} /><p className="muted small">Response plans for incidents, their policy checks, simulation and second-person review are under <a href="#/plans">Plans and approval</a>.</p></>}
+      {tab === "governance" && <Sub id="governance" items={[["data", "Documents, memory, components"], ["specialists", "Specialists"], ["sectors", "Sector profiles"]]}>{(k) => k === "data" ? <DataSecurity /> : <Reference me={me} part={k} />}</Sub>}
     </Page>
+  );
+}
+
+const go = (view: string) => `#/ai/${view}`;
+
+/** Counts of stored rows with their denominators. Each links to the view that lists the rows. */
+function CommandCenter() {
+  const q = useFetch("/ai/overview");
+  return (
+    <Async q={q}>{(d) => (
+      <div data-testid="ai-command">
+        <section className="card">
+          <h3>Needs a person</h3>
+          {d.needs_attention.length === 0 ? <p className="state">Nothing is waiting in the stored records. That says nothing about activity no collector reported.</p> : (
+            <ul data-testid="ai-attention">{d.needs_attention.map((a: any, i: number) => (
+              <li key={i}><a href={go(a.view)}>{a.count === null ? a.what : `${a.what[0].toUpperCase()}${a.what.slice(1)}: ${a.count}`}</a> <span className="muted small">{a.why}</span></li>
+            ))}</ul>
+          )}
+        </section>
+        <KV items={[
+          ["Agents usable now", <a href={go(d.counts.agents.view)}>{d.counts.agents.usable} of {d.counts.agents.of}</a>],
+          ["Agents that never reported an event", `${d.counts.agents.never_reported} of ${d.counts.agents.of}`],
+          ["Agent records labelled synthetic", `${d.counts.agents.synthetic} of ${d.counts.agents.of}`],
+          ["Delegations in force", <a href={go(d.counts.delegations.view)}>{d.counts.delegations.in_force} of {d.counts.delegations.of} ({d.counts.delegations.revoked} revoked, {d.counts.delegations.expired} expired)</a>],
+          [`Decisions in the last ${d.counts.decisions.window_days} days`, <a href={go(d.counts.decisions.view)}>{d.counts.decisions.counted}{d.counts.decisions.cap_reached ? " or more" : ""}{d.counts.decisions.by_outcome.length ? ": " + d.counts.decisions.by_outcome.map((o: any) => `${o.count} ${o.wording}`).join(", ") : ""}</a>],
+          ["Held requests waiting for review", <a href={go(d.counts.reviews.view)}>{d.counts.reviews.pending} of {d.counts.reviews.of} ({d.counts.reviews.expired_unanswered} expired unanswered)</a>],
+          ["Collectors reporting", <a href={go(d.counts.collectors.view)}>{d.counts.collectors.reporting} of {d.counts.collectors.of}</a>],
+        ]} />
+        <p className="muted small">{d.note} As of {when(d.as_of)}.</p>
+        <h4>Not shown</h4>
+        <ul className="small muted">{d.not_shown.map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>
+      </div>
+    )}</Async>
+  );
+}
+
+const G_CHANGE: Record<string, string> = { recorded: "First recorded", changed: "Limits changed", revoked: "Revoked" };
+const show = (v: any) => Array.isArray(v) ? (v.join(", ") || "none") : v === null ? "not set" : String(v);
+
+/** Delegations as granted, and how each grant's limits changed. Granted is not used: use is under Usual ranges and Agent activity. */
+function Identity() {
+  const grants = useFetch("/ai/delegations?limit=50");
+  const [sel, setSel] = useState<string | null>(null);
+  return (
+    <>
+      <p className="muted small">A delegation says what an agent may ask for. It is not a record that the agent did so. Select one to see how its limits changed.</p>
+      <Async q={grants} empty="No delegation is on record.">{(d) => (
+        <Table caption="Delegations" rows={d.items} selected={sel} onRow={(r: any) => setSel(r.id)} cols={[
+          { h: "Grant", r: (r: any) => <code>{r.external_id}</code> },
+          { h: "Agent", r: (r: any) => r.agent_ref },
+          { h: "From", r: (r: any) => r.delegator_ref },
+          { h: "Task", r: (r: any) => r.task_ref },
+          { h: "Allows", r: (r: any) => r.allowed_actions.join(", ") },
+          { h: "Up to", r: (r: any) => r.classification_ceiling },
+          { h: "Calls", r: (r: any) => r.budget_calls === null ? "No limit set" : `${r.calls_used} of ${r.budget_calls}` },
+          { h: "State", r: (r: any) => <State v={r.revoked ? "revoked" : r.expired ? "expired" : "active"} /> },
+        ]} />
+      )}</Async>
+      {sel && <GrantHistory id={sel} key={sel} />}
+    </>
+  );
+}
+
+function GrantHistory({ id }: { id: string }) {
+  const q = useFetch(`/ai/delegations/${id}/history`);
+  return (
+    <Async q={q}>{(d) => (
+      <section className="card" data-testid="grant-history">
+        <h3>History of <code>{d.external_id}</code></h3>
+        <p className="muted small">{d.note}</p>
+        <Table caption="Recorded changes to this delegation" rows={d.revisions} cols={[
+          { h: "Recorded", r: (r: any) => when(r.effective_from) },
+          { h: "Change", r: (r: any) => G_CHANGE[r.change] ?? r.change },
+          { h: "What changed", r: (r: any) => r.changed_fields.length ? r.changed_fields.map((f: string) => `${f.replace(/_/g, " ")}: ${show(r.state[f])}`).join("; ") : "—" },
+          { h: "Tools allowed then", r: (r: any) => show(r.state.allowed_tools) },
+          { h: "Up to", r: (r: any) => show(r.state.classification_ceiling) },
+        ]} />
+      </section>
+    )}</Async>
+  );
+}
+
+/** As-of selector for the temporal view. Shows what was kept; nothing is reconstructed. */
+function AsOf() {
+  const [at, setAt] = useState("");
+  const iso = at ? new Date(at).toISOString() : null;
+  const q = useFetch(iso ? `/ai/dependencies?as_of=${encodeURIComponent(iso)}` : "/ai/dependencies", [iso]);
+  return (
+    <section className="card">
+      <h3>Declared inventory {iso ? "as of a past time" : "now"}</h3>
+      <div className="row">
+        <label>As of <input type="datetime-local" data-testid="asof-input" value={at} onChange={(e) => setAt(e.target.value)} /></label>
+        {at && <button onClick={() => setAt("")}>Back to now</button>}
+      </div>
+      <p className="muted small">Legend: every relationship here is <strong>declared</strong> by an inventory import (runs on, acts as, delegates to, delegated by, narrows, permits tool, permits destination). None is observed, and none says that a connection exists.</p>
+      <Async q={q}>{(d) => (
+        <div data-testid="asof-result">
+          {d.available === false ? <p className="state">Not available for that time: {d.reason}</p> : (
+            <>
+              <p className="small">{d.snapshot ? <>Kept snapshot “{d.snapshot.label}” taken {when(d.snapshot.taken_at)}. </> : null}{d.note}</p>
+              <Table caption="Declared delegations" rows={d.content?.delegations ?? []} cols={[
+                { h: "Delegation", r: (r: any) => <code>{r.ref}</code> }, { h: "Agent", r: (r: any) => r.agent_ref },
+                { h: "Task", r: (r: any) => r.task_ref }, { h: "Tools", r: (r: any) => show(r.allowed_tools) },
+                { h: "Destinations", r: (r: any) => show(r.destination_refs) }, { h: "State", r: (r: any) => r.revoked ? "revoked" : "not revoked" },
+              ]} />
+            </>
+          )}
+          {d.delegations_as_recorded_then && (
+            <>
+              <h4>Delegations as recorded at that time</h4>
+              <p className="muted small">{d.history_note}</p>
+              {d.delegations_as_recorded_then.length === 0 ? <p className="state">No delegation had been recorded by then.</p> : (
+                <Table caption="Delegations as recorded then" rows={d.delegations_as_recorded_then} cols={[
+                  { h: "Delegation", r: (r: any) => <code>{r.external_id}</code> }, { h: "Agent", r: (r: any) => r.state.agent },
+                  { h: "Tools", r: (r: any) => show(r.state.allowed_tools) }, { h: "Up to", r: (r: any) => show(r.state.classification_ceiling) },
+                  { h: "State", r: (r: any) => r.state.revoked ? "revoked" : "not revoked" }, { h: "Recorded", r: (r: any) => when(r.effective_from) },
+                ]} />
+              )}
+            </>
+          )}
+          <p className="muted small">{d.graph_projection.note} Waiting projection messages: {d.graph_projection.pending_messages}.</p>
+        </div>
+      )}</Async>
+    </section>
+  );
+}
+
+function Cloud() {
+  return (
+    <>
+      <div className="banner warn" role="note" data-testid="cloud-none">No cloud inventory is imported: account boundaries, cloud ownership and cloud resource coverage are unknown here. What follows is the collectors that report AI events.</div>
+      <Coverage />
+    </>
+  );
+}
+
+/** Requests that raised an alert. Selecting one shows related records, including counter-evidence. */
+function Incident() {
+  const q = useFetch("/ai/decisions?limit=50&outcome=DENY");
+  const [sel, setSel] = useState<string | null>(null);
+  return (
+    <>
+      <p className="muted small">Denied requests among the newest 50 that raised an alert. Incidents themselves, with evidence and timeline, are under <a href="#/incidents">Incidents</a>; an alert becomes one only when a person opens it in <a href="#/alerts">Alert triage</a>.</p>
+      <Async q={q} empty="No denied request is on record.">{(d) => {
+        const items = d.items.filter((r: any) => r.alert_id);
+        return items.length === 0 ? <p className="state">None of the denied requests shown raised an alert.</p> : (
+          <Table caption="Denied requests that raised an alert" rows={items} selected={sel} onRow={(r: any) => setSel(r.alert_id)} cols={[
+            { h: "Request", r: (r: any) => <code>{r.request_id}</code> }, { h: "Agent", r: (r: any) => r.agent_ref },
+            { h: "Asked for", r: (r: any) => refs(r) }, { h: "Reason", r: (r: any) => r.reason_codes.join(", ") },
+            { h: "Decided", r: (r: any) => when(r.decided_at) },
+          ]} />
+        );
+      }}</Async>
+      {sel && <Related alertId={sel} key={sel} />}
+    </>
   );
 }
 
@@ -176,12 +362,20 @@ function Reviews({ me }: { me: Me }) {
 function Inventory() {
   const agents = useFetch("/ai/assets?limit=50");
   const tools = useFetch("/ai/tools?limit=100");
-  const grants = useFetch("/ai/delegations?limit=50");
+  const [status, setStatus] = useSession("ai.inv.status", "");
+  const [approval, setApproval] = useSession("ai.inv.approval", "");
   return (
     <>
       <h2>Agents</h2>
+      <div className="filters">
+        <label>Status <select data-testid="inv-status" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="">Any</option><option value="active">active</option><option value="suspended">suspended</option><option value="retired">retired</option></select></label>
+        <label>Approval <select data-testid="inv-approval" value={approval} onChange={(e) => setApproval(e.target.value)}>
+          <option value="">Any</option><option value="approved">approved</option><option value="pending">pending</option><option value="revoked">revoked</option></select></label>
+        <span className="muted small">Filters apply to the 50 agents loaded.</span>
+      </div>
       <Async q={agents} empty="No AI agent is registered.">{(d) => (
-        <Table caption="AI agents" rows={d.items} cols={[
+        <Table caption="AI agents" rows={d.items.filter((r: any) => (!status || r.status === status) && (!approval || r.approval_state === approval))} cols={[
           { h: "Agent", r: (r: any) => <>{r.name} <code>{r.external_id}</code> <Label v={r.data_label} /></> },
           { h: "Owner", r: (r: any) => r.owner ?? "—" },
           { h: "Runs on", r: (r: any) => <a href={`#/assets/${r.asset_id}`}>{r.asset_name}</a> },
@@ -199,19 +393,6 @@ function Inventory() {
           { h: "Actions", r: (r: any) => r.actions.join(", ") },
           { h: "Manifest", r: (r: any) => <code title={r.manifest_sha256}>{short(r.manifest_sha256, 12)}</code> },
           { h: "Status", r: (r: any) => <State v={r.status} /> },
-        ]} />
-      )}</Async>
-      <h2>Delegations</h2>
-      <Async q={grants} empty="No delegation is on record.">{(d) => (
-        <Table caption="Delegations" rows={d.items} cols={[
-          { h: "Grant", r: (r: any) => <code>{r.external_id}</code> },
-          { h: "Agent", r: (r: any) => r.agent_ref },
-          { h: "From", r: (r: any) => r.delegator_ref },
-          { h: "Task", r: (r: any) => r.task_ref },
-          { h: "Allows", r: (r: any) => r.allowed_actions.join(", ") },
-          { h: "Up to", r: (r: any) => r.classification_ceiling },
-          { h: "Calls", r: (r: any) => r.budget_calls === null ? "No limit set" : `${r.calls_used} of ${r.budget_calls}` },
-          { h: "State", r: (r: any) => <State v={r.revoked ? "revoked" : r.expired ? "expired" : "active"} /> },
         ]} />
       )}</Async>
     </>
@@ -400,7 +581,7 @@ const SCENARIOS: [string, string, string][] = [
 const TASK_STATE: Record<string, string> = { met: "Still met", degraded: "Met with less", unmet: "No usable delegation", unmet_in_baseline: "Already unmet before" };
 
 /** What-if on the declared inventory, and the snapshots a person chose to keep. Nothing here pauses or revokes anything. */
-function WhatIf({ me }: { me: Me }) {
+function WhatIf({ me, part }: { me: Me; part: "twin" | "graph" }) {
   const dep = useFetch("/ai/dependencies");
   const snaps = useFetch("/ai/snapshots?limit=50");
   const act = useAction();
@@ -426,10 +607,10 @@ function WhatIf({ me }: { me: Me }) {
   });
   return (
     <>
-      <p className="muted">A what-if takes one record away from the declared inventory and shows which recorded tasks would have no usable delegation left.
-        It is not a prediction and nothing is measured. Reachability, recovery time and the effect on a business service are not known here.</p>
+      {part === "twin" && <p className="muted">A what-if takes one record away from the declared inventory and shows which recorded tasks would have no usable delegation left.
+        It is not a prediction and nothing is measured. Reachability, recovery time and the effect on a business service are not known here.</p>}
       {act.status}
-      <Async q={dep}>{(d) => (
+      {part === "twin" && <Async q={dep}>{(d) => (
         <section className="card">
           <h3>Scenario</h3>
           <div className="row">
@@ -445,8 +626,8 @@ function WhatIf({ me }: { me: Me }) {
           </div>
           {!can && <p className="muted small">Running a what-if needs the analyst role.</p>}
         </section>
-      )}</Async>
-      {out && (
+      )}</Async>}
+      {part === "twin" && out && (
         <section className="card" data-testid="whatif-result">
           <h3>Result <span className="tag">what-if, not a prediction</span></h3>
           <KV items={[
@@ -466,7 +647,7 @@ function WhatIf({ me }: { me: Me }) {
           <ul className="small">{out.unknowns.map((u: string, i: number) => <li key={i}>{u}</li>)}</ul>
         </section>
       )}
-      <section className="card">
+      {part === "graph" && <section className="card">
         <h3>Kept snapshots</h3>
         <p className="muted small">A snapshot is kept only when someone asks. Without one, an earlier state cannot be shown: inventory records are updated in place.</p>
         {can && <div className="row">
@@ -493,17 +674,24 @@ function WhatIf({ me }: { me: Me }) {
             ])}</ul>}
           </div>
         )}
-      </section>
+      </section>}
     </>
   );
 }
 
 /** Specialists, framework references, sector profiles and integration contracts. Lists what exists and says what does not. */
-function Reference({ me }: { me: Me }) {
-  const sp = useFetch("/ai/specialists");
-  const fw = useFetch("/ai/frameworks");
-  const sec = useFetch("/ai/sectors");
-  const integ = useFetch("/ai/integrations");
+function Reference({ me, part }: { me: Me; part: string }) {
+  const sp = useFetch(part === "specialists" ? "/ai/specialists" : null);
+  const fw = useFetch(part === "intel" ? "/ai/frameworks" : null);
+  const sec = useFetch(part === "sectors" ? "/ai/sectors" : null);
+  const integ = useFetch(part === "contracts" ? "/ai/integrations" : null);
+  const canReview = me.user.role === "approver" || me.user.role === "tenant_admin";
+  const [why, setWhy] = useState("");
+  const review = (l: any, decision: string) => act.run(async () => {
+    await api("/ai/frameworks/links/review", { method: "POST", body: { rule: l.rule, framework: l.framework, item: l.item, decision, reason: why } });
+    setWhy(""); fw.reload();
+    return "Review recorded. It is your opinion that the link is apt; it is not evidence and changes no rule.";
+  });
   const act = useAction();
   const [out, setOut] = useState<any>(null);
   const can = me.user.role === "analyst" || me.user.role === "tenant_admin";
@@ -512,7 +700,7 @@ function Reference({ me }: { me: Me }) {
   return (
     <>
       {act.status}
-      <section className="card">
+      {part === "specialists" && <section className="card">
         <h3>Specialists</h3>
         <Async q={sp}>{(d) => (
           <>
@@ -533,12 +721,12 @@ function Reference({ me }: { me: Me }) {
             <pre className="small" style={{ maxHeight: 280, overflow: "auto" }}>{JSON.stringify(out.result, null, 1)}</pre>
           </div>
         )}
-      </section>
-      <section className="card">
+      </section>}
+      {part === "intel" && <section className="card">
         <h3>Framework references</h3>
         <Async q={fw}>{(d) => (
           <>
-            <p className="muted" data-testid="frameworks-note">{d.note} Reviewed links: {d.verified_links}.</p>
+            <p className="muted" data-testid="frameworks-note">{d.note} Reviewed by a person: {d.reviewed_links} of {d.links.length}. Verified with evidence: {d.verified_links}.</p>
             <Table caption="Frameworks" rows={d.frameworks} cols={[
               { h: "Framework", r: (f: any) => <a href={f.source_url} target="_blank" rel="noreferrer">{f.title}{f.version ? ` ${f.version}` : ""}</a> },
               { h: "Identifiers", r: (f: any) => f.identifiers === "read_from_publisher_page" ? `${f.items.length} read from the publisher's page on ${f.read_on}`
@@ -548,12 +736,20 @@ function Reference({ me }: { me: Me }) {
             <Table caption="Proposed links from AI rules" rows={d.links} cols={[
               { h: "Rule", r: (l: any) => l.rule }, { h: "Item", r: (l: any) => `${l.item} ${l.item_title}` },
               { h: "Why the maintainers relate them", r: (l: any) => <span className="small">{l.rationale}</span>, w: "45%" },
-              { h: "Status", r: () => "Proposed, not reviewed" },
+              { h: "Status", r: (l: any) => <span data-testid={`link-${l.rule}-${l.item}`}>{l.status === "proposed" ? "Proposed, not reviewed" : l.status === "accepted_by_reviewer" ? "Accepted by a reviewer" : "Rejected by a reviewer"}
+                {l.reviewed_at && <div className="muted small">{when(l.reviewed_at)}: {l.review_reason}</div>}
+                {l.earlier_review && <div className="muted small">An earlier review ({l.earlier_review.decision}) was for catalog {l.earlier_review.catalog_version}.</div>}</span> },
+              { h: "", r: (l: any) => canReview ? <span className="row">
+                <button disabled={act.busy || why.trim().length < 10} onClick={() => review(l, "accepted")} aria-label={`Accept the link ${l.rule} to ${l.item}`}>Accept</button>
+                <button disabled={act.busy || why.trim().length < 10} onClick={() => review(l, "rejected")} aria-label={`Reject the link ${l.rule} to ${l.item}`}>Reject</button></span> : null },
             ]} />
+            {canReview ? <label>Reason for your review (at least 10 characters; applies to the next Accept or Reject)
+              <input data-testid="link-reason" value={why} onChange={(e) => setWhy(e.target.value)} maxLength={500} /></label>
+              : <p className="muted small">Reviewing a link needs the approver role.</p>}
           </>
         )}</Async>
-      </section>
-      <section className="card">
+      </section>}
+      {part === "sectors" && <section className="card">
         <h3>Sector profiles</h3>
         <Async q={sec}>{(d) => (
           <>
@@ -566,8 +762,8 @@ function Reference({ me }: { me: Me }) {
             ]} />
           </>
         )}</Async>
-      </section>
-      <section className="card">
+      </section>}
+      {part === "contracts" && <section className="card">
         <h3>Integration contracts</h3>
         <Async q={integ}>{(d) => (
           <>
@@ -579,7 +775,7 @@ function Reference({ me }: { me: Me }) {
             ]} />
           </>
         )}</Async>
-      </section>
+      </section>}
     </>
   );
 }

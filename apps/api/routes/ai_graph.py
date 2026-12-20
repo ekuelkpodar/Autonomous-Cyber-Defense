@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime
 
 from apps.api.deps import ApiError, Ctx, get_ctx, paginate
-from packages.aigov import frameworks, integrations, sectors, service, specialists, whatif
+from packages.aigov import frameworks, integrations, overview, sectors, service, specialists, whatif
 from packages.aigov.contracts import LinkReviewIn, SnapshotIn, WhatIfIn
 from packages.core.db import plain, scalar
 
@@ -21,6 +21,13 @@ def _run(fn, *a, **kw):
         return plain(fn(*a, **kw))
     except service.AiError as e:
         raise ApiError(e.status, e.code, e.message) from None
+
+
+@router.get("/ai/overview")
+def ai_overview(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Counts of stored AI records with their denominators, collector freshness, and stored states that wait for a person."""
+    ctx.require("tenant.read")
+    return plain(overview.overview(ctx.conn, ctx.settings.ai_gateway_mode))
 
 
 @router.get("/ai/dependencies")

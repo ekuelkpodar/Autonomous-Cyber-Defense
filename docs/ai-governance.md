@@ -22,7 +22,7 @@ a successful data transfer from an anomaly.
 | Authorization | `packages/aigov/decide.py`, `ai_decisions` | A pure function over facts the server looked up. Same facts, same decision. Each decision is stored append-only with its policy version, facts and request digest. |
 | Reviews | `ai_reviews` | A second person releases one identical request, once, under the same policy version. |
 | Demo tool | `ai_fixture_effects` | In `LOCAL_ENFORCE` only: an allowed request inserts one row. This is the whole "tool". |
-| Console | AI activity page | Runs with a timeline and stated gaps, decisions with their facts, reviews, inventory, collector coverage. |
+| Console | AI activity page, twelve views (`#/ai/<view>`) | Command center (default), AI inventory, Agent activity, Identity explorer, Threat references, AI security queue, Temporal graph, Cloud and collectors, Incident workspace, Digital twin, Response review, Governance. See "Console views" below for what each shows and does not. |
 
 The analyst assistant (`packages/agents`) is separate: it explains records and decides nothing here.
 
@@ -252,17 +252,41 @@ ACIP_AI_GATEWAY_MODE=LOCAL_ENFORCE make api
 
 Open http://127.0.0.1:8000 and sign in to tenant `freight-a` as `analyst@freight-a.example`.
 
-1. **AI activity → Runs → run-42.** Read "What the record does not show", then the timeline: reported events,
+0. **AI activity** opens on the command center: what waits for a person, and stored counts with their totals.
+1. **AI activity → Agent activity → run-42.** Read "What the record does not show", then the timeline: reported events,
    the decisions made here, and the two demo-tool rows.
-2. **Decisions → req-7.** The policy version, the reason and the facts used. "Demo tool: Nothing ran".
+2. **AI security queue → Decisions → req-7.** The policy version, the reason and the facts used. "Demo tool: Nothing ran".
 3. **Alert triage.** The alert raised from that denial. Select it and open an incident.
 4. **Draft response plan → "Review pausing an AI agent workflow (simulation)"**, target the dispatch assistant
    runtime. Validate, run the simulation and read which services depend on it.
 5. Sign in as `approver@freight-a.example`, open the plan and approve the simulation review. Nothing is paused.
-6. **AI activity → Reviews.** Approve the held request (`req-3`) once.
+6. **AI activity → Response review.** Approve the held request (`req-3`) once.
 7. Sign in to `freight-b`: the same scenario, its own records; nothing from `freight-a` is visible.
 
 `make demo-ai` can be run again: it adds nothing the second time. All records are synthetic.
+
+## Console views
+
+All twelve are tabs of the AI activity page and can be linked directly (`#/ai/command`, `#/ai/inventory`, ...).
+
+| View | Shows | Does not show |
+|---|---|---|
+| Command center | `GET /ai/overview`: stored states that wait for a person, and counts with totals, each linking to its list | cost, cloud accounts, anything no collector reported; decisions are counted over 7 days up to 10,000 |
+| AI inventory | agents and tools with owner, model, status and approval; filters on the loaded page | provider-side state; filters do not reach past the 50 loaded |
+| Agent activity | runs, their timeline, delegation and decisions | cost and token use (not recorded); a graphical waterfall (it is a timed list) |
+| Identity explorer | delegations as granted, each grant's history, and per-agent request counts against their usual range | a per-permission comparison of granted against used: observed use exists only as counts |
+| Threat references | framework identifiers and proposed links from AI rules, with a person's review | threat-intelligence feeds for AI; local evidence per link (none is attached) |
+| AI security queue | decisions with reason codes; shadow rules evaluated on stored records | severity ranking; replay against an earlier policy version |
+| Temporal graph | the declared inventory now, at a kept snapshot, and delegations as recorded at a past time, as tables with a legend | a drawn graph; agents, tools and identities at a time with no snapshot |
+| Cloud and collectors | collector freshness; proposed integration contracts | cloud accounts, ownership or cloud coverage: no cloud inventory is imported |
+| Incident workspace | denied requests that raised an alert, with related records and counter-evidence | the incident itself (Incidents page) |
+| Digital twin | a what-if on the declared inventory, before and after, with unknowns | probabilities, recovery, reachability |
+| Response review | held requests and the second-person decision | response plans (Plans and approval page) |
+| Governance | documents, memory, components; specialists; sector profiles | export history for AI records |
+
+Checked by the browser test: default view, drill-down links, deep link and refresh, empty tenant, role without
+the review permission. Not checked: narrow screens and keyboard-only use of the new views beyond the shared
+components' existing behaviour.
 
 ## Turning it off, and rollback
 
@@ -312,6 +336,7 @@ Open http://127.0.0.1:8000 and sign in to tenant `freight-a` as `analyst@freight
 | Kept snapshots, as-of view, snapshot comparison, deterministic what-if (five scenarios) | fixture-only | `tests/test_ai_whatif.py` |
 | Grant history: every recorded, changed or revoked delegation kept as an append-only revision; grants as recorded at a past time | fixture-only | `test_a_replaced_or_revoked_grant_stays_readable_in_its_history` |
 | Observed-use edges, probabilistic trials, stale-index scenario | planned | none |
+| Console: twelve views with deep links; command-center summary (`packages/aigov/overview.py`) | fixture-only; four views are thin (see Console views) | `test_the_overview_counts_stored_rows_*`, `tests/e2e/flow.mjs` |
 | Specialist registry: 12 of 16 wired to tested read-only functions | fixture-only | `tests/test_ai_specialists.py` |
 | Framework reference identifiers with proposed rule links; a person can accept or reject a link per tenant (`POST /ai/frameworks/links/review`, append-only, tied to the catalog version) | fixture-only; a review is an opinion, no link has evidence | `tests/test_ai_frameworks.py` |
 | Sector profiles: 3 of 16 exercised with synthetic records | fixture-only; 13 are templates | `tests/test_ai_sectors.py` |
@@ -325,7 +350,7 @@ Test names are abbreviated; see `tests/test_ai_governance.py`.
 
 Routes from the request that do not exist: `/ai/policies` (the policy is code, versioned by
 `AI_POLICY_VERSION`), `/ai/rules/{id}/replay` against an earlier policy, `/ai/tools/{id}/versions` as its own route, and an
-OpenTelemetry mapping. The console has the AI activity page with its tabs, not the twelve separate views. No row in the
+OpenTelemetry mapping. The twelve views are tabs of the AI activity page rather than separate pages, and four of them are thin by necessity: see "Console views". No row in the
 table above is more than fixture-only: nothing here has run against a real agent, a real provider or real tenant data. See
 [the checkpoint](evolution/ai-governance-checkpoint.md) for the ordered list and the open decisions.
 
