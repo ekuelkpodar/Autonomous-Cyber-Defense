@@ -5176,7 +5176,7 @@
   },
   "/api/v1/ai/sectors": {
    "get": {
-    "description": "Sixteen proposed sector profiles. Templates unless marked exercised; none describes a real facility.",
+    "description": "Sixteen proposed sector profiles. Each is marked exercised only when a test runs its exercise; none describes a real facility.",
     "operationId": "list_sectors_api_v1_ai_sectors_get",
     "responses": {
      "200": {

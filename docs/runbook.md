@@ -88,7 +88,7 @@ The initial migration creates the `acip_app` role using `ACIP_APP_DB_PASSWORD`, 
   acip_backup;`. Treat that credential like the database itself: it reads every tenant.
   `make restore-drill` (with `ACIP_BACKUP_DATABASE_URL`) dumps, restores into a scratch database, and
   checks row counts, every tenant's audit chain, tenant isolation for the application role and that the
-  restored tables imply the graph Neo4j currently holds (read-only; `--no-graph` skips it), then drops the scratch database. Covered by `test_t18_backup_restore_drill`. Not covered:
+  restored tables imply the graph Neo4j currently holds (read-only; `--no-graph` skips it), then drops the scratch database. The report also counts projection messages the worker had not finished when the backup was taken (`projection_messages_not_done`): when that is not zero a graph mismatch is expected and the check still fails; let the worker finish and run the drill again. Covered by `test_t18_backup_restore_drill`. Not covered:
   restoring the artifacts directory, point-in-time recovery, restoring onto a different server version
   (a newer client against an older server is handled).
 - **Rollback of a release**: redeploy the previous image; migrations are reversible one revision at a

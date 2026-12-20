@@ -144,6 +144,14 @@ def run_drill(backup_url: str, app_user: str, app_password: str, keep: bool = Fa
             if check_graph:
                 report["checks"]["graph_matches_restored_tables"] = graph_ok
                 report["graph_rows_compared"] = graph_rows
+                # The graph is a projection that follows the tables. With projection work still queued it is
+                # expected to be behind, so say so next to a mismatch instead of leaving it unexplained.
+                with dst_engine.connect() as c:
+                    waiting = c.exec_driver_sql("SELECT count(*) FROM outbox WHERE topic = 'graph.project' AND status <> 'done'").scalar()
+                report["projection_messages_not_done"] = waiting
+                if waiting and not graph_ok:
+                    report["graph_note"] = ("Projection work was still queued when the backup was taken, so the graph is expected to be "
+                                            "behind the tables. Let the worker finish and run the drill again; this check stays failed.")
         finally:
             # Close our own connections first: the backup role may not terminate another role's
             # sessions, and a failed DROP here would hide whatever went wrong above.

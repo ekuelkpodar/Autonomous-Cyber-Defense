@@ -163,7 +163,8 @@
   person's opinion for one catalog version: never word it as evidence, verification or conformance.
 - Framework references (`frameworks.py`): identifiers and titles only, and only ones read from the publisher's page
   (record the date). Every rule link stays `proposed` until a person reviews it; never word anything as conformance.
-- Sector profiles (`sectors.py`): `exercised` only when a test runs the exercise with synthetic records; otherwise
+- Sector profiles (`sectors.py`): an exercise calls existing services only (no new write path, one actor) and is
+  `exercised` only when a test runs the exercise with synthetic records; otherwise
   `template`. No real facility data. Integration contracts (`integrations.py`) are proposals, off by default: an
   adapter validates a local document and stores nothing, never fetches, and the proposal export must stay inert (no
   token, endpoint or command field, nothing sent).

@@ -116,7 +116,7 @@ def review_framework_link(body: LinkReviewIn, ctx: Ctx = Depends(get_ctx, scope=
 
 @router.get("/ai/sectors")
 def list_sectors(ctx: Ctx = Depends(get_ctx, scope="function")):
-    """Sixteen proposed sector profiles. Templates unless marked exercised; none describes a real facility."""
+    """Sixteen proposed sector profiles. Each is marked exercised only when a test runs its exercise; none describes a real facility."""
     ctx.require("tenant.read")
     return sectors.catalog()
 

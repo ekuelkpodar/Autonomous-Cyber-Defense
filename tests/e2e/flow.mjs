@@ -425,7 +425,7 @@ try {
   await page.getByTestId("specialist-result").getByText("suggestion, not verified").waitFor();
   await page.getByRole("tab", { name: "Sector profiles" }).click();
   await page.getByTestId("sector-healthcare").getByText("Exercised by a test").waitFor();
-  await page.getByTestId("sector-dams").getByText("Template, not tested").waitFor();
+  await page.getByTestId("sector-dams").getByText("Exercised by a test").waitFor();
   await page.getByRole("tab", { name: "Threat references" }).click();
   await page.getByTestId("frameworks-note").getByText(/Reviewed by a person: 0 of 17\. Verified with evidence: 0\./).waitFor();
   await page.getByText("Reviewing a link needs the approver role.").waitFor();

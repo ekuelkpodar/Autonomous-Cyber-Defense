@@ -579,3 +579,16 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Browser test: all twelve views fit a 390 px page; keyboard-only path through views and a table row.
 - Fixed: the selected row in the incident workspace was not highlighted.
 - Not checked: screen reader, contrast, touch.
+
+## 37. Sector exercises, load test and restore drill (2026-12-20)
+
+- All sixteen sector profiles now have an exercise that a test runs with synthetic records (`sector-profiles-2026.12.2`,
+  18 tests in `tests/test_ai_sectors.py`). The thirteen new ones call existing services only: AI what-if, retrieval
+  check, component approval, authorization and review, delegation revocation and expiry, control evidence, plan
+  simulation and review. Each has one actor, so none shows a second person's acceptance; none has a route or button.
+- `make load-test` repeated: no errors; throughput about a quarter below 7 December. Old and new code measured in turn
+  on the same machine and database are equal, so the AI work is not the cause; the cause of the gap was not established.
+- Restore drill run by hand on the load-test database failed its graph check until the worker had finished its queued
+  projection messages, then passed. The drill now reports queued projection work next to a mismatch
+  (`projection_messages_not_done`, `graph_note`); the check itself is unchanged.
+- Not done: review of any profile by someone from the sector; screen reader, contrast and touch checks.

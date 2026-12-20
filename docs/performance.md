@@ -490,7 +490,26 @@ None of the AI routes is in this baseline; their latency is in docs/ai-governanc
 
 Read against the earlier sections, nothing here is slower in a way one run can establish: the differences are
 within what separate runs on this machine have shown before. It is one run, single client, and says nothing
-about concurrent load, which was not repeated.
+about concurrent load.
+
+### Concurrent load, repeated the same day
+
+`make load-test` on the same scratch database (one tenant, 20 s per step, the same request mix as the section
+"Concurrent load" above). No request failed.
+
+| Server processes | Clients | Requests per second | p95 |
+|---|---|---|---|
+| 1 | 1 / 8 / 32 | 46.5 / 56.9 / 56.4 | 50 ms / 428 ms / 1,408 ms |
+| 1 (second run) | 1 / 8 / 32 | 45.6 / 53.1 / 56.1 | not kept |
+| 4 | 1 / 8 / 32 | 48.4 / 162.7 / 160.6 | 50 ms / 106 ms / 379 ms |
+
+This is about a quarter below the figures of 2026-12-07 (68 / 75 / 76 with one process, 69 / 216 / 206 with four).
+To see whether the AI governance work caused that, the code from the commit before that work and today's code were
+run in turn against the same database on this machine, single client: 35.2 and 36.0 requests per second for the
+old code, 35.1 and 37.8 for the new, with the same median per request. So the two measure the same here, and the
+AI work added no cost to these requests. What the comparison does not explain is the gap to 7 December: the machine
+is not the same (another kernel build), and the database then held a different history. No cause was established
+beyond that, and the earlier figures were not reproduced.
 
 ## What this does not show
 

@@ -489,9 +489,23 @@ specified"; the licence statement inside the documents was not read.
 data classes, suggested evidence, resilience indicators and one synthetic exercise. Sector names are as listed on the
 CISA sector page on 2026-12-20; where this project's brief used another name it is kept as `also_called`
 ("Government Services and Facilities Sector", "Water and Wastewater Sector", "Nuclear Reactors, Materials, and Waste
-Sector"). Three are `exercised`: a test runs the exercise through the platform's own services with synthetic records
-(Transportation: freight decisions; Healthcare: a fictitious patient note withheld by the retrieval check; Information
-Technology: a provider outage what-if with and without a declared fallback). The other thirteen are `template`.
+Sector"). All sixteen are `exercised` (catalog `sector-profiles-2026.12.2`): a test in `tests/test_ai_sectors.py` runs
+each exercise through the platform's own services with synthetic records. `exercise_uses` names the function at the
+centre of each one:
+
+| Sectors | What the exercise runs | What the test checks |
+|---|---|---|
+| Transportation, Financial Services | authorization decisions | a prohibited request is denied; a held request cannot be released by its requester |
+| Healthcare, Chemical | retrieval check | a record outside the agent's permission is withheld with one outward reason |
+| Information Technology, Communications, Commercial Facilities, Emergency Services, Food and Agriculture | AI what-if | a declared fallback is told apart from none; recovery stays unknown |
+| Critical Manufacturing | component approval | an approval pinned to another digest does not match |
+| Defense Industrial Base, Government Services and Facilities | delegation revocation and expiry | the same request is refused afterwards; the shadow rule lists it and raises nothing |
+| Dams, Nuclear | control evidence | submitted evidence leaves the control `unknown`; undated evidence and a review by its submitter are refused |
+| Energy, Water | plan simulation and review | the author cannot approve; a plan naming an OT asset is denied before simulation |
+
+"Exercised" says a test ran the exercise with synthetic records. It does not say the profile fits a sector: the
+service classes, evidence and indicators are still proposals nobody in any sector has reviewed, each exercise has one
+actor (so a second person's acceptance is never shown), and no exercise has an HTTP route or a console button.
 None describes a real facility or states what a sector requires.
 
 ## Integration contracts

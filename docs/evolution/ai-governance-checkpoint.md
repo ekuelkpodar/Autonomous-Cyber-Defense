@@ -26,7 +26,7 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 | M3 AI data security | mostly done | structured claim check (`tests/test_retrieval.py`); migration 0024; `packages/aigov/datasec.py` (retrieval checked twice, memory revisions), `packages/aigov/supply.py` (components, provider view); `apps/api/routes/ai_data.py`; `tests/test_ai_data.py`; rules AI-07, AI-08, AI-12. ML-BOM reading (`mlbom.py`, `tests/test_ai_mlbom.py`) and document access history (migration 0027). Open: SPDX 3 AI profile |
 | M4 Monitoring | done for the inputs that exist | event import, coverage, thirteen of sixteen rules evaluated read-only, destination history (migration 0023), usual ranges (`packages/aigov/baselines.py`), related records (`packages/aigov/correlate.py`). Open: three rules without inputs (AI-13 to AI-15), evaluation on labelled data, replay against an earlier policy version |
 | M5 Resilience | mostly done | `projection-3.4`, ontology module `ai`, `packages/aigov/whatif.py`, migration 0025, `tests/test_ai_graph.py`, `tests/test_ai_whatif.py`, grant history (migration 0026); open: observed-use edges, probabilistic trials |
-| M6 Governance | mostly done | specialist registry (12 of 16 wired), framework references (proposed links only), 16 sector profiles (3 exercised), 5 proposed contracts and an inert export; open: console reorganisation, link review workflow |
+| M6 Governance | mostly done | specialist registry (12 of 16 wired), framework references (proposed links only), 16 sector profiles (16 exercised), 5 proposed contracts and an inert export; open: console reorganisation, link review workflow |
 | M7 Release review | done for what can be measured here | clean-database migration check, `scripts/ai_perf.py`, subcapability review; nothing is production-ready |
 
 ## Implemented paths
@@ -113,7 +113,7 @@ Continue at the first unmet criterion, in this order. Verify the working tree fi
    assumptions), stale-index scenario (no index record exists).
 3. M6 done for the registry, references, profiles and contracts (`specialists.py`, `frameworks.py`, `sectors.py`,
    `integrations.py`, tests `test_ai_specialists.py`, `test_ai_frameworks.py`, `test_ai_sectors.py`,
-   `test_ai_integrations.py`). Console reorganised into twelve views with a command center (`overview.py`). Open in M6: thirteen sector exercises; the thin views named in the guide's "Console views" table. CSF 2.0 functions and categories and ATLAS 5.6.0 tactics are loaded (catalog `ai-frameworks-2026.12.2`); ATLAS techniques are not.
+   `test_ai_integrations.py`). Console reorganised into twelve views with a command center (`overview.py`). Sector exercises: all sixteen run by tests (progress 37). Open in M6: the thin views named in the guide's "Console views" table. CSF 2.0 functions and categories and ATLAS 5.6.0 tactics are loaded (catalog `ai-frameworks-2026.12.2`); ATLAS techniques are not.
 4. M7 done as far as it can be here: all 25 migrations applied to an empty database (version 0025, 65 tables, 55
    with forced row-level security); `scripts/ai_perf.py` measured (see the guide: the 100 ms p95 target is met except with 8 threads in one process); subcapability table reviewed, every row fixture-only
    or planned. The slow concurrent result was the single Python process: with 8 worker processes p95 is 41 to 61 ms; the
