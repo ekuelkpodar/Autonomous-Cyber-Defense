@@ -115,6 +115,7 @@ class AiEventIn(Strict):
     # no decision reads it.
     content_flags: list[Literal["conflicting_instructions"]] = Field(default=[], max_length=4)
     model_version: Short | None = None
+    provider_ref: Ref | None = None
     reported_outcome: Literal["allowed", "denied", "review_required", "completed", "failed", "unknown"] | None = None
     tokens: int | None = Field(default=None, ge=0, le=10**9)
     evidence_refs: list[Ref] = Field(default=[], max_length=20)
@@ -159,4 +160,76 @@ class ProposalIn(Strict):
 class AiReviewDecision(Strict):
     decision: Literal["approve", "reject"]
     comment: Annotated[str, StringConstraints(max_length=1000)] | None = None
+    expected_version: int = Field(ge=1)
+
+
+# ---- documents, retrieval, memory, components (metadata only: no body, text, prompt or model file) ----
+class DocumentIn(Strict):
+    external_id: Ref
+    doc_version: Annotated[str, StringConstraints(min_length=1, max_length=50)]
+    source_ref: Short
+    trust_label: Literal["trusted", "untrusted", "unknown"] = "unknown"
+    classification: Classification | None = None
+    allowed_agents: list[Ref] = Field(default=[], max_length=200)
+    content_sha256: Sha | None = None
+
+
+class DocumentImport(Strict):
+    data_label: Label
+    documents: list[DocumentIn] = Field(min_length=1, max_length=500)
+
+
+class RetrievalCheckIn(Strict):
+    request_id: Ref
+    run_id: Ref | None = None
+    agent_ref: Ref
+    delegation_ref: Ref | None = None
+    document_refs: list[Ref] = Field(min_length=1, max_length=50)
+
+
+class MemoryProposalIn(Strict):
+    """A proposed memory revision. The text itself is not sent: a digest of it and where it came from are."""
+    subject_ref: Ref
+    task_ref: Ref
+    memory_key: Ref
+    kind: Literal["fact", "preference", "task_note"]
+    content_sha256: Sha
+    agent_ref: Ref
+    run_id: Ref | None = None
+    source_kind: Literal["document", "tool_result", "person", "agent_inference"]
+    source_refs: list[Ref] = Field(default=[], max_length=20)
+    ttl_days: int = Field(default=30, ge=1, le=365)
+    data_label: Label = "imported"
+
+
+class MemoryRollbackIn(Strict):
+    subject_ref: Ref
+    task_ref: Ref
+    memory_key: Ref
+    to_revision: int = Field(ge=1)
+
+
+class ComponentIn(Strict):
+    external_id: Ref
+    comp_version: Annotated[str, StringConstraints(min_length=1, max_length=50)]
+    kind: Literal["model", "prompt_template", "embedding", "dataset", "tool_manifest", "package"]
+    name: Short
+    supplier: Short | None = None
+    digest_sha256: Sha | None = None
+    license: Annotated[str, StringConstraints(min_length=1, max_length=100)] | None = None
+    training_provenance: Short | None = None
+    evaluated_at: AwareDatetime | None = None
+    depends_on: list[Ref] = Field(default=[], max_length=100)
+    used_by_agents: list[Ref] = Field(default=[], max_length=100)
+    sbom_bom_ref: Short | None = None
+
+
+class ComponentImport(Strict):
+    data_label: Label
+    components: list[ComponentIn] = Field(min_length=1, max_length=500)
+
+
+class ComponentApproval(Strict):
+    decision: Literal["approve", "revoke"]
+    digest_sha256: Sha
     expected_version: int = Field(ge=1)

@@ -379,8 +379,13 @@ try {
   await page.getByRole("tab", { name: "Rules (shadow)" }).click();
   await page.getByTestId("rule-AI-10").filter({ hasText: "Candidates" }).getByText(/neither shows that data was or was not disclosed/).waitFor();
   await page.getByTestId("rule-AI-01").filter({ hasText: "Insufficient evidence" }).waitFor();
-  await page.getByTestId("rule-AI-07").filter({ hasText: "Not evaluated" }).waitFor();
+  await page.getByTestId("rule-AI-13").filter({ hasText: "Not evaluated" }).waitFor();
   await page.getByText(/writes no alert and changes no rule/).waitFor();
+  await page.getByRole("tab", { name: "Documents, memory, components" }).click();
+  await page.getByRole("row", { name: /doc-rev-03/ }).getByText("untrusted").waitFor();
+  await page.getByTestId("ai-components").getByText(/nothing here was verified against an artifact/).waitFor();
+  await page.getByTestId("ai-components").getByRole("row", { name: /dispatch-prompt/ }).getByText(/license missing/).waitFor();
+  await page.getByTestId("ai-vendors").getByText("dispatch-assistant", { exact: true }).waitFor();   // approved, and nobody reported on it
   await page.getByRole("tab", { name: "Usual ranges" }).click();
   await page.getByTestId("baseline-dispatch-assistant").getByText("Not enough history").first().waitFor();
   await page.getByText(/It is not an alert, a risk score or evidence of misuse/).waitFor();

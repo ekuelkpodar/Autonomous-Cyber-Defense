@@ -134,3 +134,8 @@
   AI baselines (`packages/aigov/baselines.py`) and related records (`packages/aigov/correlate.py`) are read-only:
   a value above its usual range is not an alert or a score and must feed nothing; fewer than `MIN_HISTORY_DAYS`
   is `insufficient_history`; an inferred join is never shown as exact and nothing is added to an incident.
+- AI data security (`packages/aigov/datasec.py`, `supply.py`): metadata only: never add a column or field for a document
+  body, memory text, prompt or model file, and never open a model or package. A caller of a retrieval check sees only
+  `not_available`; keep the real reason server-side. A memory write stays a proposal until another person approves it,
+  history is append-only, and `decide.py` / `service.resolve` must never read memory (a test checks the source). A
+  component digest is `declared`, never verified; `approval_matches_digest` and the flags are derived on read.

@@ -4,7 +4,7 @@ import { api } from "./api";
 import { Async, KV, Label, Page, State, Table, short, useAction, useFetch, useSession, when } from "./ui";
 
 type P = { me: Me; arg?: string };
-const TABS: [string, string][] = [["runs", "Runs"], ["decisions", "Decisions"], ["reviews", "Reviews"], ["rules", "Rules (shadow)"], ["baselines", "Usual ranges"], ["inventory", "Agents and tools"], ["coverage", "Coverage"]];
+const TABS: [string, string][] = [["runs", "Runs"], ["decisions", "Decisions"], ["reviews", "Reviews"], ["rules", "Rules (shadow)"], ["baselines", "Usual ranges"], ["inventory", "Agents and tools"], ["data", "Documents, memory, components"], ["coverage", "Coverage"]];
 const KIND: Record<string, string> = { reported: "Reported", observed: "Observed", decided: "Decided here", local_effect: "Demo tool", reviewed: "Reviewed" };
 const refs = (d: any) => [d.action, d.tool_ref && `tool ${d.tool_ref}`, d.resource_ref && `record ${d.resource_ref}`, d.destination_ref && `to ${d.destination_ref}`].filter(Boolean).join(" · ");
 
@@ -28,6 +28,7 @@ export function AiActivity({ me }: P) {
       {tab === "rules" && <Rules />}
       {tab === "baselines" && <Baselines />}
       {tab === "inventory" && <Inventory />}
+      {tab === "data" && <DataSecurity />}
       {tab === "coverage" && <Coverage />}
     </Page>
   );
@@ -322,5 +323,69 @@ function Related({ alertId }: { alertId: string }) {
         {d.gaps.length > 0 && <p className="muted small">Unresolved: {d.gaps.map((g: any) => g.code.replace(/_/g, " ")).join(", ")}.</p>}
       </div>
     )}</Async>
+  );
+}
+
+function DataSecurity() {
+  const docs = useFetch("/ai/documents?limit=100");
+  const mem = useFetch("/ai/memory?limit=50");
+  const sc = useFetch("/ai/supply-chain");
+  const ven = useFetch("/ai/vendors");
+  return (
+    <>
+      <p className="muted">References, versions and digests only. This platform holds no document text, memory text, prompt or model file.</p>
+      <h2>Documents an agent may retrieve</h2>
+      <Async q={docs} empty="No document is registered.">{(d) => (
+        <Table caption="AI documents" rows={d.items} cols={[
+          { h: "Document", r: (r: any) => <><code>{r.external_id}</code> <Label v={r.data_label} /></> },
+          { h: "Version", r: (r: any) => r.doc_version },
+          { h: "Source", r: (r: any) => r.source_ref },
+          { h: "Trust", r: (r: any) => <State v={r.trust_label} /> },
+          { h: "Classification", r: (r: any) => r.classification ?? "Unknown: not retrievable" },
+          { h: "Agents allowed", r: (r: any) => r.allowed_agents.join(", ") || "None" },
+          { h: "State", r: (r: any) => <State v={r.status} /> },
+        ]} />
+      )}</Async>
+      <h2>Memory revisions</h2>
+      <p className="muted small">A memory write is a proposal until a second person approves it. History is only appended; restoring an earlier revision adds a new one.</p>
+      <Async q={mem} empty="No memory revision is on record.">{(d) => (
+        <Table caption="Memory revisions" rows={d.items} cols={[
+          { h: "Subject / task / key", r: (r: any) => <code>{r.subject_ref} / {r.task_ref} / {r.memory_key}</code> },
+          { h: "Revision", r: (r: any) => r.rollback_of ? `${r.revision_no} (restores ${r.rollback_of})` : r.revision_no },
+          { h: "Source", r: (r: any) => `${r.source_kind.replace(/_/g, " ")}${r.source_refs.length ? `: ${r.source_refs.join(", ")}` : ""}` },
+          { h: "State", r: (r: any) => <State v={r.expired && r.status === "approved" ? "expired" : r.status} /> },
+          { h: "Expires", r: (r: any) => when(r.expires_at) },
+        ]} />
+      )}</Async>
+      <h2>AI components</h2>
+      <Async q={sc}>{(d) => (
+        <div data-testid="ai-components">
+          <div className="banner" role="note">{d.note}</div>
+          {d.items.length === 0 ? <p className="state">No AI component is on record.</p> : (
+            <Table caption="AI components" rows={d.items} cols={[
+              { h: "Component", r: (r: any) => <>{r.name} <code>{r.external_id}</code></> },
+              { h: "Kind", r: (r: any) => r.kind.replace(/_/g, " ") },
+              { h: "Version", r: (r: any) => r.comp_version },
+              { h: "Digest (as stated)", r: (r: any) => r.digest_sha256 ? <code title={r.digest_sha256}>{short(r.digest_sha256, 12)}</code> : "Not stated" },
+              { h: "Approval", r: (r: any) => r.approval_matches_digest ? "Approved for this digest" : r.approval_state === "approved" ? "Approved for another digest" : r.approval_state },
+              { h: "Open points", r: (r: any) => r.flags.map((f: string) => f.replace(/_/g, " ")).join(", ") || "None" },
+              { h: "Used by", r: (r: any) => r.affected_agents.join(", ") || "—" },
+            ]} />
+          )}
+        </div>
+      )}</Async>
+      <h2>Providers: approved against reported</h2>
+      <Async q={ven}>{(d) => (
+        <div data-testid="ai-vendors">
+          <div className="banner warn" role="note">{d.note}</div>
+          <KV items={[
+            ["Approved deployments", d.approved_deployments.map((a: any) => `${a.external_id} (${a.model_provider ?? "no provider registered"})`).join(", ") || "None"],
+            ["Reported and matching", d.observed_matching.map((o: any) => `${o.agent_ref}: ${o.provider}, ${o.events} event(s)`).join("; ") || "None reported"],
+            ["Reported and not matching", d.suspected.map((o: any) => `${o.agent_ref}: ${o.provider} (${o.match.replace(/_/g, " ")})`).join("; ") || "None reported"],
+            ["Approved but not reported on", d.missing_coverage.map((m: any) => m.agent_ref).join(", ") || "None"],
+          ]} />
+        </div>
+      )}</Async>
+    </>
   );
 }

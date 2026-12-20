@@ -160,12 +160,17 @@ reviews. Untrusted: everything a caller or collector sends, including identifier
 | Sensitive content in events or logs (I) | Allow-listed fields; quarantine keeps identifiers and field names only | same test (canary) |
 | Cross-tenant read through identical external ids (I) | RLS on all ten tables; uniform 404 | `test_two_tenants_with_identical_external_ids_never_see_each_other` |
 | Decision facts unavailable treated as permission (E) | 503 `UNAVAILABLE`; nothing runs | `test_unavailable_facts_are_not_a_deny_and_nothing_runs` |
+| A refusal reveals that a document exists (I) | One reason, `not_available`, for unknown, revoked and not permitted; the real reason is kept server-side | `test_document_access_is_checked_before_retrieval_and_again_before_rendering` |
+| Access revoked after retrieval, result still shown (I) | Second check before rendering against the current record and version | same test |
+| Memory poisoning: an agent writes a durable instruction (T/E) | Every write is a proposal reviewed by another person; no policy kind; authorization never reads memory; revoked sources hide dependent memory | `test_memory_is_a_proposal_until_a_second_person_approves_and_history_is_only_appended` |
+| A model or prompt swapped under an existing approval (T) | Approval pinned to version and digest; a different recorded digest shows as not covered | `test_a_component_approval_is_pinned_to_one_digest_and_statements_are_not_called_verified` |
 | Enforcement mode reaching a real system (E) | Only an in-process row insert exists; the module imports no network client; mode refused in production | `test_observe_evaluates_nothing_shadow_runs_nothing_and_local_enforce_only_writes_a_row`, `test_unsupported_mode_stops_startup_and_local_enforce_is_not_a_production_setting` |
 
 Not addressed: an agent that does not send its requests here is neither seen nor constrained; the caller is a
 platform user, not an attested workload, and reports its own model version and manifest digest; event batches are
 not signed; classifications and destination states are the tenant's statements and are not checked against
-content; there is no rate limit specific to these routes and no measurement of them under load.
+content; a component digest is the importer's statement and no artifact is held to check it; retrieval checks serve no
+content, so a runtime that reads a document without asking is not stopped; there is no rate limit specific to these routes and no measurement of them under load.
 
 ## Cross-cutting gaps (not yet addressed)
 

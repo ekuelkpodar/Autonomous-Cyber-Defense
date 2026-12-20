@@ -16,7 +16,7 @@ from sqlalchemy import Connection
 from packages.aigov.service import HEARTBEAT_STALE
 from packages.core.db import rows, scalar
 
-RULES_VERSION = "ai-rules-2026.12.2"
+RULES_VERSION = "ai-rules-2026.12.3"
 MAX_WINDOW = timedelta(days=7)
 MAX_ROWS = 2000                       # per source query; above it the rule reports that it was cut
 LAG_ALLOWANCE = timedelta(minutes=10)  # an observed result may arrive before its decision is recorded
@@ -74,10 +74,16 @@ RULES: tuple[Rule, ...] = (
        "medium", "Approved change windows are not recorded on this platform, so none is checked; each finding says so.",
        "A planned upgrade registered after it went live.",
        "Compare with the change record held elsewhere. Register and approve the new version, or stop the workload's owner using it."),
-    _r("AI-07", "Memory revision without trusted provenance", "not_evaluated", (), "n/a", "n/a", "n/a", "n/a", "n/a",
-       "Memory revisions and their provenance are not recorded yet."),
-    _r("AI-08", "Retrieval inconsistent with source authorization", "not_evaluated", (), "n/a", "n/a", "n/a", "n/a", "n/a",
-       "Source permissions for retrieved documents are not recorded yet."),
+    _r("AI-07", "Memory revision without trusted provenance", "shadow", ("ai_memory_revisions", "ai_documents"), "memory entry, revision", "medium",
+       "Only approved revisions count: a proposal or a rejected revision is not a committed change.",
+       "A fact a person confirmed out of band but recorded as an agent's inference.",
+       "Read the revision's sources. Revoke it or restore an earlier revision if the source cannot be confirmed."),
+    _r("AI-08", "Retrieval inconsistent with source authorization", "shadow",
+       ("ai_events document.retrieved", "ai_documents", "ai_retrieval_checks"), "agent, document", "medium",
+       "A withheld check with no reported retrieval is a blocked read, not a finding. Insufficient evidence when the document is not on "
+       "record or its access record changed after the event (document history is not kept).",
+       "A document re-shared after the event; a collector that reports attempts as retrievals.",
+       "Confirm with the document's owner whether the agent should have had access at the time."),
     _r("AI-09", "Call limit exceeded", "shadow", ("ai_decisions", "ai_events usage.recorded"), "delegation", "low",
        "A budget denial is a refused request, not billed usage. Token and cost limits do not exist here; reported tokens are shown only.",
        "A legitimate burst on a budget set too low.",
@@ -90,8 +96,10 @@ RULES: tuple[Rule, ...] = (
        "A chain is compared with the bound its own root declares.",
        "A workflow whose documented bound was set too low.",
        "Review the chain with the delegator at its root."),
-    _r("AI-12", "Unexpected provider usage by an identified workload", "not_evaluated", (), "n/a", "n/a", "n/a", "n/a", "n/a",
-       "No provider usage or network metadata for AI workloads is imported yet."),
+    _r("AI-12", "Unexpected provider usage by an identified workload", "shadow", ("ai_events provider_ref", "ai_agents"), "agent, provider", "low",
+       "Matched by exact provider name against the registered one. An unidentified workload is insufficient evidence, not a finding.",
+       "A provider renamed or reached through a reseller; inventory not updated after an approved change.",
+       "Check the inventory's freshness first, then ask the workload's owner."),
     _r("AI-13", "Unusual permission changes plus sensitive activity", "not_evaluated", (), "n/a", "n/a", "n/a", "n/a", "n/a",
        "No identity-provider telemetry is imported."),
     _r("AI-14", "Reported impersonation paired with a sensitive business request", "not_evaluated", (), "n/a", "n/a", "n/a", "n/a", "n/a",
@@ -138,7 +146,8 @@ def evaluate(conn: Connection, hours: int = 24, now: datetime | None = None) -> 
     decisions = rows(conn, _DECISIONS, a=start, b=now, n=MAX_ROWS)
     events = rows(conn, _EVENTS, a=start, b=now, n=MAX_ROWS)
     cut = len(decisions) >= MAX_ROWS or len(events) >= MAX_ROWS
-    agents = {a["external_id"]: a for a in rows(conn, "SELECT id, external_id, status, approval_state, model_version FROM ai_agents LIMIT 5000")}
+    agents = {a["external_id"]: a for a in rows(conn, """SELECT id, external_id, status, approval_state, model_version, model_provider, updated_at
+                                                         FROM ai_agents LIMIT 5000""")}
     dests = {d["external_id"] for d in rows(conn, "SELECT external_id FROM ai_destinations LIMIT 5000")}
     history: dict[str, list[dict[str, Any]]] = {}
     for h in rows(conn, "SELECT external_id, status, effective_from FROM ai_destination_revisions ORDER BY external_id, effective_from LIMIT 20000"):
@@ -253,6 +262,52 @@ def evaluate(conn: Connection, hours: int = 24, now: datetime | None = None) -> 
             tokens += int(b.get("tokens") or 0)
         if t == "tool.requested":
             examined["AI-05"] += 1
+
+    # AI-07: committed memory whose stated sources are not trusted documents or a person.
+    from packages.aigov import datasec
+    mem = rows(conn, """SELECT subject_ref, task_ref, memory_key, revision_no, source_kind, source_refs, reviewed_at FROM ai_memory_revisions
+                        WHERE status = 'approved' AND reviewed_at >= :a AND reviewed_at < :b ORDER BY reviewed_at, id LIMIT :n""",
+               a=start, b=now, n=MAX_ROWS)
+    examined["AI-07"] = len(mem)
+    for m in mem:
+        prov = datasec.provenance(conn, m["source_kind"], m["source_refs"])
+        if not prov["trusted"]:
+            found["AI-07"].append(_f(f"AI-07:{m['subject_ref']}:{m['task_ref']}:{m['memory_key']}:{m['revision_no']}",
+                                     f"Approved memory revision {m['revision_no']} of {m['memory_key']} has no trusted source on record "
+                                     f"({prov['state']}).",
+                                     m["reviewed_at"], "record_state", "medium", memory_key=m["memory_key"], revision=m["revision_no"]))
+
+    # AI-08 and AI-12 read reported events against the inventory.
+    docs = {d["external_id"]: d for d in rows(conn, """SELECT DISTINCT ON (external_id) external_id, allowed_agents, status, updated_at
+                                                       FROM ai_documents ORDER BY external_id, created_at DESC LIMIT 5000""")}
+    for e in events:
+        b, t = e["body"], e["event_type"]
+        if t == "document.retrieved" and b.get("document_ref"):
+            examined["AI-08"] += 1
+            key = f"AI-08:{e['agent_ref']}:{b['document_ref']}"
+            d = docs.get(b["document_ref"])
+            if d is None:
+                unsure["AI-08"].append(_f(key, f"Document {b['document_ref']} is not on record, so its access rules are not known.",
+                                          e["occurred_at"], "reported", "none", event=e["event_id"]))
+            elif d["updated_at"] > e["occurred_at"]:
+                unsure["AI-08"].append(_f(key, f"The record for {b['document_ref']} was written or changed after this event; "
+                                               "its access rules at the time are not kept.",
+                                          e["occurred_at"], "reported", "none", event=e["event_id"]))
+            elif d["status"] != "active" or e["agent_ref"] not in d["allowed_agents"]:
+                found["AI-08"].append(_f(key, f"A collector reported that {e['agent_ref']} retrieved {b['document_ref']}, which its access record "
+                                              "did not allow at the time. A report of a retrieval, not proof of what was read.",
+                                         e["occurred_at"], "reported", "medium", event=e["event_id"], run=e["run_ref"]))
+        if b.get("provider_ref"):
+            examined["AI-12"] += 1
+            key = f"AI-12:{e['agent_ref']}:{b['provider_ref']}"
+            reg = agents.get(e["agent_ref"])
+            if reg is None or not reg.get("model_provider"):
+                unsure["AI-12"].append(_f(key, "The workload is not in the inventory or has no registered provider to compare with.",
+                                          e["occurred_at"], "reported", "none", event=e["event_id"]))
+            elif reg["model_provider"] != b["provider_ref"]:
+                found["AI-12"].append(_f(key, f"A collector reported provider {b['provider_ref']} for {e['agent_ref']}; {reg['model_provider']} is "
+                                              f"registered (exact-name comparison; inventory last changed {reg['updated_at']:%Y-%m-%d}).",
+                                         e["occurred_at"], "reported", "low", event=e["event_id"], run=e["run_ref"]))
 
     # AI-16: coverage. Stale or missing heartbeats, and runs whose sequence is incomplete.
     sources = rows(conn, """SELECT source_id, max(occurred_at) FILTER (WHERE event_type = 'sensor.heartbeat') AS hb, count(*) AS n

@@ -118,6 +118,10 @@ uses `events.import` and inventory is written by an analyst or tenant administra
 | `POST /ai/events/batches` | `events.import` | analyst, tenant_admin |
 | `POST /ai/decisions` | `ai.propose` | analyst, tenant_admin |
 | `POST /ai/reviews/{id}/decision` | `ai.review` | approver, tenant_admin; never the requester |
+| `GET /ai/documents`, `/ai/retrieval/checks`, `/ai/memory`, `/ai/memory/read`, `/ai/supply-chain`, `/ai/vendors` | `tenant.read` | all |
+| `POST /ai/documents`, `/ai/documents/{id}/revoke`, `/ai/supply-chain/components` | `ai.inventory.write` | analyst, tenant_admin |
+| `POST /ai/retrieval/checks`, `/ai/retrieval/checks/{id}/render`, `/ai/memory/proposals` | `ai.propose` | analyst, tenant_admin |
+| `POST /ai/memory/revisions/{id}/decision`, `/revoke`, `/ai/memory/restore`, `/ai/supply-chain/components/{id}/approval` | `ai.review` | approver, tenant_admin; never the proposer or importer |
 
 Mapping to the names in the request: `/ai/assets` is the agent inventory, `/ai/events/batches` the event
 import, `/ai/decisions` the authorization endpoint, `/ai/reviews` the review queue, `/ai/coverage` collector
@@ -155,7 +159,10 @@ parameter. No rule has an owner yet.
 | AI-10 result without an allow decision | shadow | Undecided inside a 10-minute ingestion allowance or when the tenant records no decisions. |
 | AI-11 delegation cycle or long chain | shadow | Refused cycles; a chain deeper than its own root allows. |
 | AI-16 coverage | shadow | Stale or missing heartbeat; a run without a start, or open and quiet for an hour. |
-| AI-07, AI-08, AI-12, AI-13, AI-14, AI-15 | not evaluated | The inputs are not recorded on this platform; each says what is missing. |
+| AI-07 memory without trusted provenance | shadow | Approved revisions whose stated sources are not trusted documents or a person. Proposals and rejected revisions do not count. |
+| AI-08 retrieval inconsistent with authorization | shadow | A reported retrieval the document's access record did not allow. Undecided when the document is not on record or its record changed after the event. |
+| AI-12 unexpected provider | shadow | Exact-name comparison with the registered provider; low confidence. Undecided for a workload not in the inventory. |
+| AI-13, AI-14, AI-15 | not evaluated | The inputs are not recorded on this platform; each says what is missing. |
 
 States: "candidates", "no finding in what was examined", "insufficient evidence", "nothing to examine", "not
 evaluated". Only the first two say anything about the records, and neither says anything about what was not
@@ -183,6 +190,42 @@ same run are marked as counter-evidence, and the run's gaps are repeated. Nothin
 
 Not built: evaluation against labelled data (none exists, so precision and recall are unverified), replay of
 the decision function against an earlier policy version, automatic case grouping, analyst feedback on AI rules.
+
+## Documents, memory and components (metadata only)
+
+The platform holds references, versions and digests. It stores no document text, memory text, prompt or model
+file, and it opens no model or package. Routes are in `apps/api/routes/ai_data.py`; tests in `tests/test_ai_data.py`.
+
+**Retrieval is checked twice.** `POST /ai/retrieval/checks` answers, before retrieval, which of the named
+documents an agent may read now and at which version: the agent must be active, approved and on the document's
+list, a delegation must be in force, and the document's classification must be known and within that
+delegation's ceiling. `POST /ai/retrieval/checks/{id}/render` asks again before results are shown; a document
+revoked, re-versioned or closed since then is withheld, whatever the first answer was. A caller sees one reason,
+`not_available`, whether a document is unknown, revoked or not permitted, so a refusal discloses neither
+existence nor a count. The real reason is kept for the tenant's analysts. Both checks are stored append-only.
+What this does not do: it serves no content, so it cannot stop a runtime that reads a document without asking.
+
+**Memory is a proposal.** `POST /ai/memory/proposals` records a revision (a digest, its scope of subject, task
+and key, its sources and an expiry). It is not readable until a different person approves it.
+`GET /ai/memory/read` gives, per key, only the newest revision, and only if it is approved, unexpired and none
+of its source documents has been revoked; an older revision is never silently substituted. Restoring an earlier
+revision (`POST /ai/memory/restore`) appends a copy; nothing is rewritten. Memory has no policy kind and the authorization code never reads
+it, so memory cannot change what an agent may do (tested).
+
+**Components.** `POST /ai/supply-chain/components` records models, prompt templates, embeddings, datasets, tool
+manifests and packages with the digest, licence and provenance the importer states. `GET /ai/supply-chain`
+derives the open points on every read: not approved, digest changed since approval, no digest stated, licence
+missing, training provenance unknown, no or stale evaluation (180 days), and which registered agents use it. An
+approval is given by someone other than the importer, for one version and one digest. `digest_basis` is always
+`declared`: nothing is verified against an artifact. A component can name the `bom-ref` of an SBOM component
+already imported; the CycloneDX and SPDX parsers themselves are unchanged and do not read ML-BOM fields.
+
+**Providers.** `GET /ai/vendors` sets the approved inventory against what collectors reported (the optional
+`provider_ref` on an event) in four lists that are never merged: approved deployments, reported and matching,
+reported and not matching, approved but not reported on. It is not a discovery of all AI use.
+
+Rules AI-07 (approved memory without a trusted source), AI-08 (reported retrieval the access record did not
+allow) and AI-12 (reported provider other than the registered one) are evaluated read-only on these records.
 
 ## Five-minute demo
 
@@ -242,10 +285,13 @@ Open http://127.0.0.1:8000 and sign in to tenant `freight-a` as `analyst@freight
 | Tool version pinning and version diff | fixture-only | `test_revocation_and_a_changed_manifest_*` |
 | Run timeline with stated gaps; collector coverage | fixture-only | `test_run_view_separates_requested_decided_and_observed_*`, `test_the_decision_does_not_depend_on_the_content_flag` |
 | Alert from a denial, incident, pause what-if, second-person review | fixture-only | `test_denied_proposal_becomes_an_incident_*`, browser test |
-| Retrieval permissions, memory governance, supply-chain records | planned | none |
-| Read-only evaluation of ten of sixteen AI rules, with guards and undecided states | fixture-only | `tests/test_ai_rules.py` |
+| Document access checked before retrieval and before rendering | fixture-only | `test_document_access_is_checked_before_retrieval_and_again_before_rendering` |
+| Memory as reviewed, expiring, append-only revisions that can be restored | fixture-only | `test_memory_is_a_proposal_until_a_second_person_approves_*` |
+| AI component records with approval pinned to a digest; provider view | fixture-only | `test_a_component_approval_is_pinned_*`, `test_vendor_view_*` |
+| Structured claim verification for the assistant; ML-BOM parsing; document access history | planned | none |
+| Read-only evaluation of thirteen of sixteen AI rules, with guards and undecided states | fixture-only | `tests/test_ai_rules.py` |
 | Destination history; usual ranges per agent; related records for an alert | fixture-only | `tests/test_ai_rules.py`, `tests/test_ai_baselines.py` |
-| Rules AI-07, AI-08, AI-12 to AI-15, labelled evaluation, policy-history replay | planned | none |
+| Rules AI-13 to AI-15, labelled evaluation, policy-history replay | planned | none |
 | Temporal graph, resilience simulations for agents | planned | none |
 | Specialist registry, framework reference records, sector profiles | planned | none |
 
@@ -254,7 +300,7 @@ Test names are abbreviated; see `tests/test_ai_governance.py`.
 ## Not built
 
 Routes from the request that do not exist: `/ai/policies` (the policy is code, versioned by
-`AI_POLICY_VERSION`), `/ai/memory`, `/ai/retrieval`, `/ai/supply-chain`, `/ai/simulations`, `/ai/frameworks`,
+`AI_POLICY_VERSION`), `/ai/simulations`, `/ai/frameworks`,
 `/ai/sectors`, `/ai/specialists`, `/ai/rules/{id}/replay` against an earlier policy, and an OpenTelemetry mapping. See
 [the checkpoint](evolution/ai-governance-checkpoint.md) for the ordered list and the open decisions.
 

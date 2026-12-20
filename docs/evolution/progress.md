@@ -458,3 +458,20 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
   upgrade from 0022; not run on a clean database.
 - Still unverified: precision and recall (no labelled data), latency under concurrency.
 - Next: M3 (retrieval permissions, memory, supply chain). See the checkpoint.
+
+## Twenty-fifth entry (2026-12-20): AI data security (M3), without claim verification
+
+- Migration 0024: `ai_documents`, `ai_retrieval_checks` (append-only), `ai_memory_revisions`, `ai_components`.
+  Metadata only: no document text, memory text, prompt or model file is stored or opened.
+- `packages/aigov/datasec.py`: access checked before retrieval and again before rendering, one uniform refusal
+  reason for the caller; memory as proposals reviewed by a second person, expiring, append-only, restorable.
+- `packages/aigov/supply.py`: component records with open points derived on read and approvals pinned to a
+  version and digest; provider view in four separate lists. Rules AI-07, AI-08, AI-12 evaluated read-only
+  (rules version 2026.12.3). The event contract gained an optional `provider_ref`.
+- The memory route is `/ai/memory/restore`: an existing test (T11) forbids any route named "rollback", and it
+  was kept as it is.
+- Verified: `make lint` passed; `make test` 385 passed, 0 failed, 0 skipped; `make test-security` 93 passed;
+  `make ontology-validate` no failure (run before the last rename); `make test-e2e` passed.
+- Not done in M3: structured claim verification for the assistant, ML-BOM fields in the SBOM parsers, document
+  access history (so AI-08 is undecided for events older than a document's last change).
+- Next: the claim-verification item, then M5. See the checkpoint.

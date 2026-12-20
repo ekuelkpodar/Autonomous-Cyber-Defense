@@ -23,8 +23,8 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 | M0 Baseline | done | this section |
 | M1 Freight demonstration | done on synthetic data | `make demo-ai`; `tests/test_ai_governance.py`; browser steps "AI activity: ..." in `tests/e2e/flow.mjs` |
 | M2 Authorization | mostly done | delegation chain, budgets, reviews, manifest pinning, modes, local demo tool, all tested. Open: machine credential and signer (D-13), policy history |
-| M3 AI data security | not started | |
-| M4 Monitoring | done for the inputs that exist | event import, coverage, ten of sixteen rules evaluated read-only, destination history (migration 0023), usual ranges (`packages/aigov/baselines.py`), related records (`packages/aigov/correlate.py`). Open: six rules without inputs, evaluation on labelled data, replay against an earlier policy version |
+| M3 AI data security | mostly done | migration 0024; `packages/aigov/datasec.py` (retrieval checked twice, memory revisions), `packages/aigov/supply.py` (components, provider view); `apps/api/routes/ai_data.py`; `tests/test_ai_data.py`; rules AI-07, AI-08, AI-12. Open: structured claim verification in the assistant (`packages/agents/retrieval.py::check_support` is still lexical), ML-BOM fields in the SBOM parsers, document access history |
+| M4 Monitoring | done for the inputs that exist | event import, coverage, thirteen of sixteen rules evaluated read-only, destination history (migration 0023), usual ranges (`packages/aigov/baselines.py`), related records (`packages/aigov/correlate.py`). Open: three rules without inputs (AI-13 to AI-15), evaluation on labelled data, replay against an earlier policy version |
 | M5 Resilience | not started | the pause what-if reuses the existing service-dependency simulation |
 | M6 Governance | not started | |
 | M7 Release review | not started | |
@@ -63,7 +63,7 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 
 | Case | State |
 |---|---|
-| Two tenants with identical external ids: API, review queue | tested |
+| Two tenants with identical external ids: API, review queue, retrieval checks, memory | tested |
 | The same for graph, retrieval, background jobs, caches, exports | not applicable yet: AI records are in none of them |
 | Nested grants, cycles, expiry boundary, immediate revocation | tested |
 | Concurrent review changes | version conflict tested; two reviewers racing not tested |
@@ -71,7 +71,7 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 | Missing signer | not built (D-13) |
 | Classifier misses the marker, data policy still denies | tested (flag present or absent, same decision) |
 | Harmless similar text does not become an incident | tested (`test_the_decision_does_not_depend_on_the_content_flag`) |
-| Citation and cached-answer cases | existing retrieval tests only; nothing AI-specific |
+| Citation and cached-answer cases | revocation between retrieval and rendering tested; no answer cache exists; an authorized but unrelated citation is not yet rejected structurally |
 | Duplicate event, conflicting id | tested |
 | Reordered traces, failed outbox consumer retry | reorder: timeline sorts by time, not tested with a decision; AI import uses no outbox |
 | Canary values in ingestion and audit | tested for event import and quarantine; not for model calls |
@@ -104,8 +104,9 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 
 Continue at the first unmet criterion, in this order. Verify the working tree first; do not re-create anything above.
 
-1. M3: retrieval permissions (`/ai/retrieval`), memory revisions with provenance (`/ai/memory`),
-   supply-chain version records (`/ai/supply-chain`); then rules AI-05 (refine), AI-07, AI-08.
+1. M3 remainder: structured claim verification for the assistant (a claim names the record and field it rests
+   on; an authorized but unrelated citation fails; conflicting evidence is flagged). Start at
+   `packages/agents/retrieval.py::check_support` and the gateway's output schema; keep the mock provider default.
 2. M5: project agents, tools and delegations into the graph (new `PROJECTION_VERSION`, tenant-bound
    templates) and the ontology (new `MAPPING_VERSION`); identity layer from existing identity records;
    scoped snapshots for comparison over time.

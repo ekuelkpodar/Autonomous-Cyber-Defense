@@ -8,8 +8,8 @@ from packages.aigov import demo, rules, service
 from packages.aigov.contracts import AiInventoryImport, ProposalIn
 from packages.core.db import execute, scalar
 
-SHADOW = {"AI-01", "AI-03", "AI-05", "AI-06", "AI-09", "AI-10", "AI-11", "AI-16"}
-ABSENT = {"AI-07", "AI-08", "AI-12", "AI-13", "AI-14", "AI-15"}
+SHADOW = {"AI-01", "AI-03", "AI-05", "AI-06", "AI-07", "AI-08", "AI-09", "AI-10", "AI-11", "AI-12", "AI-16"}
+ABSENT = {"AI-13", "AI-14", "AI-15"}
 COUNTED = ("alerts", "ai_decisions", "ai_events", "ai_reviews", "ai_fixture_effects", "audit_log", "alert_labels", "outbox")
 
 

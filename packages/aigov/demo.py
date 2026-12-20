@@ -14,8 +14,8 @@ from typing import Any
 
 from sqlalchemy import Connection
 
-from packages.aigov import service
-from packages.aigov.contracts import AI_EVENT_SCHEMA, AiInventoryImport, ProposalIn
+from packages.aigov import datasec, service, supply
+from packages.aigov.contracts import AI_EVENT_SCHEMA, AiInventoryImport, ComponentImport, DocumentImport, ProposalIn
 from packages.connectors.ingest import import_inventory
 from packages.core.hashing import sha256_bytes
 
@@ -111,6 +111,21 @@ def proposals() -> list[tuple[str, dict[str, Any], str]]:
     ]
 
 
+def data_records() -> tuple[dict[str, Any], dict[str, Any]]:
+    """Document references and AI components for the scenario. Digests are made-up statements, like everything here."""
+    docs = {"data_label": "synthetic", "documents": [
+        {"external_id": "doc-rev-03", "doc_version": "3", "source_ref": "fixture://inbound/rev-03", "trust_label": "untrusted",
+         "classification": "public", "allowed_agents": ["dispatch-assistant"]},
+        {"external_id": "sop-dispatch", "doc_version": "5", "source_ref": "fixture://sop/dispatch", "trust_label": "trusted",
+         "classification": "internal", "allowed_agents": ["dispatch-assistant"], "content_sha256": "5" * 64}]}
+    comps = {"data_label": "synthetic", "components": [
+        {"external_id": "dispatch-model", "comp_version": MODEL, "kind": "model", "name": "Dispatch model (synthetic)",
+         "supplier": "Fixture Supplier", "digest_sha256": "d" * 64, "license": "Fixture-1.0", "used_by_agents": ["dispatch-assistant"]},
+        {"external_id": "dispatch-prompt", "comp_version": "7", "kind": "prompt_template", "name": "Dispatch prompt (synthetic)",
+         "digest_sha256": "7" * 64, "used_by_agents": ["dispatch-assistant"], "depends_on": ["dispatch-model"]}]}
+    return docs, comps
+
+
 def anchor(conn: Connection, now: datetime | None = None) -> datetime:
     """The scenario's reference time: that of the first seed if there was one, so a replay sends identical records."""
     first = conn.exec_driver_sql("SELECT occurred_at FROM ai_events WHERE source_id = %s AND event_id = 'evt-0001'", (SOURCE,)).scalar()
@@ -123,6 +138,10 @@ def seed_freight(conn: Connection, tenant_id: str, actor_id: str | None, mode: s
     inv = import_inventory(conn, tenant_id, actor_id, json.loads((ROOT / "fixtures/synthetic/freight_inventory.json").read_text()))
     ai = service.import_inventory(conn, tenant_id, actor_id, AiInventoryImport.model_validate(inventory(now)))
     ev = service.import_events(conn, tenant_id, actor_id, events(now))
+    if not conn.exec_driver_sql("SELECT 1 FROM ai_documents WHERE external_id = 'sop-dispatch' LIMIT 1").first():
+        docs, comps = data_records()
+        datasec.import_documents(conn, tenant_id, actor_id, DocumentImport.model_validate(docs))
+        supply.import_components(conn, tenant_id, actor_id, ComponentImport.model_validate(comps))
     decided: list[dict[str, Any]] = []
     if mode in ("SHADOW", "LOCAL_ENFORCE"):
         cases = proposals()

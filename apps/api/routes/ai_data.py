@@ -1,0 +1,130 @@
+"""AI data security API: document access rules, retrieval checks, memory revisions, AI components, vendor view.
+
+Metadata only. No route here returns or accepts a document body, a memory text, a prompt or a model file.
+"""
+from fastapi import APIRouter, Depends, Query
+
+from apps.api.deps import ApiError, Ctx, get_ctx, paginate
+from packages.aigov import datasec, service, supply
+from packages.aigov.contracts import (
+    AiReviewDecision,
+    ComponentApproval,
+    ComponentImport,
+    DocumentImport,
+    MemoryProposalIn,
+    MemoryRollbackIn,
+    RetrievalCheckIn,
+)
+from packages.core.db import plain
+
+router = APIRouter(tags=["ai-data-security"])
+
+
+def _run(fn, *a, **kw):
+    try:
+        return plain(fn(*a, **kw))
+    except service.AiError as e:
+        raise ApiError(e.status, e.code, e.message) from None
+
+
+@router.post("/ai/documents", status_code=201)
+def import_documents(body: DocumentImport, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("ai.inventory.write")
+    return datasec.import_documents(ctx.conn, ctx.tenant_id, ctx.user_id, body)
+
+
+@router.get("/ai/documents")
+def list_documents(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 100, cursor: str | None = None):
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, "SELECT * FROM ai_documents WHERE true", {}, limit, cursor)
+
+
+@router.post("/ai/documents/{external_id}/revoke")
+def revoke_document(external_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("ai.inventory.write")
+    out = datasec.revoke_document(ctx.conn, ctx.tenant_id, ctx.user_id, external_id[:200])
+    if out["revoked_versions"] == 0:
+        raise ApiError(404, "not_found", "No active version of this document.")
+    return out
+
+
+@router.post("/ai/retrieval/checks")
+def retrieval_check(body: RetrievalCheckIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Before retrieval. A refusal has one reason whatever its cause, so it discloses nothing about the document."""
+    ctx.require("ai.propose")
+    return _run(datasec.check_retrieval, ctx.conn, ctx.tenant_id, ctx.user_id, ctx.settings.ai_gateway_mode, body)
+
+
+@router.post("/ai/retrieval/checks/{check_id}/render")
+def retrieval_render(check_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Before results are shown: the same documents are checked again as they stand now."""
+    ctx.require("ai.propose")
+    return _run(datasec.check_render, ctx.conn, ctx.tenant_id, ctx.user_id, ctx.settings.ai_gateway_mode, check_id[:64])
+
+
+@router.get("/ai/retrieval/checks")
+def list_checks(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None):
+    """For analysts of this tenant: includes the internal reason each document was withheld."""
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, "SELECT * FROM ai_retrieval_checks WHERE true", {}, limit, cursor)
+
+
+@router.post("/ai/memory/proposals", status_code=201)
+def memory_propose(body: MemoryProposalIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("ai.propose")
+    return _run(datasec.propose_memory, ctx.conn, ctx.tenant_id, ctx.user_id, ctx.settings.ai_gateway_mode, body)
+
+
+@router.get("/ai/memory")
+def memory_list(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None):
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, "SELECT *, (expires_at <= now()) AS expired FROM ai_memory_revisions WHERE true", {}, limit, cursor)
+
+
+@router.get("/ai/memory/read")
+def memory_read(ctx: Ctx = Depends(get_ctx, scope="function"), subject_ref: str = Query(min_length=1, max_length=200),
+                task_ref: str = Query(min_length=1, max_length=200)):
+    ctx.require("tenant.read")
+    return plain(datasec.read_memory(ctx.conn, subject_ref, task_ref))
+
+
+@router.post("/ai/memory/revisions/{revision_id}/decision")
+def memory_review(revision_id: str, body: AiReviewDecision, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("ai.review")
+    return _run(datasec.review_memory, ctx.conn, ctx.tenant_id, ctx.user_id, revision_id[:64], body.decision, body.expected_version)
+
+
+@router.post("/ai/memory/revisions/{revision_id}/revoke")
+def memory_revoke(revision_id: str, body: AiReviewDecision, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("ai.review")
+    return _run(datasec.review_memory, ctx.conn, ctx.tenant_id, ctx.user_id, revision_id[:64], "revoke", body.expected_version)
+
+
+@router.post("/ai/memory/restore", status_code=201)
+def memory_restore(body: MemoryRollbackIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("ai.review")
+    return _run(datasec.rollback_memory, ctx.conn, ctx.tenant_id, ctx.user_id, body)
+
+
+@router.post("/ai/supply-chain/components", status_code=201)
+def components_import(body: ComponentImport, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("ai.inventory.write")
+    return supply.import_components(ctx.conn, ctx.tenant_id, ctx.user_id, body)
+
+
+@router.get("/ai/supply-chain")
+def supply_view(ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("tenant.read")
+    return plain(supply.view(ctx.conn))
+
+
+@router.post("/ai/supply-chain/components/{component_id}/approval")
+def component_approval(component_id: str, body: ComponentApproval, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("ai.review")
+    return _run(supply.decide_approval, ctx.conn, ctx.tenant_id, ctx.user_id, component_id[:64], body)
+
+
+@router.get("/ai/vendors")
+def vendor_view(ctx: Ctx = Depends(get_ctx, scope="function"), hours: int = Query(168, ge=1, le=720)):
+    ctx.require("tenant.read")
+    return plain(supply.vendors(ctx.conn, hours))

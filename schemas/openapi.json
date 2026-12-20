@@ -444,6 +444,208 @@
     "title": "ComplianceImport",
     "type": "object"
    },
+   "ComponentApproval": {
+    "additionalProperties": false,
+    "properties": {
+     "decision": {
+      "enum": [
+       "approve",
+       "revoke"
+      ],
+      "title": "Decision",
+      "type": "string"
+     },
+     "digest_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Digest Sha256",
+      "type": "string"
+     },
+     "expected_version": {
+      "minimum": 1.0,
+      "title": "Expected Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "decision",
+     "digest_sha256",
+     "expected_version"
+    ],
+    "title": "ComponentApproval",
+    "type": "object"
+   },
+   "ComponentImport": {
+    "additionalProperties": false,
+    "properties": {
+     "components": {
+      "items": {
+       "$ref": "#/components/schemas/ComponentIn"
+      },
+      "maxItems": 500,
+      "minItems": 1,
+      "title": "Components",
+      "type": "array"
+     },
+     "data_label": {
+      "enum": [
+       "synthetic",
+       "imported"
+      ],
+      "title": "Data Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "data_label",
+     "components"
+    ],
+    "title": "ComponentImport",
+    "type": "object"
+   },
+   "ComponentIn": {
+    "additionalProperties": false,
+    "properties": {
+     "comp_version": {
+      "maxLength": 50,
+      "minLength": 1,
+      "title": "Comp Version",
+      "type": "string"
+     },
+     "depends_on": {
+      "default": [],
+      "items": {
+       "maxLength": 200,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+       "type": "string"
+      },
+      "maxItems": 100,
+      "title": "Depends On",
+      "type": "array"
+     },
+     "digest_sha256": {
+      "anyOf": [
+       {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Digest Sha256"
+     },
+     "evaluated_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Evaluated At"
+     },
+     "external_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "External Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "model",
+       "prompt_template",
+       "embedding",
+       "dataset",
+       "tool_manifest",
+       "package"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "license": {
+      "anyOf": [
+       {
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "License"
+     },
+     "name": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "sbom_bom_ref": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sbom Bom Ref"
+     },
+     "supplier": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Supplier"
+     },
+     "training_provenance": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Training Provenance"
+     },
+     "used_by_agents": {
+      "default": [],
+      "items": {
+       "maxLength": 200,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+       "type": "string"
+      },
+      "maxItems": 100,
+      "title": "Used By Agents",
+      "type": "array"
+     }
+    },
+    "required": [
+     "external_id",
+     "comp_version",
+     "kind",
+     "name"
+    ],
+    "title": "ComponentIn",
+    "type": "object"
+   },
    "ControlAssets": {
     "additionalProperties": false,
     "properties": {
@@ -849,6 +1051,115 @@
     "title": "DevLogin",
     "type": "object"
    },
+   "DocumentImport": {
+    "additionalProperties": false,
+    "properties": {
+     "data_label": {
+      "enum": [
+       "synthetic",
+       "imported"
+      ],
+      "title": "Data Label",
+      "type": "string"
+     },
+     "documents": {
+      "items": {
+       "$ref": "#/components/schemas/DocumentIn"
+      },
+      "maxItems": 500,
+      "minItems": 1,
+      "title": "Documents",
+      "type": "array"
+     }
+    },
+    "required": [
+     "data_label",
+     "documents"
+    ],
+    "title": "DocumentImport",
+    "type": "object"
+   },
+   "DocumentIn": {
+    "additionalProperties": false,
+    "properties": {
+     "allowed_agents": {
+      "default": [],
+      "items": {
+       "maxLength": 200,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+       "type": "string"
+      },
+      "maxItems": 200,
+      "title": "Allowed Agents",
+      "type": "array"
+     },
+     "classification": {
+      "anyOf": [
+       {
+        "enum": [
+         "public",
+         "internal",
+         "restricted"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Classification"
+     },
+     "content_sha256": {
+      "anyOf": [
+       {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Content Sha256"
+     },
+     "doc_version": {
+      "maxLength": 50,
+      "minLength": 1,
+      "title": "Doc Version",
+      "type": "string"
+     },
+     "external_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "External Id",
+      "type": "string"
+     },
+     "source_ref": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Source Ref",
+      "type": "string"
+     },
+     "trust_label": {
+      "default": "unknown",
+      "enum": [
+       "trusted",
+       "untrusted",
+       "unknown"
+      ],
+      "title": "Trust Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "external_id",
+     "doc_version",
+     "source_ref"
+    ],
+    "title": "DocumentIn",
+    "type": "object"
+   },
    "EmergencyStop": {
     "additionalProperties": false,
     "properties": {
@@ -1097,6 +1408,156 @@
      "reason"
     ],
     "title": "LegalHold",
+    "type": "object"
+   },
+   "MemoryProposalIn": {
+    "additionalProperties": false,
+    "description": "A proposed memory revision. The text itself is not sent: a digest of it and where it came from are.",
+    "properties": {
+     "agent_ref": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Agent Ref",
+      "type": "string"
+     },
+     "content_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Sha256",
+      "type": "string"
+     },
+     "data_label": {
+      "default": "imported",
+      "enum": [
+       "synthetic",
+       "imported"
+      ],
+      "title": "Data Label",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "fact",
+       "preference",
+       "task_note"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "memory_key": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Memory Key",
+      "type": "string"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "source_kind": {
+      "enum": [
+       "document",
+       "tool_result",
+       "person",
+       "agent_inference"
+      ],
+      "title": "Source Kind",
+      "type": "string"
+     },
+     "source_refs": {
+      "default": [],
+      "items": {
+       "maxLength": 200,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+       "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Source Refs",
+      "type": "array"
+     },
+     "subject_ref": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Subject Ref",
+      "type": "string"
+     },
+     "task_ref": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Task Ref",
+      "type": "string"
+     },
+     "ttl_days": {
+      "default": 30,
+      "maximum": 365.0,
+      "minimum": 1.0,
+      "title": "Ttl Days",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "subject_ref",
+     "task_ref",
+     "memory_key",
+     "kind",
+     "content_sha256",
+     "agent_ref",
+     "source_kind"
+    ],
+    "title": "MemoryProposalIn",
+    "type": "object"
+   },
+   "MemoryRollbackIn": {
+    "additionalProperties": false,
+    "properties": {
+     "memory_key": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Memory Key",
+      "type": "string"
+     },
+     "subject_ref": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Subject Ref",
+      "type": "string"
+     },
+     "task_ref": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Task Ref",
+      "type": "string"
+     },
+     "to_revision": {
+      "minimum": 1.0,
+      "title": "To Revision",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "subject_ref",
+     "task_ref",
+     "memory_key",
+     "to_revision"
+    ],
+    "title": "MemoryRollbackIn",
     "type": "object"
    },
    "ObligationIn": {
@@ -1914,6 +2375,72 @@
      }
     },
     "title": "RetentionSettings",
+    "type": "object"
+   },
+   "RetrievalCheckIn": {
+    "additionalProperties": false,
+    "properties": {
+     "agent_ref": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Agent Ref",
+      "type": "string"
+     },
+     "delegation_ref": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Delegation Ref"
+     },
+     "document_refs": {
+      "items": {
+       "maxLength": 200,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+       "type": "string"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "title": "Document Refs",
+      "type": "array"
+     },
+     "request_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Request Id",
+      "type": "string"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     }
+    },
+    "required": [
+     "request_id",
+     "agent_ref",
+     "document_refs"
+    ],
+    "title": "RetrievalCheckIn",
     "type": "object"
    },
    "ReviewDecision": {
@@ -3255,6 +3782,140 @@
     ]
    }
   },
+  "/api/v1/ai/documents": {
+   "get": {
+    "operationId": "list_documents_api_v1_ai_documents_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Documents",
+    "tags": [
+     "ai-data-security"
+    ]
+   },
+   "post": {
+    "operationId": "import_documents_api_v1_ai_documents_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DocumentImport"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Import Documents",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
+  "/api/v1/ai/documents/{external_id}/revoke": {
+   "post": {
+    "operationId": "revoke_document_api_v1_ai_documents__external_id__revoke_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "external_id",
+      "required": true,
+      "schema": {
+       "title": "External Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Revoke Document",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
   "/api/v1/ai/events/batches": {
    "post": {
     "operationId": "import_events_api_v1_ai_events_batches_post",
@@ -3333,6 +3994,294 @@
     ]
    }
   },
+  "/api/v1/ai/memory": {
+   "get": {
+    "operationId": "memory_list_api_v1_ai_memory_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Memory List",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
+  "/api/v1/ai/memory/proposals": {
+   "post": {
+    "operationId": "memory_propose_api_v1_ai_memory_proposals_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MemoryProposalIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Memory Propose",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
+  "/api/v1/ai/memory/read": {
+   "get": {
+    "operationId": "memory_read_api_v1_ai_memory_read_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "subject_ref",
+      "required": true,
+      "schema": {
+       "maxLength": 200,
+       "minLength": 1,
+       "title": "Subject Ref",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "task_ref",
+      "required": true,
+      "schema": {
+       "maxLength": 200,
+       "minLength": 1,
+       "title": "Task Ref",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Memory Read",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
+  "/api/v1/ai/memory/restore": {
+   "post": {
+    "operationId": "memory_restore_api_v1_ai_memory_restore_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MemoryRollbackIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Memory Restore",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
+  "/api/v1/ai/memory/revisions/{revision_id}/decision": {
+   "post": {
+    "operationId": "memory_review_api_v1_ai_memory_revisions__revision_id__decision_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "revision_id",
+      "required": true,
+      "schema": {
+       "title": "Revision Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AiReviewDecision"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Memory Review",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
+  "/api/v1/ai/memory/revisions/{revision_id}/revoke": {
+   "post": {
+    "operationId": "memory_revoke_api_v1_ai_memory_revisions__revision_id__revoke_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "revision_id",
+      "required": true,
+      "schema": {
+       "title": "Revision Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AiReviewDecision"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Memory Revoke",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
   "/api/v1/ai/mode": {
    "get": {
     "operationId": "mode_api_v1_ai_mode_get",
@@ -3349,6 +4298,143 @@
     "summary": "Mode",
     "tags": [
      "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/retrieval/checks": {
+   "get": {
+    "description": "For analysts of this tenant: includes the internal reason each document was withheld.",
+    "operationId": "list_checks_api_v1_ai_retrieval_checks_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Checks",
+    "tags": [
+     "ai-data-security"
+    ]
+   },
+   "post": {
+    "description": "Before retrieval. A refusal has one reason whatever its cause, so it discloses nothing about the document.",
+    "operationId": "retrieval_check_api_v1_ai_retrieval_checks_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RetrievalCheckIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Retrieval Check",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
+  "/api/v1/ai/retrieval/checks/{check_id}/render": {
+   "post": {
+    "description": "Before results are shown: the same documents are checked again as they stand now.",
+    "operationId": "retrieval_render_api_v1_ai_retrieval_checks__check_id__render_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "check_id",
+      "required": true,
+      "schema": {
+       "title": "Check Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Retrieval Render",
+    "tags": [
+     "ai-data-security"
     ]
    }
   },
@@ -3619,6 +4705,114 @@
     ]
    }
   },
+  "/api/v1/ai/supply-chain": {
+   "get": {
+    "operationId": "supply_view_api_v1_ai_supply_chain_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Supply View",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
+  "/api/v1/ai/supply-chain/components": {
+   "post": {
+    "operationId": "components_import_api_v1_ai_supply_chain_components_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ComponentImport"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Components Import",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
+  "/api/v1/ai/supply-chain/components/{component_id}/approval": {
+   "post": {
+    "operationId": "component_approval_api_v1_ai_supply_chain_components__component_id__approval_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "component_id",
+      "required": true,
+      "schema": {
+       "title": "Component Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ComponentApproval"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Component Approval",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
   "/api/v1/ai/tools": {
    "get": {
     "operationId": "list_tools_api_v1_ai_tools_get",
@@ -3714,6 +4908,49 @@
     "summary": "Tool Versions",
     "tags": [
      "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/vendors": {
+   "get": {
+    "operationId": "vendor_view_api_v1_ai_vendors_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "hours",
+      "required": false,
+      "schema": {
+       "default": 168,
+       "maximum": 720,
+       "minimum": 1,
+       "title": "Hours",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Vendor View",
+    "tags": [
+     "ai-data-security"
     ]
    }
   },
