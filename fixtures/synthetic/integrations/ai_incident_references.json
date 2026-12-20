@@ -1,0 +1,26 @@
+{
+ "contract": "ai-incident-references",
+ "contract_version": "0.1",
+ "source_system": "ai-incident-tracker (synthetic fixture)",
+ "tenant_ref": "TENANT",
+ "generated_at": "2026-12-01T12:00:00+00:00",
+ "data_label": "synthetic",
+ "records": [
+  {
+   "incident_ref": "SYN-AI-INC-0001",
+   "title": "Synthetic agent mis-send (fictional)",
+   "occurred_at": "2026-12-01T12:00:00+00:00",
+   "categories": [
+    "synthetic"
+   ],
+   "source_url": "https://example.invalid/inc/1",
+   "evidence_status": "declared"
+  },
+  {
+   "incident_ref": "SYN-AI-INC-0002",
+   "title": "Synthetic incident with a made-up status (fictional)",
+   "source_url": "https://example.invalid/inc/2",
+   "evidence_status": "confirmed"
+  }
+ ]
+}

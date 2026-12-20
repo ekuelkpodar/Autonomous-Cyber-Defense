@@ -1,0 +1,27 @@
+{
+ "contract": "regulatory-graph-obligations",
+ "contract_version": "0.1",
+ "source_system": "regulatory-graph (synthetic fixture)",
+ "tenant_ref": "TENANT",
+ "generated_at": "2026-12-01T12:00:00+00:00",
+ "data_label": "synthetic",
+ "records": [
+  {
+   "obligation_ref": "SYN-REG-001",
+   "jurisdiction": "Synthetic State",
+   "title": "Synthetic notification duty (fictional)",
+   "source_url": "https://example.invalid/syn-reg-001",
+   "source_version": "2026-1",
+   "effective_from": "2026-01-01",
+   "evidence_status": "declared"
+  },
+  {
+   "obligation_ref": "SYN-REG-002",
+   "jurisdiction": "Synthetic State",
+   "title": "Synthetic record duty (fictional)",
+   "source_url": "http://example.invalid/insecure",
+   "source_version": "2026-1",
+   "evidence_status": "declared"
+  }
+ ]
+}

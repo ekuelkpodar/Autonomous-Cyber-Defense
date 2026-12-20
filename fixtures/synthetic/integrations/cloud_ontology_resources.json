@@ -1,0 +1,36 @@
+{
+ "contract": "cloud-ontology-resources",
+ "contract_version": "0.1",
+ "source_system": "cloud-ontology (synthetic fixture)",
+ "tenant_ref": "TENANT",
+ "generated_at": "2026-12-01T12:00:00+00:00",
+ "data_label": "synthetic",
+ "records": [
+  {
+   "provider": "aws",
+   "account_ref": "synthetic-account-a",
+   "region": "synthetic-1",
+   "resource_type": "object-store",
+   "resource_ref": "bucket-shared-name",
+   "as_of": "2026-12-01T12:00:00+00:00",
+   "evidence_status": "declared"
+  },
+  {
+   "provider": "aws",
+   "account_ref": "synthetic-account-b",
+   "region": "synthetic-1",
+   "resource_type": "object-store",
+   "resource_ref": "bucket-shared-name",
+   "as_of": "2026-12-01T12:00:00+00:00",
+   "evidence_status": "declared"
+  },
+  {
+   "provider": "gcp",
+   "account_ref": "synthetic-project-a",
+   "resource_type": "object-store",
+   "resource_ref": "bucket-shared-name",
+   "as_of": "2026-12-01T12:00:00",
+   "evidence_status": "declared"
+  }
+ ]
+}

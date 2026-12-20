@@ -138,6 +138,16 @@ def _state(content: dict[str, Any], at: datetime, removed: tuple[str, str] | Non
     return {"why": why, "tasks": tasks}
 
 
+def baseline(content: dict[str, Any], at: datetime) -> dict[str, Any]:
+    """Which recorded delegations are usable at ``at`` and why the others are not. Nothing is taken away."""
+    st = _state(content, at, None)
+    return {"evaluated_at": at.isoformat(), "delegations": len(st["why"]),
+            "usable": sorted(r for r, v in st["why"].items() if v is None),
+            "unusable": {r: v for r, v in sorted(st["why"].items()) if v is not None},
+            "tasks_without_a_usable_delegation": sorted(t for t, v in st["tasks"].items() if not v["usable"]),
+            "unknowns": UNKNOWNS[:1] + UNKNOWNS[3:]}
+
+
 def evaluate(content: dict[str, Any], at: datetime, scenario: dict[str, str]) -> dict[str, Any]:
     """Baseline and scenario on the same snapshot. Pure: the same input gives the same output."""
     kind, ref = scenario["kind"], scenario["ref"]

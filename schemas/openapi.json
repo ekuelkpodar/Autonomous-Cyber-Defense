@@ -4087,6 +4087,129 @@
     ]
    }
   },
+  "/api/v1/ai/frameworks": {
+   "get": {
+    "description": "Published frameworks by identifier, and the maintainers' proposed links from AI rules. None is reviewed.",
+    "operationId": "list_frameworks_api_v1_ai_frameworks_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Frameworks",
+    "tags": [
+     "ai-resilience"
+    ]
+   }
+  },
+  "/api/v1/ai/integrations": {
+   "get": {
+    "operationId": "list_integrations_api_v1_ai_integrations_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Integrations",
+    "tags": [
+     "ai-resilience"
+    ]
+   }
+  },
+  "/api/v1/ai/integrations/aegis-t2a/proposals/{plan_id}": {
+   "get": {
+    "description": "One plan as an inert document: no credential, no endpoint, nothing sent. The plan is not changed.",
+    "operationId": "proposal_document_api_v1_ai_integrations_aegis_t2a_proposals__plan_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "plan_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Plan Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Proposal Document",
+    "tags": [
+     "ai-resilience"
+    ]
+   }
+  },
+  "/api/v1/ai/integrations/documents/check": {
+   "post": {
+    "description": "Validate one local document against its contract. Nothing is stored and nothing is fetched.",
+    "operationId": "check_integration_document_api_v1_ai_integrations_documents_check_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Check Integration Document",
+    "tags": [
+     "ai-resilience"
+    ]
+   }
+  },
   "/api/v1/ai/inventory": {
    "post": {
     "operationId": "import_inventory_api_v1_ai_inventory_post",
@@ -4837,6 +4960,26 @@
     ]
    }
   },
+  "/api/v1/ai/sectors": {
+   "get": {
+    "description": "Sixteen proposed sector profiles. Templates unless marked exercised; none describes a real facility.",
+    "operationId": "list_sectors_api_v1_ai_sectors_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Sectors",
+    "tags": [
+     "ai-resilience"
+    ]
+   }
+  },
   "/api/v1/ai/simulations": {
    "get": {
     "operationId": "list_simulations_api_v1_ai_simulations_get",
@@ -5072,6 +5215,78 @@
      }
     },
     "summary": "Compare Snapshots",
+    "tags": [
+     "ai-resilience"
+    ]
+   }
+  },
+  "/api/v1/ai/specialists": {
+   "get": {
+    "operationId": "list_specialists_api_v1_ai_specialists_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Specialists",
+    "tags": [
+     "ai-resilience"
+    ]
+   }
+  },
+  "/api/v1/ai/specialists/{specialist_id}/run": {
+   "post": {
+    "description": "Run one read-only specialist with its own typed input. The result is a suggestion and approves nothing.",
+    "operationId": "run_specialist_api_v1_ai_specialists__specialist_id__run_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "specialist_id",
+      "required": true,
+      "schema": {
+       "title": "Specialist Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Run Specialist",
     "tags": [
      "ai-resilience"
     ]

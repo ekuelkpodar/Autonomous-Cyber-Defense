@@ -4,7 +4,7 @@ import { api } from "./api";
 import { Async, KV, Label, Page, State, Table, short, useAction, useFetch, useSession, when } from "./ui";
 
 type P = { me: Me; arg?: string };
-const TABS: [string, string][] = [["runs", "Runs"], ["decisions", "Decisions"], ["reviews", "Reviews"], ["rules", "Rules (shadow)"], ["baselines", "Usual ranges"], ["inventory", "Agents and tools"], ["data", "Documents, memory, components"], ["whatif", "What-if"], ["coverage", "Coverage"]];
+const TABS: [string, string][] = [["runs", "Runs"], ["decisions", "Decisions"], ["reviews", "Reviews"], ["rules", "Rules (shadow)"], ["baselines", "Usual ranges"], ["inventory", "Agents and tools"], ["data", "Documents, memory, components"], ["whatif", "What-if"], ["reference", "Specialists and references"], ["coverage", "Coverage"]];
 const KIND: Record<string, string> = { reported: "Reported", observed: "Observed", decided: "Decided here", local_effect: "Demo tool", reviewed: "Reviewed" };
 const refs = (d: any) => [d.action, d.tool_ref && `tool ${d.tool_ref}`, d.resource_ref && `record ${d.resource_ref}`, d.destination_ref && `to ${d.destination_ref}`].filter(Boolean).join(" · ");
 
@@ -30,6 +30,7 @@ export function AiActivity({ me }: P) {
       {tab === "inventory" && <Inventory />}
       {tab === "data" && <DataSecurity />}
       {tab === "whatif" && <WhatIf me={me} />}
+      {tab === "reference" && <Reference me={me} />}
       {tab === "coverage" && <Coverage />}
     </Page>
   );
@@ -492,6 +493,92 @@ function WhatIf({ me }: { me: Me }) {
             ])}</ul>}
           </div>
         )}
+      </section>
+    </>
+  );
+}
+
+/** Specialists, framework references, sector profiles and integration contracts. Lists what exists and says what does not. */
+function Reference({ me }: { me: Me }) {
+  const sp = useFetch("/ai/specialists");
+  const fw = useFetch("/ai/frameworks");
+  const sec = useFetch("/ai/sectors");
+  const integ = useFetch("/ai/integrations");
+  const act = useAction();
+  const [out, setOut] = useState<any>(null);
+  const can = me.user.role === "analyst" || me.user.role === "tenant_admin";
+  const run = (id: string) => act.run(async () => { setOut(await api(`/ai/specialists/${id}/run`, { method: "POST", body: {} })); });
+  const noInput = (s: any) => Object.keys(s.inputs).length === 0 || Object.values(s.inputs).every((f: any) => "default" in f);
+  return (
+    <>
+      {act.status}
+      <section className="card">
+        <h3>Specialists</h3>
+        <Async q={sp}>{(d) => (
+          <>
+            <ul className="muted small">{d.rules.map((r: string, i: number) => <li key={i}>{r}</li>)}</ul>
+            <Table caption="Specialist functions" rows={d.items} cols={[
+              { h: "Specialist", r: (s: any) => <><strong>{s.title}</strong><div className="muted small">{s.role}</div></> , w: "34%" },
+              { h: "State", r: (s: any) => s.available ? <span data-testid={`specialist-${s.id}`}>Available</span>
+                : <span data-testid={`specialist-${s.id}`}>Not available<div className="muted small">{s.unavailable_reason}</div></span>, w: "30%" },
+              { h: "Rests on", r: (s: any) => <span className="small">{s.evidence}</span> },
+              { h: "", r: (s: any) => s.available && can && noInput(s) ? <button disabled={act.busy} data-testid={`run-${s.id}`} onClick={() => run(s.id)}>Run</button> : null },
+            ]} />
+          </>
+        )}</Async>
+        {out && (
+          <div data-testid="specialist-result">
+            <h4>{out.specialist}: {out.status} <span className="tag">suggestion, not verified</span></h4>
+            <p className="muted small">{out.kind_of_result}. {out.elapsed_ms} ms of a {out.budget_ms} ms budget. Rests on: {out.evidence}.</p>
+            <pre className="small" style={{ maxHeight: 280, overflow: "auto" }}>{JSON.stringify(out.result, null, 1)}</pre>
+          </div>
+        )}
+      </section>
+      <section className="card">
+        <h3>Framework references</h3>
+        <Async q={fw}>{(d) => (
+          <>
+            <p className="muted" data-testid="frameworks-note">{d.note} Reviewed links: {d.verified_links}.</p>
+            <Table caption="Frameworks" rows={d.frameworks} cols={[
+              { h: "Framework", r: (f: any) => <a href={f.source_url} target="_blank" rel="noreferrer">{f.title}{f.version ? ` ${f.version}` : ""}</a> },
+              { h: "Identifiers", r: (f: any) => f.identifiers === "read_from_publisher_page" ? `${f.items.length} read from the publisher's page on ${f.read_on}`
+                : f.identifiers === "loaded_elsewhere" ? "Loaded as reference data" : "Not loaded" },
+              { h: "Gaps", r: (f: any) => <span className="small">{f.gaps}</span>, w: "45%" },
+            ]} />
+            <Table caption="Proposed links from AI rules" rows={d.links} cols={[
+              { h: "Rule", r: (l: any) => l.rule }, { h: "Item", r: (l: any) => `${l.item} ${l.item_title}` },
+              { h: "Why the maintainers relate them", r: (l: any) => <span className="small">{l.rationale}</span>, w: "45%" },
+              { h: "Status", r: () => "Proposed, not reviewed" },
+            ]} />
+          </>
+        )}</Async>
+      </section>
+      <section className="card">
+        <h3>Sector profiles</h3>
+        <Async q={sec}>{(d) => (
+          <>
+            <p className="muted">{d.note}</p>
+            <Table caption="Sector profiles" rows={d.items} cols={[
+              { h: "Sector", r: (p: any) => <>{p.name}{p.also_called && <div className="muted small">also called {p.also_called}</div>}</> },
+              { h: "Synthetic exercise", r: (p: any) => p.exercise },
+              { h: "State", r: (p: any) => <span data-testid={`sector-${p.id}`}>{p.status === "exercised" ? "Exercised by a test" : "Template, not tested"}</span> },
+              { h: "Safety constraints", r: (p: any) => <span className="small">{p.safety_constraints.join(" ")}</span>, w: "34%" },
+            ]} />
+          </>
+        )}</Async>
+      </section>
+      <section className="card">
+        <h3>Integration contracts</h3>
+        <Async q={integ}>{(d) => (
+          <>
+            <p className="muted" data-testid="integrations-state">{d.enabled ? "On: a local document can be checked against a contract." : "Off (the default)."} {d.note}</p>
+            <Table caption="Contracts" rows={[...d.contracts, ...d.exports]} cols={[
+              { h: "System", r: (c: any) => c.system }, { h: "Contract", r: (c: any) => <code>{c.id} {c.version}</code> },
+              { h: "Direction", r: (c: any) => c.direction }, { h: "Status", r: (c: any) => c.status },
+              { h: "Not known yet", r: (c: any) => <span className="small">{c.missing_information.join("; ")}</span>, w: "34%" },
+            ]} />
+          </>
+        )}</Async>
       </section>
     </>
   );

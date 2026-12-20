@@ -1,0 +1,28 @@
+{
+ "contract": "ci-intelligence-indicators",
+ "contract_version": "0.1",
+ "source_system": "ci-intelligence (synthetic fixture)",
+ "tenant_ref": "TENANT",
+ "generated_at": "2026-12-01T12:00:00+00:00",
+ "data_label": "synthetic",
+ "records": [
+  {
+   "sector_id": "transportation",
+   "indicator": "synthetic-continuity-index",
+   "value": 0.8,
+   "unit": "ratio",
+   "as_of": "2026-12-01T12:00:00+00:00",
+   "source_ref": "fixture://ci/1",
+   "evidence_status": "declared"
+  },
+  {
+   "sector_id": "space",
+   "indicator": "synthetic-continuity-index",
+   "value": 0.5,
+   "unit": "ratio",
+   "as_of": "2026-12-01T12:00:00+00:00",
+   "source_ref": "fixture://ci/2",
+   "evidence_status": "declared"
+  }
+ ]
+}

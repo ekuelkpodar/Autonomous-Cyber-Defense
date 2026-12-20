@@ -506,3 +506,15 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Five scenarios on declared records, baseline and scenario on the same snapshot; six hand-calculated cases.
 - Not modelled and said so: stale retrieval index, provider outage beyond one destination, recovery times,
   reachability, service impact, probabilities. No seeded trials: nobody supplied probabilities, so none are used.
+
+## 29. M6: specialists, framework references, sector profiles, integration contracts (2026-12-20)
+
+- `specialists.py`: 16 entries, 12 wired to tested read-only functions, 4 unavailable with reasons.
+- `frameworks.py`: OWASP LLM 2025, OWASP Agentic 2026 and NIST AI RMF function names read from publisher pages on
+  2026-12-20; CSF 2.0 and ATLAS not loaded (identifiers could not be read). 15 proposed links, none reviewed.
+- `sectors.py`: 16 profiles, 3 exercised by tests, 13 templates. Names from the CISA sector page.
+- `integrations.py`: 5 proposed inbound contracts with synthetic fixture documents and an inert proposal export;
+  `integrations_enabled` defaults to off.
+- Console: tabs "What-if" and "Specialists and references" on the AI activity page.
+- Not done: the twelve-view console reorganisation, a command-center page, cancellation of long jobs, any confirmation
+  of a contract by a sibling system, review workflow for framework links.

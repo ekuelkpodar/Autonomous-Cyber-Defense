@@ -366,3 +366,56 @@ What a result does not say: it is not a prediction and has no probability. Reach
 time is unknown (`estimated_recovery: null`); the effect on a business service is unknown, because no record says
 a service depends on an agent (services are listed only when an asset hosting an affected agent supports them).
 A run pauses, revokes and changes nothing, and no approval of one authorizes an action.
+
+## Specialists
+
+`GET /ai/specialists` lists sixteen named functions; `POST /ai/specialists/{id}/run` runs one (analyst). A specialist
+is a read-only function, not an agent: typed input only, one audit entry and no other write, no call to a model,
+network or tool, no call to another specialist, no retry. A result is a suggestion and is labelled so; a late result
+(past the time budget) is not delivered, and a result missing a declared key is an error.
+
+| Available (wired to a tested function) | Not available, with the reason shown |
+|---|---|
+| inventory reconciliation, vulnerability prioritization, identity and delegation review, AI event analysis, tool and component governance, data protection, incident timelines, dependency analysis, simulation, compliance mapping, independent verification (audit chain), governance checks | threat summaries (no threat reporting is loaded), cloud evidence (no parser, no connector), mitigation planning (a person writes a plan, by design), executive summaries (no generator) |
+
+## Framework references
+
+`GET /ai/frameworks` (`packages/aigov/frameworks.py`). Identifiers and titles only, read from the publisher's page on
+2026-12-20: OWASP Top 10 for LLM Applications 2025, OWASP Top 10 For Agentic Applications 2026, and the four function
+names of NIST AI RMF 1.0. NIST CSF 2.0 and MITRE ATLAS are listed with their source and no identifiers, because the
+pages read did not give them; nothing is linked to them. ATT&CK and D3FEND are the already loaded reference subsets.
+Every link from an AI rule to an item is the maintainers' proposal: no reviewer, no evidence, `verified_links: 0`.
+Nothing states conformance or certification. OWASP content is CC BY-SA 4.0 per the site footer "unless otherwise
+specified"; the licence statement inside the documents was not read.
+
+## Sector profiles
+
+`GET /ai/sectors` (`packages/aigov/sectors.py`): sixteen proposed profiles with service classes, safety constraints,
+data classes, suggested evidence, resilience indicators and one synthetic exercise. Sector names are as listed on the
+CISA sector page on 2026-12-20; where this project's brief used another name it is kept as `also_called`
+("Government Services and Facilities Sector", "Water and Wastewater Sector", "Nuclear Reactors, Materials, and Waste
+Sector"). Three are `exercised`: a test runs the exercise through the platform's own services with synthetic records
+(Transportation: freight decisions; Healthcare: a fictitious patient note withheld by the retrieval check; Information
+Technology: a provider outage what-if with and without a declared fallback). The other thirteen are `template`.
+None describes a real facility or states what a sector requires.
+
+## Integration contracts
+
+`GET /ai/integrations` (`packages/aigov/integrations.py`). Off by default (`ACIP_INTEGRATIONS_ENABLED`). Five inbound
+contracts (Network Dynamics Engine, Critical Infrastructure Intelligence, Regulatory Intelligence Graph, AI incident
+tracker, cloud ontology), version 0.1, each this platform's proposal: no sibling system was seen, and each entry lists
+what is not known. `POST /ai/integrations/documents/check` validates one local document and stores nothing.
+
+| Mapped | How |
+|---|---|
+| Tenant | `tenant_ref` must equal the reading tenant's slug, else the whole document is refused |
+| Version | same major version is read, another is refused with the supported one |
+| Identifiers | each contract has a record key; a repeated key is rejected; cloud records keep provider and account in the key |
+| Units | an explicit `unit` from a closed list; another unit rejects the record |
+| Timestamps | must carry an offset |
+| Evidence status | `declared`, `observed`, `inferred` or `simulated`, kept as the source gave it; anything else rejects the record |
+
+`GET /ai/integrations/aegis-t2a/proposals/{plan_id}` returns one plan as an inert document: `inert: true`,
+`execution_token: null`, `dispatch: "none"`, target references, a digest of the rationale instead of its text, and
+whether it was simulated and reviewed. It has no field for an endpoint or a credential, is sent nowhere, and leaves the
+plan untouched. A review recorded here is a review of the simulation only.

@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     # would happen. LOCAL_ENFORCE: an allowed proposal runs the in-process demo tool (a row in this database).
     # Any other value stops the application at startup. No mode reaches anything outside the application.
     ai_gateway_mode: Literal["OBSERVE", "SHADOW", "LOCAL_ENFORCE"] = "OBSERVE"
+    # Integration contracts: off by default. On, a local document can be validated against a contract and a plan
+    # exported as an inert document. Nothing connects to another system in either state.
+    integrations_enabled: bool = False
     token_ttl_minutes: int = 480
     cors_origins: str = "http://localhost:5173"
     allow_live_feeds: bool = False

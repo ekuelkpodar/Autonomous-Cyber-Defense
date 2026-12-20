@@ -1,0 +1,37 @@
+{
+ "contract": "network-dynamics-measures",
+ "contract_version": "0.1",
+ "source_system": "network-dynamics-engine (synthetic fixture)",
+ "tenant_ref": "TENANT",
+ "generated_at": "2026-12-01T12:00:00+00:00",
+ "data_label": "synthetic",
+ "records": [
+  {
+   "node_ref": "svc-freight-booking",
+   "measure": "dependents",
+   "value": 2,
+   "unit": "count",
+   "method_version": "fixture-1",
+   "computed_at": "2026-12-01T12:00:00+00:00",
+   "evidence_status": "simulated"
+  },
+  {
+   "node_ref": "svc-freight-booking",
+   "measure": "dependents",
+   "value": 3,
+   "unit": "count",
+   "method_version": "fixture-1",
+   "computed_at": "2026-12-01T12:00:00+00:00",
+   "evidence_status": "simulated"
+  },
+  {
+   "node_ref": "svc-load-board",
+   "measure": "recovery",
+   "value": 90,
+   "unit": "hours",
+   "method_version": "fixture-1",
+   "computed_at": "2026-12-01T12:00:00+00:00",
+   "evidence_status": "simulated"
+  }
+ ]
+}

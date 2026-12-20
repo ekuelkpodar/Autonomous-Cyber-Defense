@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime
 
 from apps.api.deps import ApiError, Ctx, get_ctx, paginate
-from packages.aigov import service, whatif
+from packages.aigov import frameworks, integrations, sectors, service, specialists, whatif
 from packages.aigov.contracts import SnapshotIn, WhatIfIn
 from packages.core.db import plain, scalar
 
@@ -74,3 +74,57 @@ def list_simulations(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int =
     return paginate(ctx.conn, """SELECT id, created_at, snapshot_id, snapshot_version, snapshot_digest, model_version, scenario,
                                         evaluated_at, result->'scenario_result' AS summary, requested_by
                                  FROM ai_simulations WHERE true""", {}, limit, cursor)
+
+
+@router.get("/ai/specialists")
+def list_specialists(ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("tenant.read")
+    return specialists.catalog()
+
+
+@router.post("/ai/specialists/{specialist_id}/run")
+def run_specialist(specialist_id: str, body: dict, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Run one read-only specialist with its own typed input. The result is a suggestion and approves nothing."""
+    ctx.require("ai.propose")
+    return _run(specialists.run, ctx.conn, ctx.tenant_id, ctx.user_id, specialist_id[:64], body)
+
+
+@router.get("/ai/frameworks")
+def list_frameworks(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Published frameworks by identifier, and the maintainers' proposed links from AI rules. None is reviewed."""
+    ctx.require("tenant.read")
+    return frameworks.catalog()
+
+
+@router.get("/ai/sectors")
+def list_sectors(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Sixteen proposed sector profiles. Templates unless marked exercised; none describes a real facility."""
+    ctx.require("tenant.read")
+    return sectors.catalog()
+
+
+def _integrations_on(ctx: Ctx) -> None:
+    if not ctx.settings.integrations_enabled:
+        raise ApiError(409, "integrations_disabled", "Integration contracts are off (ACIP_INTEGRATIONS_ENABLED). Nothing was read.")
+
+
+@router.get("/ai/integrations")
+def list_integrations(ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("tenant.read")
+    return integrations.catalog(ctx.settings.integrations_enabled)
+
+
+@router.post("/ai/integrations/documents/check")
+def check_integration_document(body: dict, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Validate one local document against its contract. Nothing is stored and nothing is fetched."""
+    ctx.require("ai.inventory.write")
+    _integrations_on(ctx)
+    return _run(integrations.read, body, ctx.tenant["slug"])
+
+
+@router.get("/ai/integrations/aegis-t2a/proposals/{plan_id}")
+def proposal_document(plan_id: uuid.UUID, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """One plan as an inert document: no credential, no endpoint, nothing sent. The plan is not changed."""
+    ctx.require("tenant.read")
+    _integrations_on(ctx)
+    return _run(integrations.export_proposal, ctx.conn, ctx.tenant["slug"], str(plan_id))

@@ -149,3 +149,12 @@
   result as a prediction. `ai_snapshots` and `ai_simulations` are append-only; a snapshot is taken only on a
   person's request and never automatically; a changed rule needs a new `MODEL_VERSION`, a changed query a new
   `AI_SNAPSHOT_VERSION`.
+- Specialists (`packages/aigov/specialists.py`): read-only functions wired to tested handlers. Never add one without a
+  handler and a test (mark it unavailable with the reason instead), never let one write beyond its audit entry, call
+  another specialist, retry, or call a model, network or tool, and keep every result worded as a suggestion.
+- Framework references (`frameworks.py`): identifiers and titles only, and only ones read from the publisher's page
+  (record the date). Every rule link stays `proposed` until a person reviews it; never word anything as conformance.
+- Sector profiles (`sectors.py`): `exercised` only when a test runs the exercise with synthetic records; otherwise
+  `template`. No real facility data. Integration contracts (`integrations.py`) are proposals, off by default: an
+  adapter validates a local document and stores nothing, never fetches, and the proposal export must stay inert (no
+  token, endpoint or command field, nothing sent).

@@ -400,6 +400,15 @@ try {
   await page.getByTestId("whatif-result").getByText(/Unknown: no recovery time is recorded/).waitFor();
   await page.getByText("Recorded. Nothing was paused, revoked or changed.").waitFor();
   await shot("12-ai-what-if");
+  await page.getByRole("tab", { name: "Specialists and references" }).click();
+  await page.getByTestId("specialist-threat_summaries").getByText("Not available").waitFor();
+  await page.getByTestId("run-governance_checks").click();
+  await page.getByTestId("specialist-result").getByText("suggestion, not verified").waitFor();
+  await page.getByTestId("frameworks-note").getByText(/Reviewed links: 0/).waitFor();
+  await page.getByTestId("sector-healthcare").getByText("Exercised by a test").waitFor();
+  await page.getByTestId("sector-dams").getByText("Template, not tested").waitFor();
+  await page.getByTestId("integrations-state").getByText(/Off \(the default\)/).waitFor();
+  await shot("13-ai-reference");
   await page.getByRole("tab", { name: "Reviews" }).click();
   await page.getByText("Needs an approver").waitFor();
 
