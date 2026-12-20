@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     audit_anchor_key: str = DEV_ANCHOR_KEY
     audit_anchor_interval_minutes: int = 60
     agent_provider: Literal["mock", "disabled"] = "mock"
+    # AI governance. OBSERVE: record imported AI events only. SHADOW: also evaluate proposed actions and record what
+    # would happen. LOCAL_ENFORCE: an allowed proposal runs the in-process demo tool (a row in this database).
+    # Any other value stops the application at startup. No mode reaches anything outside the application.
+    ai_gateway_mode: Literal["OBSERVE", "SHADOW", "LOCAL_ENFORCE"] = "OBSERVE"
     token_ttl_minutes: int = 480
     cors_origins: str = "http://localhost:5173"
     allow_live_feeds: bool = False
@@ -64,6 +68,8 @@ class Settings(BaseSettings):
             problems.append("database URLs use development default credentials")
         if self.neo4j_password == DEV_NEO4J_PASSWORD:
             problems.append("ACIP_NEO4J_PASSWORD is the development placeholder")
+        if self.ai_gateway_mode == "LOCAL_ENFORCE":
+            problems.append("ACIP_AI_GATEWAY_MODE=LOCAL_ENFORCE drives a demo tool and is not a production control")
         if not self.neo4j_uri.startswith(("bolt+s://", "neo4j+s://")):
             problems.append("ACIP_NEO4J_URI must use an encrypted scheme (bolt+s:// or neo4j+s://)")
         return problems

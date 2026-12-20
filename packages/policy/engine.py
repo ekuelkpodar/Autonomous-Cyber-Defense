@@ -35,6 +35,10 @@ PERMISSIONS: dict[str, tuple[str, frozenset[str]]] = {
     "compliance.write": ("R2", frozenset({"analyst", "tenant_admin"})),
     "compliance.review": ("R2", frozenset({"approver", "tenant_admin"})),
     "export.create": ("R2", frozenset({"analyst", "auditor", "tenant_admin"})),
+    # AI governance. Proposals and events are records; a review releases one identical request once.
+    "ai.inventory.write": ("R2", frozenset({"analyst", "tenant_admin"})),
+    "ai.propose": ("R2", frozenset({"analyst", "tenant_admin"})),
+    "ai.review": ("R2", frozenset({"approver", "tenant_admin"})),
     "connector.sync": ("R2", frozenset({"tenant_admin"})),
     "tenant.admin": ("R2", frozenset({"tenant_admin"})),
 }

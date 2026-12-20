@@ -19,6 +19,11 @@ from packages.policy.engine import POLICY_VERSION, Decision, authorize, evaluate
 from packages.policy.registry import ACTIONS, REGISTRY_VERSION
 from packages.risk.scenario import simulate
 
+# Action types whose simulation follows the service dependencies of the targets, and how to read the result.
+SERVICE_IMPACT = {
+    "recommend_isolation_review": "Services that would be affected IF the targets were isolated.",
+    "pause_agent_workflow_review": "Services that would be affected IF the agent's workload were paused. Nothing is paused.",
+}
 JSON_FIELDS = ("simulation_summary", "policy_decision", "approval_requirements")
 TERMINAL = {"VERIFIED_SIMULATION", "REJECTED", "INVALID", "EXPIRED", "DENIED", "FAILED", "CANCELLED"}
 
@@ -173,9 +178,9 @@ def _simulate(conn: Connection, plan: dict[str, Any]) -> dict[str, Any]:
              "dependency_type": d["dependency_type"]} for d in rows(conn, "SELECT * FROM service_dependencies")]
     supported = sorted(str(r["service_id"]) for r in rows(
         conn, "SELECT DISTINCT service_id FROM asset_services WHERE asset_id = ANY(CAST(:i AS uuid[]))", i=tids))
-    if plan["action_type"] == "recommend_isolation_review":
+    if plan["action_type"] in SERVICE_IMPACT:
         impact = simulate(services, deps, supported)
-        impact["interpretation"] = "Services that would be affected IF the targets were isolated."
+        impact["interpretation"] = SERVICE_IMPACT[plan["action_type"]]
     else:
         impact = {"affected": [], "interpretation": "Internal record only; no service impact is expected.",
                   "services_supported_by_targets": [services[s]["name"] for s in supported]}

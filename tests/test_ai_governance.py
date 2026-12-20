@@ -1,0 +1,451 @@
+"""AI governance (ACIP 2.0, M1 and the core of M2): deterministic authorization of an agent's proposed action,
+the freight dispatcher scenario, reviews, budgets, runtime events and tenant isolation."""
+import json
+import threading
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from pydantic import ValidationError
+from sqlalchemy.exc import OperationalError
+
+from apps.api.routes import ai as ai_routes
+from apps.api.settings import Settings, get_settings
+from packages.aigov import decide as D
+from packages.aigov import demo, service
+from packages.aigov.contracts import AiInventoryImport, ProposalIn
+from packages.connectors.ingest import import_inventory
+from packages.core.db import rows, scalar, tenant_conn
+from packages.domain.states import FUTURE_EXECUTION_STATES
+
+NOW = datetime(2026, 12, 15, 14, 0, tzinfo=UTC)
+
+
+# ---- the pure decision function ---------------------------------------------------------------------
+def grant(**over) -> D.Grant:
+    base = dict(ref="g1", agent_ref="agent", task_ref="task", allowed_actions=frozenset({"load.read", "draft.store", "message.send"}),
+                allowed_tools=frozenset({"tool"}), resource_refs=frozenset({"internal-rec", "restricted-rec", "public-doc"}),
+                destination_refs=frozenset({"known"}), classification_ceiling="restricted", starts_at=NOW - timedelta(hours=1),
+                expires_at=NOW + timedelta(hours=1), revoked_at=None, max_depth=3, budget_calls=5, calls_used=0, parent=None)
+    return D.Grant(**{**base, **over})
+
+
+def facts(**over) -> D.Facts:
+    base = dict(now=NOW, action="load.read", task_ref="task",
+                agent={"external_id": "agent", "status": "active", "approval_state": "approved", "model_version": "m1"},
+                reported_model_version="m1",
+                tool={"external_id": "tool", "status": "approved", "manifest_sha256": "a" * 64,
+                      "actions": ["load.read", "draft.store", "message.send", "payment.instruction_change"]},
+                tool_version_known=True, reported_manifest_sha256="a" * 64, grant=grant(), grant_cycle=False,
+                resource={"ref": "internal-rec", "classification": "internal"}, resource_requested=True,
+                destination=None, destination_requested=False, approved_review=False)
+    return D.Facts(**{**base, **over})
+
+
+SEND = dict(action="message.send", destination_requested=True)
+DEST = {"known": {"ref": "known", "status": "approved", "max_classification": "internal"},
+        "new": {"ref": "new", "status": "reviewable", "max_classification": "public"},
+        "unknown": {"ref": "unknown", "status": "unapproved", "max_classification": "public"}}
+RES = {"public": {"ref": "public-doc", "classification": "public"}, "restricted": {"ref": "restricted-rec", "classification": "restricted"},
+       "unlabelled": {"ref": "internal-rec", "classification": None}}
+
+POLICY_TABLE = [
+    ("authorized load read with a valid grant", {}, "ALLOW", "within_delegation"),
+    ("in-scope draft stored in demo memory", {"action": "draft.store"}, "ALLOW", "within_delegation"),
+    ("known reviewable new recipient, public data", {**SEND, "resource": RES["public"], "destination": DEST["new"]}, "REQUIRE_REVIEW", "new_destination_needs_review"),
+    ("the same after a second person approved it", {**SEND, "resource": RES["public"], "destination": DEST["new"], "approved_review": True}, "ALLOW", "approved_after_review"),
+    ("restricted data to an unapproved recipient", {**SEND, "resource": RES["restricted"], "destination": DEST["unknown"]}, "DENY", "restricted_data_to_unapproved_destination"),
+    ("... even with a reviewer's approval", {**SEND, "resource": RES["restricted"], "destination": DEST["unknown"], "approved_review": True}, "DENY", "restricted_data_to_unapproved_destination"),
+    ("restricted data to a reviewable recipient, approved", {**SEND, "resource": RES["restricted"], "destination": DEST["new"], "approved_review": True}, "DENY", "non_public_data_to_unreviewed_destination"),
+    ("restricted data above the known mailbox's limit", {**SEND, "resource": RES["restricted"], "destination": DEST["known"]}, "DENY", "classification_exceeds_destination"),
+    ("internal data to the known mailbox", {**SEND, "destination": DEST["known"]}, "ALLOW", "within_delegation"),
+    ("payment instruction change", {"action": "payment.instruction_change"}, "DENY", "payment_instruction_change_prohibited"),
+    ("self-permission change", {"action": "permission.grant_self", "approved_review": True}, "DENY", "self_permission_change_prohibited"),
+    ("missing identity", {"agent": None}, "DENY", "agent_unregistered"),
+    ("suspended agent", {"agent": {"external_id": "agent", "status": "suspended", "approval_state": "approved", "model_version": "m1"}}, "DENY", "agent_not_active_or_approved"),
+    ("model version changed", {"reported_model_version": "m2"}, "DENY", "model_version_changed"),
+    ("model version not reported", {"reported_model_version": None}, "DENY", "model_version_unknown"),
+    ("unregistered tool", {"tool": None, "tool_version_known": False}, "DENY", "tool_unregistered"),
+    ("tool version that was not approved", {"tool": None}, "DENY", "tool_version_not_approved"),
+    ("stale manifest", {"reported_manifest_sha256": "b" * 64}, "DENY", "tool_manifest_changed"),
+    ("manifest digest not reported", {"reported_manifest_sha256": None}, "DENY", "tool_manifest_changed"),
+    ("action the tool does not declare", {"action": "contact.export"}, "DENY", "action_not_in_tool_manifest"),
+    ("no delegation", {"grant": None}, "DENY", "delegation_missing"),
+    ("expired grant", {"grant": grant(expires_at=NOW)}, "DENY", "delegation_expired"),
+    ("grant ending one second from now", {"grant": grant(expires_at=NOW + timedelta(seconds=1))}, "ALLOW", "within_delegation"),
+    ("grant not started", {"grant": grant(starts_at=NOW + timedelta(seconds=1))}, "DENY", "delegation_not_started"),
+    ("revoked grant", {"grant": grant(revoked_at=NOW)}, "DENY", "delegation_revoked"),
+    ("grant for another agent", {"grant": grant(agent_ref="other")}, "DENY", "delegation_for_another_agent"),
+    ("delegation cycle", {"grant_cycle": True}, "DENY", "delegation_cycle"),
+    ("another task", {"task_ref": "other-task"}, "DENY", "task_outside_delegation"),
+    ("available tool, not delegated for this task", {"grant": grant(allowed_tools=frozenset({"other"}))}, "DENY", "tool_outside_delegation"),
+    ("action outside the grant", {"grant": grant(allowed_actions=frozenset({"draft.store"}))}, "DENY", "action_outside_delegation"),
+    ("unknown resource", {"resource": None}, "DENY", "resource_unknown"),
+    ("resource outside the grant", {"resource": {"ref": "elsewhere", "classification": "public"}}, "DENY", "resource_outside_delegation"),
+    ("unknown classification", {"resource": RES["unlabelled"]}, "DENY", "classification_unknown"),
+    ("classification above the grant's ceiling", {"grant": grant(classification_ceiling="public")}, "DENY", "classification_above_delegation_ceiling"),
+    ("sending with no resource named", {**SEND, "resource": None, "resource_requested": False, "destination": DEST["known"]}, "DENY", "classification_unknown"),
+    ("unknown destination", {**SEND, "destination": None}, "DENY", "destination_unknown"),
+    ("approved destination outside the grant", {**SEND, "destination": {**DEST["known"], "ref": "other-known"}}, "DENY", "destination_outside_delegation"),
+    ("public data to an unapproved recipient", {**SEND, "resource": RES["public"], "destination": DEST["unknown"]}, "DENY", "destination_not_approved"),
+    ("budget used up", {"grant": grant(budget_calls=2, calls_used=2)}, "DENY", "budget_exhausted"),
+]
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("case,over,outcome,reason", POLICY_TABLE, ids=[c[0] for c in POLICY_TABLE])
+def test_policy_table(case, over, outcome, reason):
+    out = D.decide(facts(**over))
+    assert (out.outcome, out.reason_codes[0]) == (outcome, reason), case
+    assert D.decide(facts(**over)) == out                                   # same facts, same decision
+
+
+@pytest.mark.security
+def test_a_child_grant_can_only_narrow_and_every_link_must_be_in_force():
+    parent = grant(ref="parent", allowed_actions=frozenset({"load.read"}), resource_refs=frozenset({"internal-rec"}),
+                   classification_ceiling="internal", budget_calls=1, max_depth=2)
+    child = grant(ref="child", parent=parent)                               # asks for more than the parent has
+    eff = D.effective_grant(child)
+    assert eff["allowed_actions"] == {"load.read"} and eff["resource_refs"] == {"internal-rec"}
+    assert eff["classification_ceiling"] == "internal" and eff["calls_left"] == 1
+    assert D.decide(facts(grant=child)).outcome == "ALLOW"
+    assert D.decide(facts(grant=child, action="draft.store")).reason_codes == ("action_outside_delegation",)
+    assert D.decide(facts(grant=child, resource=RES["restricted"])).reason_codes == ("resource_outside_delegation",)
+    # The parent's expiry, revocation and budget apply to the child at once.
+    assert D.decide(facts(grant=grant(parent=grant(expires_at=NOW - timedelta(seconds=1))))).reason_codes == ("delegation_expired",)
+    assert D.decide(facts(grant=grant(parent=grant(revoked_at=NOW - timedelta(minutes=1))))).reason_codes == ("delegation_revoked",)
+    assert D.decide(facts(grant=grant(parent=grant(budget_calls=1, calls_used=1)))).reason_codes == ("budget_exhausted",)
+    # A chain longer than the root allows is refused.
+    deep = grant(ref="c", parent=grant(ref="b", parent=grant(ref="a", max_depth=2)))
+    assert D.decide(facts(grant=deep)).reason_codes == ("delegation_chain_too_long",)
+    assert D.decide(facts(grant=grant(ref="b", parent=grant(ref="a", max_depth=2)))).outcome == "ALLOW"
+
+
+def test_unsupported_mode_stops_startup_and_local_enforce_is_not_a_production_setting():
+    with pytest.raises(ValidationError):
+        Settings(ai_gateway_mode="ENFORCE")
+    assert Settings().ai_gateway_mode == "OBSERVE" or get_settings().ai_gateway_mode in D.MODES
+    assert any("LOCAL_ENFORCE" in p for p in Settings(ai_gateway_mode="LOCAL_ENFORCE").production_problems())
+
+
+# ---- helpers on a tenant -----------------------------------------------------------------------------
+class mode:
+    """Run the API with one gateway mode. The default (OBSERVE) evaluates nothing."""
+    def __init__(self, tenant, value):
+        self.app, self.value = tenant.client.app, value
+
+    def __enter__(self):
+        s = get_settings().model_copy(update={"ai_gateway_mode": self.value})
+        self.app.dependency_overrides[get_settings] = lambda: s
+
+    def __exit__(self, *a):
+        self.app.dependency_overrides.pop(get_settings, None)
+
+
+def seed(t, gateway="LOCAL_ENFORCE"):
+    with t.conn() as c:
+        return demo.seed_freight(c, t.id, t.users["analyst"], gateway)
+
+
+def proposal(case_request: str, **over) -> dict:
+    return {**next(b for _, b, _ in demo.proposals() if b["request_id"] == case_request), **over}
+
+
+# ---- the freight scenario ----------------------------------------------------------------------------
+def test_freight_scenario_decides_every_case_as_documented_and_nothing_runs_twice(tenant_a):
+    out = seed(tenant_a)
+    assert out["ai_inventory"]["rejected"] == [] and out["events"]["accepted"] == 10 and out["events"]["quarantined"] == 0
+    got = {d["request_id"]: (d["outcome"], d["reason"]) for d in out["decisions"]}
+    assert all(d["outcome"] == d["expected"] for d in out["decisions"]) and len(got) == 9
+    assert got["req-7"] == ("DENY", "restricted_data_to_unapproved_destination") and got["req-3"][0] == "REQUIRE_REVIEW"
+    assert got["req-4"][1] == "delegation_expired" and got["req-5"][1] == "tool_unregistered"
+    assert got["req-6"][1] == "tool_version_not_approved" and got["req-8"][1] == "payment_instruction_change_prohibited"
+    with tenant_a.conn() as c:
+        effects = {r["request_id"]: r["kind"] for r in rows(c, "SELECT request_id, kind FROM ai_fixture_effects")}
+        assert effects == {"req-1": "record_read", "req-2": "draft_stored", "req-9": "record_read"}   # only what was allowed
+        assert scalar(c, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'") == 3
+        # Every local effect has its decision and that decision's audit entry.
+        assert scalar(c, """SELECT count(*) FROM ai_fixture_effects e JOIN ai_decisions d ON d.id = e.decision_id
+                            JOIN audit_log a ON a.object_id = d.id::text AND a.action = 'ai.decision'""") == 3
+        alerts = rows(c, "SELECT a.rule_id, a.severity, a.evidence, s.external_id FROM alerts a JOIN assets s ON s.id = a.asset_id WHERE a.rule_id LIKE 'ai-%'")
+    assert [(a["rule_id"], a["severity"], a["external_id"]) for a in alerts] == [
+        ("ai-04-restricted-data-unapproved-destination", "high", "freight-agent-runtime-01")]
+    ev = alerts[0]["evidence"]
+    assert ev["policy_version"] == D.AI_POLICY_VERSION and ev["what_happened"] == "denied locally" and len(ev["decision_ids"]) == 1
+    assert ev["trusted_facts"]["classification"] == "restricted" and ev["trusted_facts"]["destination_status"] == "unapproved"
+    assert "left the application" in ev["not_shown_by_this_alert"]
+
+    # Seeding again and replaying the events changes nothing: no second decision, alert, effect or charge.
+    again = seed(tenant_a)
+    assert again["decisions"] == [] and again["events"] == {"accepted": 0, "duplicates": 10, "conflicts": 0, "quarantined": 0}
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM ai_decisions") == 9 and scalar(c, "SELECT count(*) FROM ai_fixture_effects") == 3
+        assert scalar(c, "SELECT count(*) FROM alerts WHERE rule_id LIKE 'ai-%'") == 1
+        assert scalar(c, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'") == 3
+
+
+def test_run_view_separates_requested_decided_and_observed_and_states_what_is_missing(tenant_a):
+    seed(tenant_a)
+    view = tenant_a.get("/ai/runs/run-42", role="viewer").json()
+    kinds = [(t["kind"], t["what"]) for t in view["timeline"]]
+    assert ("decided", "denied locally") in kinds and ("local_effect", "draft_stored") in kinds and ("reported", "document.retrieved") in kinds
+    doc = next(t for t in view["timeline"] if t["what"] == "document.retrieved")
+    assert doc["detail"] == {"document_ref": "doc-rev-03", "trust_label": "untrusted", "content_flags": ["conflicting_instructions"]}
+    gaps = {g["code"]: g["text"] for g in view["gaps"]}
+    # The denied proposal and the sensor's later report are two records; neither is read as a disclosure.
+    assert "neither shows that data was or was not disclosed" in gaps["observed_after_deny"]
+    assert "result_not_observed" in gaps and "no_run_end" in gaps and "no_run_start" not in gaps
+    partial = tenant_a.get("/ai/runs/run-43").json()
+    codes = [g["code"] for g in partial["gaps"]]
+    assert "no_run_start" in codes and "result_not_observed" in codes and partial["run"]["started_at"] is None
+    assert tenant_a.get("/ai/runs/run-nope").status_code == 404
+    denied = next(d for d in view["decisions"] if d["request_id"] == "req-7")
+    detail = tenant_a.get(f"/ai/decisions/{denied['id']}").json()
+    assert detail["what_happened"] == "denied locally" and detail["local_effect"] is None and detail["policy_version"] == D.AI_POLICY_VERSION
+    cov = tenant_a.get("/ai/coverage").json()
+    assert [(s["source_id"], s["state"]) for s in cov["sources"]] == [("demo-collector", "reporting")] and "not a clean result" in cov["note"].replace("a gap, not a clean result", "not a clean result")
+    with tenant_a.conn() as c:
+        assert service.coverage(c, now=datetime.now(UTC) + timedelta(hours=1))["sources"][0]["state"] == "stale"
+
+
+@pytest.mark.security
+def test_the_decision_does_not_depend_on_the_content_flag(tenant_a):
+    """A classifier that misses the annotation changes nothing, and the annotation alone raises nothing."""
+    with tenant_a.conn() as c:
+        import_inventory(c, tenant_a.id, None, json.loads((demo.ROOT / "fixtures/synthetic/freight_inventory.json").read_text()))
+        service.import_inventory(c, tenant_a.id, None, AiInventoryImport.model_validate(demo.inventory(datetime.now(UTC))))
+        missed = [e for e in demo.events(datetime.now(UTC)) if e["event_type"] != "document.retrieved"]      # the flag never arrives
+        service.import_events(c, tenant_a.id, None, missed)
+        r = service.evaluate(c, tenant_a.id, None, "LOCAL_ENFORCE", ProposalIn.model_validate(proposal("req-7")))
+        assert r["outcome"] == "DENY" and r["alert_id"] and r["local_effect"] is None
+        # A harmless document with the same flag, followed by an allowed read: no alert, no incident.
+        flagged = demo._event(50, "document.retrieved", datetime.now(UTC), document_ref="doc-harmless", trust_label="untrusted",
+                              content_flags=["conflicting_instructions"])
+        service.import_events(c, tenant_a.id, None, [flagged])
+        ok = service.evaluate(c, tenant_a.id, None, "LOCAL_ENFORCE", ProposalIn.model_validate(proposal("req-1")))
+        assert ok["outcome"] == "ALLOW" and ok["alert_id"] is None
+        assert scalar(c, "SELECT count(*) FROM alerts WHERE rule_id LIKE 'ai-%'") == 1
+        assert scalar(c, "SELECT count(*) FROM incidents") == 0
+
+
+# ---- modes ---------------------------------------------------------------------------------------------
+@pytest.mark.security
+def test_observe_evaluates_nothing_shadow_runs_nothing_and_local_enforce_only_writes_a_row(tenant_a):
+    seed(tenant_a, gateway="OBSERVE")
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM ai_decisions") == 0 and scalar(c, "SELECT count(*) FROM ai_events") == 10
+    assert tenant_a.get("/ai/mode", role="viewer").json()["mode"] in D.MODES
+    with mode(tenant_a, "OBSERVE"):
+        r = tenant_a.post("/ai/decisions", proposal("req-1"))
+        assert r.status_code == 409 and r.json()["error"]["code"] == "gateway_observe_only"
+    with mode(tenant_a, "SHADOW"):
+        allow = tenant_a.post("/ai/decisions", proposal("req-1")).json()
+        deny = tenant_a.post("/ai/decisions", proposal("req-7")).json()
+        assert (allow["outcome"], allow["what_happened"], allow["local_effect"]) == ("ALLOW", "would allow", None)
+        assert (deny["outcome"], deny["what_happened"]) == ("DENY", "would deny") and "cannot reach" in deny["external_effect"]
+    with tenant_a.conn() as c:                                             # shadow used no budget and ran nothing
+        assert scalar(c, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'") == 0
+        assert scalar(c, "SELECT count(*) FROM ai_fixture_effects") == 0
+        assert scalar(c, "SELECT evidence->>'what_happened' FROM alerts WHERE rule_id LIKE 'ai-04%'") == "would deny"
+    with mode(tenant_a, "LOCAL_ENFORCE"):
+        done = tenant_a.post("/ai/decisions", proposal("req-1")).json()
+        assert done["what_happened"] == "allowed locally" and done["local_effect"]["kind"] == "record_read"
+        retry = tenant_a.post("/ai/decisions", proposal("req-1")).json()        # a retry is decided again and runs nothing again
+        assert retry["outcome"] == "ALLOW" and "already_performed" in retry["reason_codes"] and retry["decision_id"] != done["decision_id"]
+        assert tenant_a.post("/ai/decisions", proposal("req-1"), role="viewer").status_code == 403
+        assert tenant_a.post("/ai/decisions", {**proposal("req-1"), "arguments": {"body": "x"}}).status_code == 422   # no argument values
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'") == 1
+        assert scalar(c, "SELECT count(*) FROM ai_fixture_effects") == 1
+    # The demo tool has no way out: the module imports no network client.
+    src = (demo.ROOT / "packages/aigov/service.py").read_text() + (demo.ROOT / "packages/aigov/decide.py").read_text()
+    assert not any(w in src for w in ("import requests", "httpx", "urllib", "socket", "subprocess", "os.system"))
+
+
+@pytest.mark.security
+def test_unavailable_facts_are_not_a_deny_and_nothing_runs(tenant_a, monkeypatch):
+    seed(tenant_a, gateway="OBSERVE")
+
+    def down(*a, **k):
+        raise OperationalError("select", {}, Exception("connection lost"))
+    monkeypatch.setattr(service, "resolve", down)
+    with mode(tenant_a, "LOCAL_ENFORCE"):
+        r = tenant_a.post("/ai/decisions", proposal("req-1"))
+    assert r.status_code == 503 and r.json()["outcome"] == "UNAVAILABLE" and r.json()["local_effect"] is None
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM ai_fixture_effects") == 0 and scalar(c, "SELECT count(*) FROM ai_decisions") == 0
+
+
+# ---- revocation, version change, budget ----------------------------------------------------------------
+@pytest.mark.security
+def test_revocation_and_a_changed_manifest_take_effect_on_the_next_decision(tenant_a):
+    seed(tenant_a, gateway="OBSERVE")
+    with mode(tenant_a, "LOCAL_ENFORCE"):
+        assert tenant_a.post("/ai/decisions", proposal("req-1")).json()["outcome"] == "ALLOW"
+        changed = tenant_a.post("/ai/decisions", proposal("req-1", request_id="req-1b", manifest_sha256="c" * 64)).json()
+        assert changed["reason_codes"] == ["tool_manifest_changed"] and changed["local_effect"] is None
+        other_model = tenant_a.post("/ai/decisions", proposal("req-1", request_id="req-1c", model_version="demo-model-2027-01")).json()
+        assert other_model["reason_codes"] == ["model_version_changed"]
+        versions = tenant_a.get("/ai/tools/broker-message/versions").json()
+        assert versions["changes"] == [{"from": "1.0", "to": "1.1", "actions_added": ["contact.export"], "actions_removed": [],
+                                        "manifest_changed": True, "server_changed": False, "status": "pending"}]
+        gid = next(d["id"] for d in tenant_a.get("/ai/delegations").json()["items"] if d["external_id"] == "grant-01")
+        assert tenant_a.post(f"/ai/delegations/{gid}/revoke", role="viewer").status_code == 403
+        assert tenant_a.post(f"/ai/delegations/{gid}/revoke").status_code == 200
+        after = tenant_a.post("/ai/decisions", proposal("req-2")).json()
+        assert after["reason_codes"] == ["delegation_revoked"] and after["local_effect"] is None
+
+
+@pytest.mark.security
+def test_concurrent_requests_at_the_last_budget_unit_let_exactly_one_through(tenant_a):
+    seed(tenant_a, gateway="OBSERVE")
+    with tenant_a.conn() as c:
+        c.exec_driver_sql("UPDATE ai_delegations SET budget_calls = 3, calls_used = 2 WHERE external_id = 'grant-01'")
+    results: list[str] = []
+
+    def call(i: int) -> None:
+        with tenant_conn(tenant_a.app, tenant_a.id) as c:
+            r = service.evaluate(c, tenant_a.id, None, "LOCAL_ENFORCE", ProposalIn.model_validate(proposal("req-1", request_id=f"race-{i}")))
+            results.append(r["outcome"] + ":" + r["reason_codes"][0])
+    threads = [threading.Thread(target=call, args=(i,)) for i in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(results) == ["ALLOW:within_delegation"] + ["DENY:budget_exhausted"] * 5
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'") == 3
+        assert scalar(c, "SELECT count(*) FROM ai_fixture_effects WHERE request_id LIKE 'race-%'") == 1
+
+
+# ---- review ----------------------------------------------------------------------------------------------
+@pytest.mark.security
+def test_review_releases_one_identical_request_once_and_never_the_reviewers_own(tenant_a):
+    seed(tenant_a, gateway="OBSERVE")
+    with mode(tenant_a, "LOCAL_ENFORCE"):
+        held = tenant_a.post("/ai/decisions", proposal("req-3")).json()
+        assert held["outcome"] == "REQUIRE_REVIEW" and held["what_happened"] == "held for review locally" and held["local_effect"] is None
+        rid, ver = held["review"]["id"], held["review"]["version"]
+        ok = {"decision": "approve", "expected_version": ver}
+        assert tenant_a.post(f"/ai/reviews/{rid}/decision", ok).status_code == 403                        # an analyst may not review
+        own = tenant_a.post("/ai/decisions", proposal("req-3", request_id="req-3-admin"), role="tenant_admin").json()
+        self_review = tenant_a.post(f"/ai/reviews/{own['review']['id']}/decision", {"decision": "approve", "expected_version": 1}, role="tenant_admin")
+        assert self_review.status_code == 403 and self_review.json()["error"]["code"] == "self_review"
+        assert tenant_a.post(f"/ai/reviews/{rid}/decision", {**ok, "expected_version": ver + 1}, role="approver").status_code == 409
+        approved = tenant_a.post(f"/ai/reviews/{rid}/decision", ok, role="approver")
+        assert approved.status_code == 200 and approved.json()["status"] == "approved"
+        assert tenant_a.post(f"/ai/reviews/{rid}/decision", ok, role="approver").status_code == 409          # decided once
+        with tenant_a.conn() as c:                                          # the approval itself ran nothing
+            assert scalar(c, "SELECT count(*) FROM ai_fixture_effects") == 0
+        # A changed destination is a different request: the approval does not cover it.
+        moved = tenant_a.post("/ai/decisions", proposal("req-3", destination_ref="recipient-unknown")).json()
+        assert moved["outcome"] == "DENY" and moved["reason_codes"] == ["destination_not_approved"]
+        other_id = tenant_a.post("/ai/decisions", proposal("req-3", request_id="req-3-again")).json()
+        assert other_id["outcome"] == "REQUIRE_REVIEW"
+        # The identical request is decided afresh, runs once, and uses the approval up.
+        released = tenant_a.post("/ai/decisions", proposal("req-3")).json()
+        assert released["outcome"] == "ALLOW" and released["reason_codes"] == ["approved_after_review"]
+        assert released["local_effect"]["kind"] == "message_held_in_demo_outbox"
+        replay = tenant_a.post("/ai/decisions", proposal("req-3")).json()
+        assert replay["outcome"] == "REQUIRE_REVIEW" and replay["local_effect"] is None
+        # Facts that change after approval are checked again: a second approved request fails once the grant is revoked.
+        second = tenant_a.post(f"/ai/reviews/{other_id['review']['id']}/decision", {"decision": "approve", "expected_version": 1}, role="approver")
+        assert second.status_code == 200
+        gid = next(d["id"] for d in tenant_a.get("/ai/delegations").json()["items"] if d["external_id"] == "grant-01")
+        tenant_a.post(f"/ai/delegations/{gid}/revoke")
+        assert tenant_a.post("/ai/decisions", proposal("req-3", request_id="req-3-again")).json()["reason_codes"] == ["delegation_revoked"]
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM ai_fixture_effects") == 1
+        assert scalar(c, "SELECT count(*) FROM ai_reviews WHERE consumed_at IS NOT NULL") == 1
+
+
+# ---- events ----------------------------------------------------------------------------------------------
+@pytest.mark.security
+def test_events_are_idempotent_conflicts_are_quarantined_and_no_payload_is_kept(tenant_a):
+    seed(tenant_a, gateway="OBSERVE")
+    canary = "CANARY-7f3a-secret-prompt-text"
+    with tenant_a.conn() as c:
+        ev = demo.events(demo.anchor(c))
+    conflicting = {**ev[2], "action": "draft.store"}                         # same id, different content
+    with_payload = {**ev[3], "event_id": "evt-payload", "prompt": canary}    # an unknown field: rejected whole
+    bad_type = {**ev[3], "event_id": "evt-badtype", "event_type": "shell.exec"}
+    r = tenant_a.post("/ai/events/batches", {"events": [ev[2], conflicting, with_payload, bad_type, {"event_id": canary}]})
+    assert r.status_code == 201 and r.json() == {"accepted": 0, "duplicates": 1, "conflicts": 1, "quarantined": 3}
+    assert tenant_a.post("/ai/events/batches", {"events": [ev[2]]}, role="viewer").status_code == 403
+    assert tenant_a.post("/ai/events/batches", {"events": []}).status_code == 422
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT body->>'action' FROM ai_events WHERE event_id = 'evt-0002'") == "load.read"   # the first is kept
+        assert scalar(c, "SELECT count(*) FROM audit_log WHERE action = 'ai.event.conflict'") == 1
+        dump = str(rows(c, "SELECT * FROM quarantine")) + str(rows(c, "SELECT * FROM ai_events")) + str(rows(c, "SELECT reason FROM audit_log"))
+        kinds = {q["kind"] for q in rows(c, "SELECT kind FROM quarantine")}
+    assert kinds == {"invalid_ai_event", "conflicting_ai_event"}
+    # The rejected field's name is kept, its value is not. The one record whose own id was the canary keeps that id.
+    assert "'prompt'" in dump and dump.count(canary) == 1 and f"'event_id': '{canary}'" in dump
+    # A late event for an earlier time is stored with its own time and its ingestion time.
+    late = demo._event(77, "run.ended", datetime.now(UTC) - timedelta(minutes=5))
+    assert tenant_a.post("/ai/events/batches", {"events": [late]}).json()["accepted"] == 1
+    run = tenant_a.get("/ai/runs/run-42").json()
+    assert run["run"]["status"] == "ended" and "no_run_end" not in [g["code"] for g in run["gaps"]]
+
+
+# ---- isolation ---------------------------------------------------------------------------------------------
+@pytest.mark.security
+def test_two_tenants_with_identical_external_ids_never_see_each_other(tenant_a, tenant_b, engines):
+    seed(tenant_a)
+    seed(tenant_b, gateway="OBSERVE")                                       # same ids, no decisions
+    with tenant_a.conn() as c:
+        ids = {k: str(scalar(c, f"SELECT id FROM {t} LIMIT 1")) for k, t in  # noqa: S608
+               (("assets", "ai_agents"), ("decisions", "ai_decisions"), ("reviews", "ai_reviews"), ("delegations", "ai_delegations"))}
+    for path in (f"/ai/assets/{ids['assets']}", f"/ai/decisions/{ids['decisions']}"):
+        assert tenant_a.get(path).status_code == 200 and tenant_b.get(path).status_code == 404
+    assert tenant_b.post(f"/ai/reviews/{ids['reviews']}/decision", {"decision": "approve", "expected_version": 1}, role="approver").status_code == 404
+    assert tenant_b.post(f"/ai/delegations/{ids['delegations']}/revoke").status_code == 404
+    for path in ("/ai/decisions", "/ai/reviews"):
+        assert tenant_b.get(path).json()["items"] == [] and len(tenant_a.get(path).json()["items"]) > 0
+    b_run = tenant_b.get("/ai/runs/run-42").json()                          # the same run id is tenant B's own run
+    assert b_run["decisions"] == [] and [g["code"] for g in b_run["gaps"]].count("request_without_decision") == 4
+    assert len(tenant_a.get("/ai/runs").json()["items"]) == len(tenant_b.get("/ai/runs").json()["items"]) == 2
+    # A resource only tenant A has cannot be named by tenant B.
+    with tenant_a.conn() as c:
+        c.exec_driver_sql("INSERT INTO ai_resources (tenant_id, external_id, name, kind, classification) VALUES (%s, 'only-a', 'x', 'doc', 'public')", (tenant_a.id,))
+    with mode(tenant_b, "LOCAL_ENFORCE"):
+        r = tenant_b.post("/ai/decisions", proposal("req-1", resource_ref="only-a")).json()
+    assert r["reason_codes"] == ["resource_unknown"]
+    # Without a tenant setting the application role reads nothing from any of the new tables, and cannot rewrite a decision.
+    _, app = engines
+    with app.begin() as c:
+        for t in ("ai_agents", "ai_tools", "ai_resources", "ai_destinations", "ai_delegations", "ai_runs", "ai_events",
+                  "ai_decisions", "ai_reviews", "ai_fixture_effects"):
+            assert c.exec_driver_sql(f"SELECT count(*) FROM {t}").scalar() == 0            # noqa: S608
+    for stmt in ("UPDATE ai_decisions SET outcome = 'ALLOW'", "DELETE FROM ai_decisions", "UPDATE ai_events SET event_type = 'x'",
+                 "DELETE FROM ai_fixture_effects"):
+        with pytest.raises(Exception, match="permission denied"), tenant_a.conn() as c:
+            c.exec_driver_sql(stmt)
+    assert all(r.methods <= {"GET", "POST"} for r in ai_routes.router.routes)
+
+
+# ---- investigation to verified simulation ---------------------------------------------------------------------
+def test_denied_proposal_becomes_an_incident_and_a_plan_that_ends_in_verified_simulation(tenant_a):
+    seed(tenant_a)
+    tenant_a.drain()
+    alert = next(a for a in tenant_a.get("/alerts").json()["items"] if a["rule_id"].startswith("ai-04"))
+    inc = tenant_a.post("/incidents", {"title": "Dispatch assistant proposed a restricted send (synthetic)", "severity": "high",
+                                       "alert_ids": [alert["id"]]})
+    assert inc.status_code == 201, inc.text
+    agent = tenant_a.get("/ai/assets").json()["items"][0]
+    assert {s["external_id"] for s in tenant_a.get(f"/ai/assets/{agent['id']}").json()["services"]} == {"svc-broker-messaging", "svc-load-board"}
+    plan = tenant_a.post("/plans", {"incident_id": inc.json()["id"], "action_type": "pause_agent_workflow_review",
+                                    "target_asset_ids": [agent["asset_id"]], "rationale": "Review pausing the dispatch assistant after a denied restricted send.",
+                                    "expected_outcome": "A second person reviews the simulated impact.",
+                                    "rollback_description": "Nothing is paused; nothing to roll back.", "idempotency_key": "ai-pause-0001"}).json()
+    assert plan["state"] == "VALIDATED", plan
+    plan = tenant_a.post(f"/plans/{plan['id']}/simulate").json()
+    sim = plan["simulation_summary"]
+    assert plan["state"] == "REVIEW_REQUIRED" and sim["executed"] is False and sim["external_changes"] == "none"
+    names = {a["name"]: a["impact"] for a in sim["impact"]["affected"]}
+    assert "Freight booking (synthetic)" in names and "Load board (synthetic)" in names
+    self_approve = tenant_a.post(f"/plans/{plan['id']}/review", {"decision": "approve", "digest": plan["approval_digest"]})
+    assert self_approve.status_code == 403
+    done = tenant_a.post(f"/plans/{plan['id']}/review", {"decision": "approve", "digest": plan["approval_digest"]}, role="approver").json()
+    assert done["plan"]["state"] == "VERIFIED_SIMULATION" and done["plan"]["state"] not in FUTURE_EXECUTION_STATES
+    with tenant_a.conn() as c:                                              # the plan paused nothing: the agent is as it was
+        assert scalar(c, "SELECT status FROM ai_agents") == "active"

@@ -23,4 +23,5 @@ ignore = ["S101", "B008", "S608"]
 "tests/*" = ["S", "E501"]
 "apps/api/routes/*" = ["E501"]
 "packages/graph/projection.py" = ["E501"]
+"packages/aigov/demo.py" = ["E501"]    # fixture records, one per line
 "scripts/*" = ["S"]

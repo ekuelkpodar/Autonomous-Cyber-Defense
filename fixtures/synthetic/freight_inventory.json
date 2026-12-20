@@ -1,0 +1,22 @@
+{
+  "data_label": "synthetic",
+  "source": "synthetic-fixture:freight-dispatch",
+  "services": [
+    {"external_id": "svc-freight-booking", "name": "Freight booking (synthetic)", "owner": "dispatch-team", "criticality": 5, "rto_minutes": 120, "rpo_minutes": 30},
+    {"external_id": "svc-broker-messaging", "name": "Broker messaging (synthetic)", "owner": "dispatch-team", "criticality": 3, "rto_minutes": 240, "rpo_minutes": 60},
+    {"external_id": "svc-load-board", "name": "Load board (synthetic)", "owner": "dispatch-team", "criticality": 4, "rto_minutes": 120, "rpo_minutes": 30}
+  ],
+  "dependencies": [
+    {"service": "svc-freight-booking", "depends_on": "svc-broker-messaging", "dependency_type": "runtime", "redundant": true, "confidence": 0.8},
+    {"service": "svc-freight-booking", "depends_on": "svc-load-board", "dependency_type": "runtime", "redundant": false, "confidence": 0.9}
+  ],
+  "assets": [
+    {"external_id": "freight-agent-runtime-01", "name": "Dispatch assistant runtime (synthetic)", "asset_type": "ai_workload", "environment": "production", "owner": "dispatch-team", "criticality": 4, "internet_exposed": false, "tags": ["synthetic", "ai-agent"], "services": ["svc-broker-messaging", "svc-load-board"]},
+    {"external_id": "freight-load-db-01", "name": "Load records database (synthetic)", "asset_type": "database", "environment": "production", "owner": "dispatch-team", "criticality": 5, "internet_exposed": false, "tags": ["synthetic"], "services": ["svc-load-board"]}
+  ],
+  "identities": [
+    {"external_id": "id-dana-dispatcher", "principal_type": "human", "display_name": "Dana Dispatcher (synthetic)", "roles": ["dispatcher"], "authorized_assets": ["freight-load-db-01"]},
+    {"external_id": "wl-dispatch-assistant", "principal_type": "agent", "display_name": "Dispatch assistant workload identity (synthetic)", "roles": ["agent"], "authorized_assets": ["freight-agent-runtime-01", "freight-load-db-01"]}
+  ],
+  "components": []
+}
