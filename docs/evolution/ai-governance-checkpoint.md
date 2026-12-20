@@ -27,7 +27,7 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 | M4 Monitoring | done for the inputs that exist | event import, coverage, thirteen of sixteen rules evaluated read-only, destination history (migration 0023), usual ranges (`packages/aigov/baselines.py`), related records (`packages/aigov/correlate.py`). Open: three rules without inputs (AI-13 to AI-15), evaluation on labelled data, replay against an earlier policy version |
 | M5 Resilience | mostly done | `projection-3.4`, ontology module `ai`, `packages/aigov/whatif.py`, migration 0025, `tests/test_ai_graph.py`, `tests/test_ai_whatif.py`; open: grant history, observed-use edges, probabilistic trials |
 | M6 Governance | mostly done | specialist registry (12 of 16 wired), framework references (proposed links only), 16 sector profiles (3 exercised), 5 proposed contracts and an inert export; open: console reorganisation, link review workflow |
-| M7 Release review | not started | |
+| M7 Release review | done for what can be measured here | clean-database migration check, `scripts/ai_perf.py`, subcapability review; nothing is production-ready |
 
 ## Implemented paths
 
@@ -115,5 +115,8 @@ Continue at the first unmet criterion, in this order. Verify the working tree fi
    `integrations.py`, tests `test_ai_specialists.py`, `test_ai_frameworks.py`, `test_ai_sectors.py`,
    `test_ai_integrations.py`). Open in M6: console reorganisation into the twelve views, a review workflow for
    framework links, CSF and ATLAS identifiers (read them from the publisher first), thirteen sector exercises.
-4. M7: measure authorization latency and ingestion-to-alert with `scripts/perf_baseline.py`; migration check
-   on a clean database; capability matrix review.
+4. M7 done as far as it can be here: all 25 migrations applied to an empty database (version 0025, 65 tables, 55
+   with forced row-level security); `scripts/ai_perf.py` measured (see the guide: the 100 ms p95 target is met with
+   one client and not with 8 concurrent clients on one tenant); subcapability table reviewed, every row fixture-only
+   or planned. Open: find whether the concurrent result is the per-tenant audit lock or the single test process
+   (measure with separate worker processes and several tenants), `make demo-test` and `make perf` were not re-run.

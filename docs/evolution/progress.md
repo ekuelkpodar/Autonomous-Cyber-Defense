@@ -518,3 +518,12 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Console: tabs "What-if" and "Specialists and references" on the AI activity page.
 - Not done: the twelve-view console reorganisation, a command-center page, cancellation of long jobs, any confirmation
   of a contract by a sibling system, review workflow for framework links.
+
+## 30. M7: release review (2026-12-20)
+
+- All migrations applied from empty on a scratch database: version 0025, 65 tables, 55 with forced row-level security.
+- `scripts/ai_perf.py` (`make perf-ai`): decisions p95 21 to 26 ms with one client, 198 to 216 ms with 8 concurrent
+  clients on one tenant. The proposed 100 ms target is therefore not met under that concurrency. Cause not isolated.
+- Subcapability table reviewed: every AI row is fixture-only or planned. The 100-area registry is unchanged
+  (23 fixture-only, 2 planned groups as before).
+- Not run in this pass: `make demo-test`, `make perf`.

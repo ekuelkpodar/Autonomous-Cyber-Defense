@@ -4,7 +4,7 @@
 PY ?= .venv/bin/python
 COMPOSE ?= docker compose -f infra/docker-compose.yml
 
-.PHONY: bootstrap up down migrate seed-demo reset-demo demo demo-ai api worker web-build test test-security test-e2e lint catalog perf restore-drill neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages retention demo-test load-test ontology-validate ontology-export
+.PHONY: bootstrap up down migrate seed-demo reset-demo demo demo-ai api worker web-build test test-security test-e2e lint catalog perf perf-ai restore-drill neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages retention demo-test load-test ontology-validate ontology-export
 
 bootstrap:            ## Create venv, install locked Python deps, install and build the web app
 	python3 -m venv .venv
@@ -60,6 +60,9 @@ lint:                 ## Python lint + web typecheck
 
 catalog:              ## Regenerate catalog/*.json and docs/capability-matrix.md from the spec + status file
 	$(PY) scripts/build_catalog.py
+
+perf-ai:              ## AI authorization latency. Point ACIP_DATABASE_URL / ACIP_DATABASE_ADMIN_URL at a SCRATCH database
+	$(PY) scripts/ai_perf.py --out var/ai_perf.json
 
 perf:                 ## Performance baseline. Point ACIP_DATABASE_URL / ACIP_DATABASE_ADMIN_URL at a SCRATCH database
 	$(PY) scripts/perf_baseline.py --out var/perf.json

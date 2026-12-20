@@ -288,35 +288,65 @@ Open http://127.0.0.1:8000 and sign in to tenant `freight-a` as `analyst@freight
 | Document access checked before retrieval and before rendering | fixture-only | `test_document_access_is_checked_before_retrieval_and_again_before_rendering` |
 | Memory as reviewed, expiring, append-only revisions that can be restored | fixture-only | `test_memory_is_a_proposal_until_a_second_person_approves_*` |
 | AI component records with approval pinned to a digest; provider view | fixture-only | `test_a_component_approval_is_pinned_*`, `test_vendor_view_*` |
-| Structured claim check for the assistant (record, field, value, revision; unrelated citation withheld; conflicts flagged) | implemented, compares with stored records only | `tests/test_retrieval.py` |
+| Structured claim check for the assistant (record, field, value, revision; unrelated citation withheld; conflicts flagged) | fixture-only; compares with stored records, not truth | `tests/test_retrieval.py` |
 | ML-BOM parsing; document access history | planned | none |
 | Read-only evaluation of thirteen of sixteen AI rules, with guards and undecided states | fixture-only | `tests/test_ai_rules.py` |
 | Destination history; usual ranges per agent; related records for an alert | fixture-only | `tests/test_ai_rules.py`, `tests/test_ai_baselines.py` |
 | Rules AI-13 to AI-15, labelled evaluation, policy-history replay | planned | none |
-| Temporal graph, resilience simulations for agents | planned | none |
-| Specialist registry, framework reference records, sector profiles | planned | none |
+| AI inventory in the graph projection and the RDF view, declared edges only | fixture-only | `tests/test_ai_graph.py` |
+| Kept snapshots, as-of view, snapshot comparison, deterministic what-if (five scenarios) | fixture-only | `tests/test_ai_whatif.py` |
+| Grant history, observed-use edges, probabilistic trials, stale-index scenario | planned | none |
+| Specialist registry: 12 of 16 wired to tested read-only functions | fixture-only | `tests/test_ai_specialists.py` |
+| Framework reference identifiers with proposed, unreviewed rule links | fixture-only; no link reviewed | `tests/test_ai_frameworks.py` |
+| Sector profiles: 3 of 16 exercised with synthetic records | fixture-only; 13 are templates | `tests/test_ai_sectors.py` |
+| Integration contracts (5 proposed, unconfirmed) with fixture adapters; inert proposal export | fixture-only; off by default | `tests/test_ai_integrations.py` |
+| Review workflow for framework links; CSF and ATLAS identifiers; contract confirmed by another system | planned | none |
 
 Test names are abbreviated; see `tests/test_ai_governance.py`.
 
 ## Not built
 
 Routes from the request that do not exist: `/ai/policies` (the policy is code, versioned by
-`AI_POLICY_VERSION`), `/ai/simulations`, `/ai/frameworks`,
-`/ai/sectors`, `/ai/specialists`, `/ai/rules/{id}/replay` against an earlier policy, and an OpenTelemetry mapping. See
+`AI_POLICY_VERSION`), `/ai/rules/{id}/replay` against an earlier policy, `/ai/tools/{id}/versions` as its own route, and an
+OpenTelemetry mapping. The console has the AI activity page with its tabs, not the twelve separate views. No row in the
+table above is more than fixture-only: nothing here has run against a real agent, a real provider or real tenant data. See
 [the checkpoint](evolution/ai-governance-checkpoint.md) for the ordered list and the open decisions.
 
 ## Measured, and not measured
 
-One measurement, 2026-12-20: `POST /ai/decisions` in `SHADOW` mode, called 600 times after 50 warm-up calls
-through the application in-process (no network hop, no TLS), one client, on the demo tenant in a local
-PostgreSQL 16, 4 vCPU container. A mix of one allowed and two denied cases (200 / 400).
-Result: p50 15 ms, p95 20 ms, p99 25 ms, slowest 111 ms.
+Measured 2026-12-20 with `scripts/ai_perf.py` (`make perf-ai`), results written to `var/ai_perf.json` (not committed). One run on one
+machine: 4 vCPU container, Python 3.13, PostgreSQL 16 on the same host with default settings, a database migrated
+from empty for the run, one synthetic tenant with the freight inventory (a dozen inventory rows). Calls go through
+the application in-process (routing, auth, RLS session, middleware): no network hop, no TLS. `SHADOW` mode,
+50 warm-up calls, then 600 samples per row. Concurrent rows use 8 threads in the same Python process.
 
-This is not a production figure: one client, no concurrency, a tenant with a dozen inventory rows, a short audit
-chain, and no budget reservation (`SHADOW`). The proposed pilot target of p95 under 100 ms is met only in that
-sense. Not measured at all: concurrent callers, `LOCAL_ENFORCE`, event import throughput, ingestion to alert,
-rule evaluation on a large window, storage growth. Precision and recall are unverified: no labelled data exists.
-Operating cost at any real volume is unknown.
+| `POST /ai/decisions` | Clients | p50 ms | p95 ms | p99 ms | max ms | requests/s |
+|---|---|---|---|---|---|---|
+| allowed | 1 | 16.5 | 21.1 | 24.0 | 115.2 | 59.0 |
+| allowed | 8 | 168.5 | 197.8 | 216.8 | 258.5 | 47.1 |
+| denied, alert recorded in the same transaction | 1 | 21.0 | 25.8 | 29.8 | 38.0 | 47.2 |
+| denied, alert recorded in the same transaction | 8 | 196.4 | 215.9 | 342.3 | 355.0 | 40.2 |
+
+Single calls on the same tenant after those runs (2,609 decisions, 1,301 alerts, 3,915 audit entries): rule
+evaluation over 24 hours 64.5 ms, one stored what-if 42.7 ms, the dependency view 18.6 ms.
+
+What this says about the proposed pilot targets:
+
+- p95 authorization under 100 ms: met with one client (21 to 26 ms); **not met with 8 concurrent clients on one
+  tenant** (198 to 216 ms), and throughput did not rise with concurrency. Every decision appends to the tenant's
+  audit hash chain, which orders a tenant's writes one after another (a per-tenant advisory lock for the transaction), and the 8 clients were
+  threads of one Python process; the measurement does not separate the two causes. Unverified for several tenants
+  in parallel and for separate worker processes.
+- p95 ingestion to alert under 10 s: an AI alert is written in the same transaction as the denied decision, so for
+  this path the time to alert is the decision time above. Alerts from imported AI events do not exist (the AI
+  rules that read events are evaluated read-only and raise none), so there is nothing to measure there.
+- Precision at least 90 % and recall at least 85 %: unverified. No labelled data exists.
+- Deterministic prohibited fixture cases denied, zero isolation failures, audit linkage of local effects, no
+  duplicate effects: checked by tests on synthetic fixtures (`tests/test_ai_governance.py`, `tests/test_isolation.py`).
+
+Not measured: `LOCAL_ENFORCE`, a network hop or TLS, a tenant with a large inventory or a long audit chain, event
+import throughput, storage growth, operating cost at any real volume. Passing synthetic tests does not establish
+production readiness.
 
 ## AI inventory in the graph and the RDF view
 

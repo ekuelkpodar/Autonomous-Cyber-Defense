@@ -20,6 +20,13 @@ Status vocabulary (from the specification): `planned` · `fixture-only` · `inte
   stated gaps, read-only evaluation of thirteen of sixteen AI rules, destination history, per-agent usual ranges, related records for an alert, document access checked before retrieval and before rendering, memory as reviewed revisions, and AI component records with approvals pinned to a digest. Synthetic fixtures only; it constrains
   nothing outside a bundled demo tool. Tracked apart from the 100 capability areas, whose counts are unchanged:
   [docs/ai-governance.md](docs/ai-governance.md), [checkpoint](docs/evolution/ai-governance-checkpoint.md).
+- Added on 2026-12-20, all fixture-only: a structured claim check for the assistant; AI inventory in the graph
+  (`projection-3.4`) and the ontology (module `ai`, `semantic-mapping-1.3`); kept snapshots, as-of view and a
+  deterministic what-if; a specialist registry (12 of 16 wired); framework reference identifiers with proposed,
+  unreviewed links; 16 sector profiles (3 exercised); 5 proposed integration contracts (off by default) and an inert
+  proposal export. Migrations to 0025, applied from empty on a scratch database. Measured: authorization p95 21 to
+  26 ms with one client, 198 to 216 ms with 8 concurrent clients on one tenant (the proposed 100 ms target is not
+  met there).
 - Not production-ready. Synthetic testing only; no real tenant data, no deployment, no security review.
 
 ## 2. Test results (actual, this environment)
@@ -30,8 +37,8 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **385 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **93 passed** (292 deselected) |
+| Python tests | `make test` | **427 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **93 passed** (334 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |
