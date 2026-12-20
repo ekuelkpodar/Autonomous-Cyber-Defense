@@ -88,7 +88,7 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 | Zero isolation failures | met in the tests that exist |
 | Audit linkage for local actions, no duplicate effects | met: unique effect per request, audit entry per decision |
 | Precision at least 90%, recall at least 85% | **unverified**: no labelled set exists |
-| p95 authorization under 100 ms | **unverified**: not measured |
+| p95 authorization under 100 ms | measured once: p95 20 ms, single in-process client, SHADOW, tiny tenant (see the guide). **Unverified** under concurrency or real volume |
 | p95 ingestion to alert under 10 s | **unverified**: not measured |
 
 ## Open decisions (no approval is assumed)

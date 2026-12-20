@@ -235,6 +235,15 @@ Routes from the request that do not exist: `/ai/policies` (the policy is code, v
 `/ai/sectors`, `/ai/specialists`, `/ai/rules/{id}/replay` against an earlier policy, and an OpenTelemetry mapping. See
 [the checkpoint](evolution/ai-governance-checkpoint.md) for the ordered list and the open decisions.
 
-## Not measured
+## Measured, and not measured
 
-No latency, throughput or storage figure exists for these routes. Operating cost at any real volume is unknown.
+One measurement, 2026-12-20: `POST /ai/decisions` in `SHADOW` mode, called 600 times after 50 warm-up calls
+through the application in-process (no network hop, no TLS), one client, on the demo tenant in a local
+PostgreSQL 16, 4 vCPU container. A mix of one allowed and two denied cases (200 / 400).
+Result: p50 15 ms, p95 20 ms, p99 25 ms, slowest 111 ms.
+
+This is not a production figure: one client, no concurrency, a tenant with a dozen inventory rows, a short audit
+chain, and no budget reservation (`SHADOW`). The proposed pilot target of p95 under 100 ms is met only in that
+sense. Not measured at all: concurrent callers, `LOCAL_ENFORCE`, event import throughput, ingestion to alert,
+rule evaluation on a large window, storage growth. Precision and recall are unverified: no labelled data exists.
+Operating cost at any real volume is unknown.
