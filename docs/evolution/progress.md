@@ -619,3 +619,12 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Catalog `ai-frameworks-2026.12.3`: six proposed links from AI rules to ATLAS techniques (23 links in all), none
   reviewed. Earlier link reviews are shown as made for the previous catalog version.
 - Nothing maps an event, decision or alert to an ATLAS technique.
+
+## 41. Three thin console views filled in (2026-12-20)
+
+- Identity explorer: granted items next to the requests made under a delegation (`packages/aigov/grantuse.py`,
+  `GET /ai/delegations/{id}/requests`, `tests/test_ai_grantuse.py`). Bounded, read-only, worded as requests, not use.
+- Agent activity: a run's records drawn on one time axis, one mark per record. Marks, not bars: nothing is measured.
+- Threat references: framework identifiers can be browsed and filtered; ATLAS shows kind and tactic.
+- Cloud and collectors: unchanged. There is still no cloud inventory, and importing one is a new capability.
+- Not built: cost and token use (never recorded); use as distinct from requests (needs observed events tied to a grant).

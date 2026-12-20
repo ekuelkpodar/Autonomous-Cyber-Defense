@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
 from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
-from packages.aigov import baselines, correlate, decide, rules, service
+from packages.aigov import baselines, correlate, decide, grantuse, rules, service
 from packages.aigov.contracts import AiEventBatch, AiInventoryImport, AiReviewDecision, ProposalIn
 from packages.core.db import one, plain, rows
 
@@ -124,6 +124,16 @@ def delegation_history(delegation_id: uuid.UUID, ctx: Ctx = Depends(get_ctx, sco
     if out is None:
         raise ApiError(404, "not_found", "Delegation not found.")
     return out
+
+
+@router.get("/ai/delegations/{delegation_id}/requests")
+def delegation_requests(delegation_id: uuid.UUID, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """What the delegation grants next to what was requested under it here. A request is not use; no request is not disuse."""
+    ctx.require("tenant.read")
+    out = grantuse.compare(ctx.conn, str(delegation_id))
+    if out is None:
+        raise ApiError(404, "not_found", "Delegation not found.")
+    return plain(out)
 
 
 @router.post("/ai/delegations/{delegation_id}/revoke")

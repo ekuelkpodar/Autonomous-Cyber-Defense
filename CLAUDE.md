@@ -132,6 +132,8 @@
   and never move a rule from `shadow` to `alerting` without an owner decision. Keep each guard: what cannot be
   decided is `insufficient_evidence` or `nothing_examined`, never `no_finding`. A changed rule needs a new revision
   and `RULES_VERSION`.
+- Granted against requested (`packages/aigov/grantuse.py`): read-only and bounded by `DECISION_CAP`; keep the words "requested" and
+  "allowed here", never "used" or "unused", keep a capped read `complete: None`, and feed it into no rule, score or suggestion.
 - `ai_delegation_revisions` is append-only, dated by the server and holds a grant's limits only (never its purpose
   text); write it only through `service._delegation_revision`, and word it as what was recorded, not what was used.
 - `ai_destination_revisions` is append-only and dated by the server; never accept an effective date from a caller.

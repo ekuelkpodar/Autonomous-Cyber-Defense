@@ -380,6 +380,7 @@ try {
   await run.getByText("restricted_data_to_unapproved_destination").waitFor();
   await run.getByText("collector flags (advisory, not used to decide)").waitFor();
   await page.getByTestId("ai-gaps").getByText(/observed after deny/).waitFor();
+  await page.getByTestId("ai-run-strip").getByText("recorded here").first().waitFor();   // the same records on a time axis
   await shot("10-ai-run");
   await page.getByRole("tab", { name: "AI security queue" }).click();
   await page.getByRole("tab", { name: "Decisions" }).click();
@@ -409,6 +410,12 @@ try {
   await page.getByRole("tab", { name: "Identity explorer" }).click();
   await page.getByRole("row", { name: /grant-01/ }).click();
   await page.getByTestId("grant-history").getByText("First recorded").waitFor();
+  // Granted next to requested: an item asked for and never allowed is its own reading, and a request outside the grant is listed.
+  await page.getByTestId("grant-item-load.read").getByText("Requested, allowed at least once").waitFor();
+  await page.getByTestId("grant-item-message.send").getByText("Requested, never allowed").waitFor();
+  await page.getByTestId("grant-requests").getByText("payment.instruction_change").waitFor();
+  await page.getByTestId("grant-requests").getByText("does not mean unused").waitFor();
+  await shot("17-ai-grant-requests");
   await page.getByRole("tab", { name: "Usual ranges" }).click();
   await page.getByTestId("baseline-dispatch-assistant").getByText("Not enough history").first().waitFor();
   await page.getByText(/It is not an alert, a risk score or evidence of misuse/).waitFor();
@@ -438,6 +445,12 @@ try {
   await page.getByTestId("sector-dams").getByText("Exercised by a test").waitFor();
   await page.getByRole("tab", { name: "Threat references" }).click();
   await page.getByTestId("frameworks-note").getByText(/Reviewed by a person: 0 of 23\. Verified with evidence: 0\./).waitFor();
+  // The identifiers can be browsed: names only, and a filter that says how many it shows.
+  await page.getByTestId("framework-items").locator("select").selectOption("mitre-atlas");
+  await page.getByLabel("Identifier or name contains").fill("indirect");
+  await page.getByTestId("framework-items").getByText("LLM Prompt Injection: Indirect").waitFor();
+  await page.getByTestId("framework-items").getByText("1 of 186 shown.").waitFor();
+  await shot("16-ai-framework-items");
   await page.getByText("Reviewing a link needs the approver role.").waitFor();
   await shot("13-ai-reference");
   await page.getByRole("tab", { name: "Cloud and collectors" }).click();

@@ -295,9 +295,9 @@ All twelve are tabs of the AI activity page and can be linked directly (`#/ai/co
 |---|---|---|
 | Command center | `GET /ai/overview`: stored states that wait for a person, and counts with totals, each linking to its list | cost, cloud accounts, anything no collector reported; decisions are counted over 7 days up to 10,000 |
 | AI inventory | agents and tools with owner, model, status and approval; filters on the loaded page | provider-side state; filters do not reach past the 50 loaded |
-| Agent activity | runs, their timeline, delegation and decisions | cost and token use (not recorded); a graphical waterfall (it is a timed list) |
-| Identity explorer | delegations as granted, each grant's history, and per-agent request counts against their usual range | a per-permission comparison of granted against used: observed use exists only as counts |
-| Threat references | framework identifiers and proposed links from AI rules, with a person's review | threat-intelligence feeds for AI; local evidence per link (none is attached) |
+| Agent activity | runs, their timeline as a list and drawn on one time axis (one row per request, one mark per record), delegation and decisions | cost and token use (not recorded); durations: the strip places records by the time they carry and measures nothing |
+| Identity explorer | delegations as granted, each grant's history, each granted action, tool, record and destination next to the requests that named it here (`GET /ai/delegations/{id}/requests`), and per-agent request counts against their usual range | use: a request is a decision record, an allow answer is not an action, and an agent that does not ask this service leaves nothing to count |
+| Threat references | framework identifiers to browse and filter (ATLAS with kind and tactic), and proposed links from AI rules with a person's review | threat-intelligence feeds for AI; descriptions; local evidence per link (none is attached) |
 | AI security queue | decisions with reason codes; shadow rules evaluated on stored records | severity ranking; replay against an earlier policy version |
 | Temporal graph | the declared inventory now, at a kept snapshot, and delegations as recorded at a past time, as tables with a legend | a drawn graph; agents, tools and identities at a time with no snapshot |
 | Cloud and collectors | collector freshness; proposed integration contracts | cloud accounts, ownership or cloud coverage: no cloud inventory is imported |
@@ -305,6 +305,12 @@ All twelve are tabs of the AI activity page and can be linked directly (`#/ai/co
 | Digital twin | a what-if on the declared inventory, before and after, with unknowns | probabilities, recovery, reachability |
 | Response review | held requests and the second-person decision | response plans (Plans and approval page) |
 | Governance | documents, memory, components; specialists; sector profiles | export history for AI records |
+
+Granted against requested (`packages/aigov/grantuse.py`, `grant-requests-1.0`) reads the newest 10,000 decisions of the
+last 30 days in one bounded query and compares those made under one delegation with its limits as they are now. Each
+granted item is `requested_and_allowed`, `requested_never_allowed` or `not_requested_here`; requests that named
+something outside the grant are listed with what was answered. Above the cap the result is `complete: null` and says
+the counts may be low. It writes nothing and feeds no rule, score or alert; it does not suggest narrowing a grant.
 
 Checked by the browser test: default view, drill-down links, deep link and refresh, empty tenant, role without
 the review permission; each view at a 390 px wide page (no sideways scrolling of the page; wide tables scroll in
@@ -368,7 +374,7 @@ the test happens to have them open.
 | Kept snapshots, as-of view, snapshot comparison, deterministic what-if (five scenarios) | fixture-only | `tests/test_ai_whatif.py` |
 | Grant history: every recorded, changed or revoked delegation kept as an append-only revision; grants as recorded at a past time | fixture-only | `test_a_replaced_or_revoked_grant_stays_readable_in_its_history` |
 | Observed-use edges, probabilistic trials, stale-index scenario | planned | none |
-| Console: twelve views with deep links; command-center summary (`packages/aigov/overview.py`) | fixture-only; four views are thin (see Console views) | `test_the_overview_counts_stored_rows_*`, `tests/e2e/flow.mjs` |
+| Console: twelve views with deep links; command-center summary (`packages/aigov/overview.py`) | fixture-only; the cloud view is thin: no cloud inventory is imported (see Console views) | `test_the_overview_counts_stored_rows_*`, `tests/e2e/flow.mjs` |
 | Specialist registry: 12 of 16 wired to tested read-only functions | fixture-only | `tests/test_ai_specialists.py` |
 | Framework reference identifiers with proposed rule links; a person can accept or reject a link per tenant (`POST /ai/frameworks/links/review`, append-only, tied to the catalog version) | fixture-only; a review is an opinion, no link has evidence | `tests/test_ai_frameworks.py` |
 | Sector profiles: 3 of 16 exercised with synthetic records | fixture-only; 13 are templates | `tests/test_ai_sectors.py` |
@@ -382,7 +388,7 @@ Test names are abbreviated; see `tests/test_ai_governance.py`.
 
 Routes from the request that do not exist: `/ai/policies` (the policy is code, versioned by
 `AI_POLICY_VERSION`), `/ai/rules/{id}/replay` against an earlier policy, `/ai/tools/{id}/versions` as its own route, and an
-OpenTelemetry mapping. The twelve views are tabs of the AI activity page rather than separate pages, and four of them are thin by necessity: see "Console views". No row in the
+OpenTelemetry mapping. The twelve views are tabs of the AI activity page rather than separate pages, and the cloud view is thin by necessity: see "Console views". No row in the
 table above is more than fixture-only: nothing here has run against a real agent, a real provider or real tenant data. See
 [the checkpoint](evolution/ai-governance-checkpoint.md) for the ordered list and the open decisions.
 

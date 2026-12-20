@@ -61,3 +61,8 @@ details { margin-top:12px; } summary { cursor:pointer; margin-bottom:8px; }
 ul.plain { margin:0 0 10px; padding-left:18px; } ul.plain li { margin-bottom:5px; }
 .tag.k-decided { border-color:var(--accent); } .tag.k-local_effect { border-color:var(--c-ok); } .tag.k-reported, .tag.k-observed { border-style:dashed; }
 pre.small { overflow:auto; max-height:260px; background:var(--hover); padding:8px; border-radius:6px; }
+.strip { margin:0 0 12px; } .striprow { display:grid; grid-template-columns:minmax(70px,150px) minmax(80px,1fr) minmax(90px,auto); gap:8px; align-items:center; padding:2px 0; }
+.striplabel { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .striptrack { position:relative; height:12px; margin:0 6px; border-bottom:1px solid var(--line); }
+.stripline { position:absolute; top:5px; height:2px; background:var(--muted); opacity:.5; }
+.stripmark { position:absolute; top:1px; width:10px; height:10px; margin-left:-5px; border-radius:50%; background:var(--muted); } .stripmark.decided { border-radius:2px; background:var(--accent); }
+.filters label { min-width:0; max-width:100%; } .filters select { width:100%; }

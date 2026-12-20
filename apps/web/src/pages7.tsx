@@ -8,9 +8,9 @@ type P = { me: Me; arg?: string };
 const VIEWS: [string, string, string][] = [
   ["command", "Command center", "What waits for a person, with counts of stored records and where each list is."],
   ["inventory", "AI inventory", "Declared agents and tools: owner, model, status and approval."],
-  ["activity", "Agent activity", "Reported runs with their timeline, delegation and decisions. Cost and token use are not recorded."],
-  ["identity", "Identity explorer", "What each delegation grants and how that changed, next to the counts of what was requested."],
-  ["intel", "Threat references", "Published framework items by identifier, and the proposed links from local AI rules."],
+  ["activity", "Agent activity", "Reported runs with their timeline, drawn on a time axis and as a list. Cost and token use are not recorded."],
+  ["identity", "Identity explorer", "What each delegation grants, how that changed, and which granted items were requested here. A request is not use."],
+  ["intel", "Threat references", "Published framework identifiers to browse, and the proposed links from local AI rules. No threat feed is loaded."],
   ["queue", "AI security queue", "Decisions with their reason codes, and the shadow rules evaluated on stored records."],
   ["graph", "Temporal graph", "The declared inventory now or as a kept snapshot held it. Every edge is declared, none is observed."],
   ["cloud", "Cloud and collectors", "Which collectors report and how fresh they are. No cloud inventory is imported."],
@@ -141,7 +141,83 @@ function Identity() {
         ]} />
       )}</Async>
       {sel && <GrantHistory id={sel} key={sel} />}
+      {sel && <GrantRequests id={sel} key={`req-${sel}`} />}
     </>
+  );
+}
+
+const G_STATE: Record<string, string> = { requested_and_allowed: "Requested, allowed at least once", requested_never_allowed: "Requested, never allowed",
+  not_requested_here: "Not requested here" };
+const G_DIM: [string, string][] = [["action", "Action"], ["tool", "Tool"], ["resource", "Record"], ["destination", "Destination"]];
+
+/** What the grant lists next to the decision records made under it. Counts of requests, never a claim of use. */
+function GrantRequests({ id }: { id: string }) {
+  const q = useFetch(`/ai/delegations/${id}/requests`);
+  return (
+    <Async q={q}>{(d) => {
+      const granted = G_DIM.flatMap(([k, label]) => d[k].granted.map((x: any) => ({ ...x, id: `${k}:${x.value}`, dim: label })));
+      const outside = G_DIM.flatMap(([k, label]) => d[k].requested_outside_grant.map((x: any) => ({ ...x, id: `${k}:${x.value}`, dim: label })));
+      return (
+        <section className="card" data-testid="grant-requests">
+          <h3>Granted, next to what was requested here</h3>
+          <p className="muted small">{d.note}</p>
+          <p className="small">Requests under this delegation: {d.requests_under_this_delegation}, among the {d.decisions_examined} decisions examined.
+            {d.capped ? " The count is partial." : ""}</p>
+          {granted.length === 0 ? <p className="muted">This delegation lists nothing.</p> : <Table caption="Granted items and the requests that named them" rows={granted} cols={[
+            { h: "Kind", r: (r: any) => r.dim }, { h: "Granted", r: (r: any) => <code>{r.value}</code> },
+            { h: "Requests", r: (r: any) => r.requests }, { h: "Allowed", r: (r: any) => r.allowed }, { h: "Denied", r: (r: any) => r.denied }, { h: "Held", r: (r: any) => r.held },
+            { h: "Last request", r: (r: any) => r.last_request_at ? when(r.last_request_at) : "—" },
+            { h: "Reading", r: (r: any) => <span data-testid={`grant-item-${r.value}`}>{G_STATE[r.state] ?? r.state}</span> },
+          ]} />}
+          <h3>Requested under this delegation but not in it</h3>
+          {outside.length === 0 ? <p className="muted">No request under this delegation named anything outside it.</p> : <Table caption="Requests that named something the delegation does not list" rows={outside} cols={[
+            { h: "Kind", r: (r: any) => r.dim }, { h: "Requested", r: (r: any) => <code>{r.value}</code> },
+            { h: "Requests", r: (r: any) => r.requests }, { h: "Allowed", r: (r: any) => r.allowed }, { h: "Denied", r: (r: any) => r.denied }, { h: "Held", r: (r: any) => r.held },
+            { h: "Last request", r: (r: any) => when(r.last_request_at) },
+          ]} />}
+        </section>
+      );
+    }}</Async>
+  );
+}
+
+/** The run's records drawn on one time axis: one row per request, one mark per record. The list below is the same data as text. */
+function Strip({ timeline }: { timeline: any[] }) {
+  const rowsOf = new Map<string, { label: string; marks: { at: number; decided: boolean }[] }>();
+  timeline.forEach((t, i) => {
+    const at = new Date(t.at).getTime();
+    if (Number.isNaN(at)) return;
+    const key = t.request_id ?? `#${i}`;
+    const row = rowsOf.get(key) ?? { label: t.request_id ?? t.what, marks: [] as { at: number; decided: boolean }[] };
+    row.marks.push({ at, decided: t.kind === "decided" || t.kind === "local_effect" || t.kind === "reviewed" });
+    rowsOf.set(key, row);
+  });
+  const items = Array.from(rowsOf.values());
+  const all = items.flatMap((r) => r.marks.map((m) => m.at));
+  if (all.length < 2) return null;
+  const start = Math.min(...all), span = Math.max(...all) - start;
+  if (span <= 0) return <p className="muted small">Every record of this run carries the same time, so there is nothing to draw.</p>;
+  const secs = (ms: number) => `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`;
+  const pos = (at: number) => `${((at - start) / span) * 100}%`;
+  return (
+    <figure className="strip" data-testid="ai-run-strip">
+      <figcaption className="muted small">One row per request, one mark per record, placed by the time each record carries ({secs(span)} from first to last). A square mark is this service's own record (a decision, the demo tool, a review); a round mark was reported by a collector, and its time is as reported. The line only joins records of one request: it is not a measured duration of anything.</figcaption>
+      <div role="img" aria-label={`Time strip: ${all.length} records in ${items.length} rows over ${secs(span)}. The timeline list below has the same records as text.`}>
+        {items.map((r, i) => {
+          const from = Math.min(...r.marks.map((m) => m.at)), to = Math.max(...r.marks.map((m) => m.at));
+          return (
+            <div className="striprow" key={i}>
+              <span className="striplabel small">{r.label}</span>
+              <span className="striptrack">
+                {to > from && <span className="stripline" style={{ left: pos(from), width: `${((to - from) / span) * 100}%` }} />}
+                {r.marks.map((m, j) => <span key={j} className={`stripmark${m.decided ? " decided" : ""}`} style={{ left: pos(m.at) }} />)}
+              </span>
+              <span className="small muted">{r.marks.length} {r.marks.length === 1 ? "record" : "records"}, first at +{secs(from - start)}{r.marks.some((m) => m.decided) ? " · recorded here" : ""}</span>
+            </div>
+          );
+        })}
+      </div>
+    </figure>
   );
 }
 
@@ -273,6 +349,7 @@ function Run({ id }: { id: string }) {
           : <ul data-testid="ai-gaps">{d.gaps.map((g: any, i: number) => <li key={i}><span className="tag">{g.code.replace(/_/g, " ")}</span> {g.text}</li>)}</ul>}
         <h3>Timeline</h3>
         <p className="muted small">"Reported" comes from a collector and is not verified here. "Decided here" is this service's own record. A decision is not an observation of what happened afterwards.</p>
+        <Strip timeline={d.timeline} />
         <ol className="timeline">
           {d.timeline.map((t: any, i: number) => (
             <li key={i}>
@@ -697,6 +774,35 @@ function WhatIf({ me, part }: { me: Me; part: "twin" | "graph" }) {
   );
 }
 
+/** Browse the identifiers of one framework. Names only: no description is loaded, and nothing here says an item was observed. */
+function FrameworkItems({ frameworks }: { frameworks: any[] }) {
+  const withItems = frameworks.filter((f) => f.items.length > 0);
+  const [fid, setFid] = useState<string>(withItems[0]?.id ?? "");
+  const [text, setText] = useState("");
+  const f = withItems.find((x) => x.id === fid);
+  if (!f) return null;
+  const names: Record<string, string> = Object.fromEntries(f.items.map((i: any) => [i.id, i.title]));
+  const needle = text.trim().toLowerCase();
+  const shown = f.items.filter((i: any) => !needle || `${i.id} ${i.title}`.toLowerCase().includes(needle));
+  const hasKinds = f.items.some((i: any) => i.kind);
+  return (
+    <div data-testid="framework-items">
+      <h3>Identifiers</h3>
+      <div className="filters">
+        <label>Framework<select value={fid} onChange={(e) => { setFid(e.target.value); setText(""); }}>
+          {withItems.map((x) => <option key={x.id} value={x.id}>{x.title}{x.version ? ` ${x.version}` : ""} ({x.items.length})</option>)}</select></label>
+        <label>Identifier or name contains<input value={text} onChange={(e) => setText(e.target.value)} /></label>
+        <span className="small muted" role="status">{shown.length} of {f.items.length} shown. Identifiers and names only, read on {f.read_on}.</span>
+      </div>
+      {shown.length === 0 ? <p className="muted">No identifier or name of this framework contains that text.</p> : <Table caption={`Identifiers of ${f.title}`} rows={shown} cols={[
+        { h: "Identifier", r: (i: any) => <code>{i.id}</code> }, { h: "Name", r: (i: any) => i.title },
+        ...(hasKinds ? [{ h: "Kind", r: (i: any) => i.kind ?? "tactic" },
+          { h: "Tactic", r: (i: any) => (i.tactics ?? []).map((t: string) => names[t] ?? t).join(", ") || (i.specializes ? `as ${i.specializes}` : "—") }] : []),
+      ]} />}
+    </div>
+  );
+}
+
 /** Specialists, framework references, sector profiles and integration contracts. Lists what exists and says what does not. */
 function Reference({ me, part }: { me: Me; part: string }) {
   const sp = useFetch(part === "specialists" ? "/ai/specialists" : null);
@@ -751,6 +857,7 @@ function Reference({ me, part }: { me: Me; part: string }) {
                 : f.identifiers === "loaded_elsewhere" ? "Loaded as reference data" : "Not loaded" },
               { h: "Gaps", r: (f: any) => <span className="small">{f.gaps}</span>, w: "45%" },
             ]} />
+            <FrameworkItems frameworks={d.frameworks} />
             <Table caption="Proposed links from AI rules" rows={d.links} cols={[
               { h: "Rule", r: (l: any) => l.rule }, { h: "Item", r: (l: any) => `${l.item} ${l.item_title}` },
               { h: "Why the maintainers relate them", r: (l: any) => <span className="small">{l.rationale}</span>, w: "45%" },
