@@ -1,0 +1,54 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix core: <urn:acip:ont:core#> .
+@prefix asset: <urn:acip:ont:asset#> .
+@prefix idn: <urn:acip:ont:identity#> .
+@prefix ai: <urn:acip:ont:ai#> .
+@prefix shp: <urn:acip:ont:shapes#> .
+
+shp:TenantScopeShape sh:targetClass ai:Agent , ai:Tool , ai:Destination , ai:Delegation .
+
+shp:AiAgentShape a sh:NodeShape ;
+    sh:targetClass ai:Agent ;
+    sh:property [ sh:path core:externalIdentifier ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ai:agentStatus ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ai:approvalState ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ai:runsOn ; sh:maxCount 1 ; sh:class asset:Asset ; sh:message "An agent runs on an asset, and on one only." ] ;
+    sh:property [ sh:path ai:actsAs ; sh:maxCount 1 ; sh:class idn:Identity ; sh:message "An agent acts as an inventory identity." ] .
+
+shp:AiToolShape a sh:NodeShape ;
+    sh:targetClass ai:Tool ;
+    sh:property [ sh:path core:externalIdentifier ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ai:toolVersion ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+                  sh:message "A tool record describes exactly one version." ] ;
+    sh:property [ sh:path ai:toolStatus ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] .
+
+shp:AiDestinationShape a sh:NodeShape ;
+    sh:targetClass ai:Destination ;
+    sh:property [ sh:path core:externalIdentifier ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ai:destinationStatus ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+                  sh:message "A destination has exactly one current review status." ] ;
+    sh:property [ sh:path ai:maxClassification ; sh:maxCount 1 ; sh:datatype xsd:string ] .
+
+shp:AiDelegationShape a sh:NodeShape ;
+    sh:targetClass ai:Delegation ;
+    sh:property [ sh:path core:externalIdentifier ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ai:delegatesTo ; sh:minCount 1 ; sh:maxCount 1 ; sh:class ai:Agent ;
+                  sh:message "A delegation is recorded for exactly one agent." ] ;
+    sh:property [ sh:path ai:delegatedBy ; sh:maxCount 1 ; sh:class idn:Identity ] ;
+    sh:property [ sh:path ai:narrows ; sh:maxCount 1 ; sh:class ai:Delegation ] ;
+    sh:property [ sh:path ai:permitsTool ; sh:class ai:Tool ; sh:message "A delegation permits tools only." ] ;
+    sh:property [ sh:path ai:permitsDestination ; sh:class ai:Destination ; sh:message "A delegation permits destinations only." ] ;
+    sh:property [ sh:path ai:expiresAt ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ;
+                  sh:message "A delegation always has an end." ] ;
+    sh:property [ sh:path ai:revokedAt ; sh:maxCount 1 ; sh:datatype xsd:dateTime ] .
+
+# The AI inventory is declared by the tenant. Nothing in it is an observation of an agent doing something.
+shp:AiLinkIsDeclaredShape a sh:NodeShape ;
+    sh:targetClass core:Assertion ;
+    sh:sparql [ sh:message "An AI inventory link is declared; it is never observed or verified behaviour." ;
+        sh:select """SELECT $this WHERE { $this <http://www.w3.org/1999/02/22-rdf-syntax-ns#predicate> ?p ;
+                                                <urn:acip:ont:core#assertionKind> ?k .
+                     FILTER (STRSTARTS(STR(?p), "urn:acip:ont:ai#"))
+                     FILTER (?k != <urn:acip:ont:core#Declared>) }""" ] .

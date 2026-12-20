@@ -17,7 +17,7 @@ from tests.test_attack import load as load_techniques
 from tests.test_compliance import CATALOG, evidence, setup, submit
 
 NOW = datetime(2026, 12, 1, tzinfo=UTC)
-MODULES = ["core", "asset", "vulnerability", "service", "evidence", "identity", "detection", "control"]
+MODULES = ["core", "asset", "vulnerability", "service", "evidence", "identity", "detection", "control", "ai"]
 
 
 def _tenant(t) -> dict:
@@ -89,12 +89,14 @@ def test_shapes_accept_the_example_reject_every_invalid_case_and_the_competency_
 
 def test_mapping_keeps_claim_kinds_apart_and_gives_stable_identifiers():
     d = mp.describe()
-    assert d["version"] == "semantic-mapping-1.2"
+    assert d["version"] == "semantic-mapping-1.3"
     kinds = {r["name"]: r["assertion_kind"] for r in d["relationships"]}
     assert kinds == {"hosts": "core:ImportedClaim", "supports": "core:Declared", "depends_on": "core:Declared",
                      "applies_to": "core:Declared", "evidence_supports": "core:Declared", "evidence_contradicts": "core:Declared",
                      "requires": "core:Declared", "authorized_for": "core:Declared", "groups": "core:Declared",
-                     "resembles": "core:Inferred"}
+                     "resembles": "core:Inferred",
+                     **{k: "core:Declared" for k in ("ai_runs_on", "ai_acts_as", "ai_delegates_to", "ai_delegated_by", "ai_narrows",
+                                                     "ai_permits_tool", "ai_permits_destination")}}
     assert not any(k in ("core:Observed", "core:Verified") for k in kinds.values())       # nothing here is observed or verified
     assert next(e for e in d["entities"] if e["kind"] == "finding")["assertion_kind"] == "core:Inferred"
     # Every class and property the mapping names exists in the ontology.

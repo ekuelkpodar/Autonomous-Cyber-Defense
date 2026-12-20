@@ -11,6 +11,7 @@ prefixes: |
   PREFIX ctl: <urn:acip:ont:control#>
   PREFIX idn: <urn:acip:ont:identity#>
   PREFIX det: <urn:acip:ont:detection#>
+  PREFIX ai: <urn:acip:ont:ai#>
 cases:
   - id: finding-promoted-to-observed
     why: An inferred finding must not be re-labelled as an observed fact.
@@ -140,3 +141,31 @@ cases:
     why: The inventory documents entitlements to assets; a business service is not an asset.
     update: "INSERT { ?i idn:authorizedFor ?s } WHERE { ?i a idn:Identity ; core:externalIdentifier \"ex-operator\" . ?s a svc:BusinessService ; core:name \"Example web hosting\" }"
     shape: shp:IdentityShape
+  - id: agent-running-on-a-service
+    why: The inventory places an agent on an asset; a business service is not an asset.
+    update: "INSERT { ?a ai:runsOn ?s } WHERE { ?a a ai:Agent . ?s a svc:BusinessService ; core:name \"Example web hosting\" }"
+    shape: shp:AiAgentShape
+  - id: tool-without-a-version
+    why: A tool record describes one version; without it an approval could not be tied to what was reviewed.
+    update: "DELETE { ?t ai:toolVersion ?v } WHERE { ?t a ai:Tool ; ai:toolVersion ?v }"
+    shape: shp:AiToolShape
+  - id: destination-with-two-statuses
+    why: A destination has one current review status; earlier ones are history, not a second status.
+    update: "INSERT { ?d ai:destinationStatus \"blocked\" } WHERE { ?d a ai:Destination }"
+    shape: shp:AiDestinationShape
+  - id: delegation-without-an-agent
+    why: A delegation that names no agent would apply to anyone.
+    update: "DELETE { ?d ai:delegatesTo ?a } WHERE { ?d a ai:Delegation ; ai:delegatesTo ?a }"
+    shape: shp:AiDelegationShape
+  - id: delegation-without-an-end
+    why: A delegation always expires.
+    update: "DELETE { ?d ai:expiresAt ?e } WHERE { ?d a ai:Delegation ; ai:expiresAt ?e }"
+    shape: shp:AiDelegationShape
+  - id: permission-stated-as-observed-use
+    why: A delegation that names a tool is a permission on record; nobody observed the tool being called.
+    update: "DELETE { ?s core:assertionKind ?k } INSERT { ?s core:assertionKind core:Observed } WHERE { ?s rdf:predicate ai:permitsTool ; core:assertionKind ?k }"
+    shape: shp:AiLinkIsDeclaredShape
+  - id: agent-without-a-tenant
+    why: An agent belongs to exactly one tenant.
+    update: "DELETE { ?a core:inTenant ?t } WHERE { ?a a ai:Agent ; core:inTenant ?t }"
+    shape: shp:TenantScopeShape

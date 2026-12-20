@@ -23,7 +23,7 @@ from packages.core.db import rows
 from packages.detection.attack import RULE_TECHNIQUES
 from packages.semantic.registry import STANDARD_PREFIXES, prefixes
 
-MAPPING_VERSION = "semantic-mapping-1.2"
+MAPPING_VERSION = "semantic-mapping-1.3"
 INSTANCE_BASE = "urn:acip:tenant:"
 REFERENCE_BASE = "urn:acip:ref:"
 
@@ -97,6 +97,9 @@ _RULE_PAIRS = sorted((rule, technique) for rule, techniques in RULE_TECHNIQUES.i
 RULE_MAP_PARAMS = (("map_rules", [r for r, _ in _RULE_PAIRS]), ("map_techniques", [t for _, t in _RULE_PAIRS]))
 RULE_MAP = "unnest(CAST(:map_rules AS text[]), CAST(:map_techniques AS text[])) AS m(rule_id, technique)"
 ALERT_NOTE = "Events, the alert's reasons and its evidence payload are not exported."
+
+AI_NOTE = "As declared in the AI inventory; no run, decision or event is exported."
+AI_LINK = "'ai-inventory' AS basis"
 
 ENTITIES: tuple[EntityMap, ...] = (
     EntityMap("asset", "asset:Asset", "assets",
@@ -230,6 +233,34 @@ ENTITIES: tuple[EntityMap, ...] = (
                Field("created_at", "core:createdAt", "dateTime"), Field("updated_at", "core:modifiedAt", "dateTime"),
                Field("version", "core:recordVersion", "integer")),
               note="The summary, the timeline and the owner are not exported."),
+    EntityMap("ai_agent", "ai:Agent", "ai_agents",
+              """SELECT id, external_id, name, status, approval_state, data_label, 'ai-inventory' AS source, created_at, updated_at, version
+                 FROM ai_agents ORDER BY id LIMIT :lim""",
+              (Field("external_id", "core:externalIdentifier"), Field("name", "core:name"), Field("status", "ai:agentStatus"),
+               Field("approval_state", "ai:approvalState"), DATA_LABEL, *COMMON),
+              note=AI_NOTE + " The purpose, the owner and the model fields are not exported."),
+    EntityMap("ai_tool", "ai:Tool", "ai_tools",
+              """SELECT id, external_id, name, tool_version, status, data_label, 'ai-inventory' AS source, created_at, updated_at, version
+                 FROM ai_tools ORDER BY id LIMIT :lim""",
+              (Field("external_id", "core:externalIdentifier"), Field("name", "core:name"), Field("tool_version", "ai:toolVersion"),
+               Field("status", "ai:toolStatus"), DATA_LABEL, *COMMON),
+              note=AI_NOTE + " The manifest digest, the server reference and the action list are not exported."),
+    EntityMap("ai_destination", "ai:Destination", "ai_destinations",
+              """SELECT id, external_id, name, kind, status, max_classification, data_label, 'ai-inventory' AS source,
+                        created_at, updated_at, version
+                 FROM ai_destinations ORDER BY id LIMIT :lim""",
+              (Field("external_id", "core:externalIdentifier"), Field("name", "core:name"), Field("kind", "ai:destinationKind"),
+               Field("status", "ai:destinationStatus"), Field("max_classification", "ai:maxClassification"), DATA_LABEL, *COMMON),
+              note=AI_NOTE + " The current status only; earlier revisions are not exported."),
+    EntityMap("ai_delegation", "ai:Delegation", "ai_delegations",
+              """SELECT id, external_id, classification_ceiling, starts_at, expires_at, revoked_at, data_label,
+                        'ai-inventory' AS source, created_at, updated_at, version
+                 FROM ai_delegations ORDER BY id LIMIT :lim""",
+              (Field("external_id", "core:externalIdentifier"), Field("classification_ceiling", "ai:classificationCeiling"),
+               Field("starts_at", "ai:startsAt", "dateTime"), Field("expires_at", "ai:expiresAt", "dateTime"),
+               Field("revoked_at", "ai:revokedAt", "dateTime"), DATA_LABEL, *COMMON),
+              note=AI_NOTE + " The purpose, the task, the delegator's free-text reference, permitted actions and resources, and "
+                             "the call budget are not exported. Whether a delegation applies is decided per request."),
 )
 
 RELATIONS: tuple[RelationMap, ...] = (
@@ -275,6 +306,28 @@ RELATIONS: tuple[RelationMap, ...] = (
                 params=RULE_MAP_PARAMS,
                 note="The rule author's claim that the rule's pattern resembles the technique. Nothing was observed being done. "
                      "A mapped technique that is missing from the loaded reference subset is left out."),
+    RelationMap("ai_runs_on", "ai:runsOn", "ai_agent", "asset", "core:Declared", "ai_agents",
+                f"SELECT id AS src, asset_id AS dst, {AI_LINK} FROM ai_agents WHERE asset_id IS NOT NULL ORDER BY id LIMIT :lim",
+                note="Where the inventory says the agent runs; not an observation."),
+    RelationMap("ai_acts_as", "ai:actsAs", "ai_agent", "identity", "core:Declared", "ai_agents",
+                f"SELECT id AS src, identity_id AS dst, {AI_LINK} FROM ai_agents WHERE identity_id IS NOT NULL ORDER BY id LIMIT :lim",
+                note="The identity the inventory names for the agent; no sign-in is recorded."),
+    RelationMap("ai_delegates_to", "ai:delegatesTo", "ai_delegation", "ai_agent", "core:Declared", "ai_delegations",
+                f"SELECT id AS src, agent_id AS dst, {AI_LINK} FROM ai_delegations ORDER BY id LIMIT :lim"),
+    RelationMap("ai_delegated_by", "ai:delegatedBy", "ai_delegation", "identity", "core:Declared", "ai_delegations",
+                f"""SELECT id AS src, delegator_identity_id AS dst, {AI_LINK} FROM ai_delegations
+                    WHERE delegator_identity_id IS NOT NULL ORDER BY id LIMIT :lim""",
+                note="Only when the record names an inventory identity as delegator."),
+    RelationMap("ai_narrows", "ai:narrows", "ai_delegation", "ai_delegation", "core:Declared", "ai_delegations",
+                f"SELECT id AS src, parent_id AS dst, {AI_LINK} FROM ai_delegations WHERE parent_id IS NOT NULL ORDER BY id LIMIT :lim"),
+    RelationMap("ai_permits_tool", "ai:permitsTool", "ai_delegation", "ai_tool", "core:Declared", "ai_delegations",
+                f"""SELECT d.id AS src, t.id AS dst, {AI_LINK} FROM ai_delegations d
+                    JOIN ai_tools t ON jsonb_exists(d.allowed_tools, t.external_id) ORDER BY d.id, t.id LIMIT :lim""",
+                note="Every recorded version of a tool the delegation names. Permission on record, not use."),
+    RelationMap("ai_permits_destination", "ai:permitsDestination", "ai_delegation", "ai_destination", "core:Declared", "ai_delegations",
+                f"""SELECT d.id AS src, x.id AS dst, {AI_LINK} FROM ai_delegations d
+                    JOIN ai_destinations x ON jsonb_exists(d.destination_refs, x.external_id) ORDER BY d.id, x.id LIMIT :lim""",
+                note="Permission on record; nothing says data was sent."),
 )
 
 ENTITY_BY_KIND = {e.kind: e for e in ENTITIES}

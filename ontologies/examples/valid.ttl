@@ -1,7 +1,8 @@
 # Example instances for the ACIP ontology modules. Everything here is fictional.
-# Generated once with the mapping functions in packages/semantic/mapping.py (mapping semantic-mapping-1.2);
+# Generated with the mapping functions in packages/semantic/mapping.py (mapping semantic-mapping-1.3);
 # a test checks that it conforms to every shape and answers the competency questions.
 
+@prefix ai: <urn:acip:ont:ai#> .
 @prefix asset: <urn:acip:ont:asset#> .
 @prefix core: <urn:acip:ont:core#> .
 @prefix ctl: <urn:acip:ont:control#> .
@@ -47,6 +48,14 @@
     core:basis "control_assets" ;
     core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> .
 
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:16bd4a39d7063ae76b9e4884569402b3> a core:Assertion ;
+    rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:identity:00000000-0000-4000-8000-000000000070> ;
+    rdf:predicate ai:delegatedBy ;
+    rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_delegation:00000000-0000-4000-8000-000000000130> ;
+    core:assertionKind core:Declared ;
+    core:basis "ai-inventory" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> .
+
 <urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:18e70beb774f13199338f164fd9479ab> a core:Assertion ;
     rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:control:00000000-0000-4000-8000-000000000050> ;
     rdf:predicate ctl:supports ;
@@ -76,6 +85,14 @@
     core:basis "rule mapping example-failed-sign-ins@1.0" ;
     core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
     core:observedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:411c8d2a2b522f04aa84df70612d5e32> a core:Assertion ;
+    rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_tool:00000000-0000-4000-8000-000000000110> ;
+    rdf:predicate ai:permitsTool ;
+    rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_delegation:00000000-0000-4000-8000-000000000130> ;
+    core:assertionKind core:Declared ;
+    core:basis "ai-inventory" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> .
 
 <urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:4d33083ea6f18d0150e85db3bafe79b7> a core:Assertion ;
     rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000002> ;
@@ -111,12 +128,44 @@
     core:basis "control_assets" ;
     core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> .
 
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:81f0116527e7f04be016a7ef2cf212cc> a core:Assertion ;
+    rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_agent:00000000-0000-4000-8000-000000000101> ;
+    rdf:predicate ai:delegatesTo ;
+    rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_delegation:00000000-0000-4000-8000-000000000131> ;
+    core:assertionKind core:Declared ;
+    core:basis "ai-inventory" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> .
+
 <urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:8e3782a70ee5590a822bca740d8588c8> a core:Assertion ;
     rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:service:00000000-0000-4000-8000-000000000020> ;
     rdf:predicate svc:supports ;
     rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000001> ;
     core:assertionKind core:Declared ;
     core:basis "asset_services" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:92a54548f9ef7926adde360ec63721bc> a core:Assertion ;
+    rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_agent:00000000-0000-4000-8000-000000000101> ;
+    rdf:predicate ai:delegatesTo ;
+    rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_delegation:00000000-0000-4000-8000-000000000130> ;
+    core:assertionKind core:Declared ;
+    core:basis "ai-inventory" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:af1573cd495644cf3206cc493de6e26c> a core:Assertion ;
+    rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:identity:00000000-0000-4000-8000-000000000071> ;
+    rdf:predicate ai:actsAs ;
+    rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_agent:00000000-0000-4000-8000-000000000101> ;
+    core:assertionKind core:Declared ;
+    core:basis "ai-inventory" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:c28d47b8b078704352ec2b68375e48c9> a core:Assertion ;
+    rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_tool:00000000-0000-4000-8000-000000000110> ;
+    rdf:predicate ai:permitsTool ;
+    rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_delegation:00000000-0000-4000-8000-000000000131> ;
+    core:assertionKind core:Declared ;
+    core:basis "ai-inventory" ;
     core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> .
 
 <urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:cf9a25122e4ef811babdc4b90bfc9277> a core:Assertion ;
@@ -127,6 +176,30 @@
     core:basis "incident_alerts" ;
     core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
     core:observedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:dac2e6436ffa17dc017b90547eaea7bb> a core:Assertion ;
+    rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000001> ;
+    rdf:predicate ai:runsOn ;
+    rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_agent:00000000-0000-4000-8000-000000000101> ;
+    core:assertionKind core:Declared ;
+    core:basis "ai-inventory" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:e54b26af0a586b94055f6e2f75161d72> a core:Assertion ;
+    rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_delegation:00000000-0000-4000-8000-000000000130> ;
+    rdf:predicate ai:narrows ;
+    rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_delegation:00000000-0000-4000-8000-000000000131> ;
+    core:assertionKind core:Declared ;
+    core:basis "ai-inventory" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:assertion:e5f80b7b237e2b8c066f64da3f69a586> a core:Assertion ;
+    rdf:object <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_destination:00000000-0000-4000-8000-000000000120> ;
+    rdf:predicate ai:permitsDestination ;
+    rdf:subject <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_delegation:00000000-0000-4000-8000-000000000130> ;
+    core:assertionKind core:Declared ;
+    core:basis "ai-inventory" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> .
 
 <urn:acip:tenant:11111111-1111-4111-8111-111111111111:obligation:00000000-0000-4000-8000-000000000061> a ctl:Obligation ;
     ctl:applicability ctl:NotReviewed ;
@@ -200,33 +273,6 @@
     vuln:onAsset <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000001> ;
     vuln:referencesVulnerability <urn:acip:ref:vulnerability:EXAMPLE-VULN-0001> .
 
-<urn:acip:tenant:11111111-1111-4111-8111-111111111111:identity:00000000-0000-4000-8000-000000000070> a idn:Identity ;
-    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
-    core:externalIdentifier "ex-operator" ;
-    core:identifier "00000000-0000-4000-8000-000000000070" ;
-    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
-    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
-    core:name "Example operator account (fictional)" ;
-    core:recordVersion 1 ;
-    core:sourceSystem "example" ;
-    idn:accountStatus "active" ;
-    idn:authorizedFor <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000002> ;
-    idn:principalType idn:Human ;
-    idn:role "operator" .
-
-<urn:acip:tenant:11111111-1111-4111-8111-111111111111:identity:00000000-0000-4000-8000-000000000071> a idn:Identity ;
-    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
-    core:externalIdentifier "ex-svc-web" ;
-    core:identifier "00000000-0000-4000-8000-000000000071" ;
-    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
-    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
-    core:name "Example web service account (fictional)" ;
-    core:recordVersion 1 ;
-    core:sourceSystem "example" ;
-    idn:accountStatus "active" ;
-    idn:authorizedFor <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000001> ;
-    idn:principalType idn:Service .
-
 <urn:acip:tenant:11111111-1111-4111-8111-111111111111:incident:00000000-0000-4000-8000-000000000090> a det:Incident ;
     core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
     core:identifier "00000000-0000-4000-8000-000000000090" ;
@@ -281,6 +327,37 @@
     det:isSubtechnique false ;
     det:tactic "example-tactic" .
 
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_destination:00000000-0000-4000-8000-000000000120> a ai:Destination ;
+    ai:destinationKind "partner" ;
+    ai:destinationStatus "approved" ;
+    ai:maxClassification "internal" ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:dataLabel core:Synthetic ;
+    core:externalIdentifier "ex-partner-portal" ;
+    core:identifier "00000000-0000-4000-8000-000000000120" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:name "Example partner portal (fictional)" ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_delegation:00000000-0000-4000-8000-000000000131> a ai:Delegation ;
+    ai:classificationCeiling "public" ;
+    ai:delegatesTo <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_agent:00000000-0000-4000-8000-000000000101> ;
+    ai:expiresAt "2026-01-15T18:00:00+00:00"^^xsd:dateTime ;
+    ai:narrows <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_delegation:00000000-0000-4000-8000-000000000130> ;
+    ai:permitsTool <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_tool:00000000-0000-4000-8000-000000000110> ;
+    ai:revokedAt "2026-01-15T13:00:00+00:00"^^xsd:dateTime ;
+    ai:startsAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:dataLabel core:Synthetic ;
+    core:externalIdentifier "ex-delegation-2" ;
+    core:identifier "00000000-0000-4000-8000-000000000131" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" .
+
 <urn:acip:tenant:11111111-1111-4111-8111-111111111111:alert:00000000-0000-4000-8000-000000000080> a det:Alert ;
     core:assertionKind core:Inferred ;
     core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
@@ -310,6 +387,46 @@
     core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
     core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
     core:name "examplehttpd" ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:identity:00000000-0000-4000-8000-000000000070> a idn:Identity ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:externalIdentifier "ex-operator" ;
+    core:identifier "00000000-0000-4000-8000-000000000070" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:name "Example operator account (fictional)" ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" ;
+    idn:accountStatus "active" ;
+    idn:authorizedFor <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000002> ;
+    idn:principalType idn:Human ;
+    idn:role "operator" .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:identity:00000000-0000-4000-8000-000000000071> a idn:Identity ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:externalIdentifier "ex-svc-web" ;
+    core:identifier "00000000-0000-4000-8000-000000000071" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:name "Example web service account (fictional)" ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" ;
+    idn:accountStatus "active" ;
+    idn:authorizedFor <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000001> ;
+    idn:principalType idn:Service .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_tool:00000000-0000-4000-8000-000000000110> a ai:Tool ;
+    ai:toolStatus "approved" ;
+    ai:toolVersion "1.0" ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:dataLabel core:Synthetic ;
+    core:externalIdentifier "ex-route-lookup" ;
+    core:identifier "00000000-0000-4000-8000-000000000110" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:name "Example route lookup (fictional)" ;
     core:recordVersion 1 ;
     core:sourceSystem "example" .
 
@@ -356,6 +473,38 @@
     core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
     core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
     core:name "Example patching control" ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_agent:00000000-0000-4000-8000-000000000101> a ai:Agent ;
+    ai:actsAs <urn:acip:tenant:11111111-1111-4111-8111-111111111111:identity:00000000-0000-4000-8000-000000000071> ;
+    ai:agentStatus "active" ;
+    ai:approvalState "approved" ;
+    ai:runsOn <urn:acip:tenant:11111111-1111-4111-8111-111111111111:asset:00000000-0000-4000-8000-000000000001> ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:dataLabel core:Synthetic ;
+    core:externalIdentifier "ex-dispatch-agent" ;
+    core:identifier "00000000-0000-4000-8000-000000000101" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:name "Example dispatch agent (fictional)" ;
+    core:recordVersion 1 ;
+    core:sourceSystem "example" .
+
+<urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_delegation:00000000-0000-4000-8000-000000000130> a ai:Delegation ;
+    ai:classificationCeiling "internal" ;
+    ai:delegatedBy <urn:acip:tenant:11111111-1111-4111-8111-111111111111:identity:00000000-0000-4000-8000-000000000070> ;
+    ai:delegatesTo <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_agent:00000000-0000-4000-8000-000000000101> ;
+    ai:expiresAt "2026-01-16T12:00:00+00:00"^^xsd:dateTime ;
+    ai:permitsDestination <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_destination:00000000-0000-4000-8000-000000000120> ;
+    ai:permitsTool <urn:acip:tenant:11111111-1111-4111-8111-111111111111:ai_tool:00000000-0000-4000-8000-000000000110> ;
+    ai:startsAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:createdAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
+    core:dataLabel core:Synthetic ;
+    core:externalIdentifier "ex-delegation-1" ;
+    core:identifier "00000000-0000-4000-8000-000000000130" ;
+    core:inTenant <urn:acip:tenant:11111111-1111-4111-8111-111111111111> ;
+    core:modifiedAt "2026-01-15T12:00:00+00:00"^^xsd:dateTime ;
     core:recordVersion 1 ;
     core:sourceSystem "example" .
 

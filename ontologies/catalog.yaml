@@ -10,3 +10,4 @@ modules:
   - {id: identity, file: identity/identity.ttl, shapes: shapes/identity.shapes.ttl, prefix: idn, namespace: "urn:acip:ont:identity#", status: draft}
   - {id: detection, file: detection/detection.ttl, shapes: shapes/detection.shapes.ttl, prefix: det, namespace: "urn:acip:ont:detection#", status: draft}
   - {id: control, file: controls/control.ttl, shapes: shapes/control.shapes.ttl, prefix: ctl, namespace: "urn:acip:ont:control#", status: draft}
+  - {id: ai, file: ai/ai.ttl, shapes: shapes/ai.shapes.ttl, prefix: ai, namespace: "urn:acip:ont:ai#", status: draft}

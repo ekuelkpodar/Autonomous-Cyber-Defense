@@ -317,3 +317,22 @@ chain, and no budget reservation (`SHADOW`). The proposed pilot target of p95 un
 sense. Not measured at all: concurrent callers, `LOCAL_ENFORCE`, event import throughput, ingestion to alert,
 rule evaluation on a large window, storage growth. Precision and recall are unverified: no labelled data exists.
 Operating cost at any real volume is unknown.
+
+## AI inventory in the graph and the RDF view
+
+Agents, tools, destinations and delegations are projected into the graph (`projection-3.4`) and mapped to the
+draft `ai` ontology module (`semantic-mapping-1.3`, `ontologies/ai/ai.ttl`).
+
+| Edge | From, to | Meaning |
+|---|---|---|
+| `RUNS_ON` | agent, asset | where the inventory says the agent runs |
+| `ACTS_AS` | agent, identity | the inventory identity named for the agent |
+| `DELEGATES_TO` | delegation, agent | the agent the delegation was recorded for |
+| `DELEGATED_BY` | delegation, identity | the delegator, when the record names an inventory identity |
+| `NARROWS` | delegation, delegation | the delegation it was derived from |
+| `PERMITS_TOOL`, `PERMITS_DESTINATION` | delegation, tool or destination | what the delegation names |
+
+Every one is a declaration (`asserted`, `core:Declared`), never an observation: a permitted tool was not thereby
+called, and nothing was thereby sent. Nodes carry identifiers, states and limits only: no purpose, task, prompt,
+manifest digest or model field. Runs, events and decisions are not projected. A decision never reads the graph;
+it reads PostgreSQL, so a late projection cannot grant anything. Inventory changes queue a whole-tenant projection.

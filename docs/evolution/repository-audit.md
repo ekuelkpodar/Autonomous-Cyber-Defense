@@ -40,7 +40,7 @@ key, no identity provider, no object store, no metrics backend.
 - **Matching and detection**: CPE and package-URL matching with version ordering for four schemes;
   three deterministic rules; analyst labels; rule evaluation; read-only replay; recorded rule-change
   proposals decided by a second person.
-- **Graph**: Neo4j projection (version `projection-3.3`) with whole-tenant and owner-scoped
+- **Graph**: Neo4j projection (version `projection-3.4`) with whole-tenant and owner-scoped
   reconciliation, typed query templates, bounded traversal, reconcile report.
 - **Risk**: explainable heuristic priority; a deterministic what-if over service dependencies.
 - **Compliance**: controls, obligations, evidence with independent review, statuses derived on read.

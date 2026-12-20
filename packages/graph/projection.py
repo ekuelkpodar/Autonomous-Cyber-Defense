@@ -32,7 +32,7 @@ from packages.graph.store import (
     safe_name,
 )
 
-PROJECTION_VERSION = "projection-3.3"
+PROJECTION_VERSION = "projection-3.4"
 # Above this many assets a scoped projection is not worth it: project the whole tenant.
 MAX_SCOPED_ASSETS = 500
 # Reference nodes shared by many assets. They exist only while something points at them.
@@ -79,6 +79,20 @@ NODE_QUERIES: dict[str, str] = {
                 jsonb_build_object('sha256', e.sha256, 'collected_at', e.collected_at, 'valid_until', e.valid_until)
                 AS props, e.id AS owner FROM evidence e WHERE e.id IN
                 (SELECT evidence_id FROM control_evidence WHERE review_status = 'accepted')""",
+    # AI inventory as the tenant declared it. Identifiers, states and limits only: no purpose text, no prompt,
+    # no manifest content. Whether a delegation is usable now is decided per request, never read from the graph.
+    "AiAgent": """SELECT id, name, data_label, jsonb_build_object('external_id', external_id, 'status', status,
+                'approval_state', approval_state, 'environment', environment, 'source', 'ai-inventory') AS props,
+                NULL::uuid AS owner FROM ai_agents""",
+    "AiTool": """SELECT id, name, data_label, jsonb_build_object('external_id', external_id, 'status', status,
+                'tool_version', tool_version, 'source', 'ai-inventory') AS props, NULL::uuid AS owner FROM ai_tools""",
+    "AiDestination": """SELECT id, name, data_label, jsonb_build_object('external_id', external_id, 'status', status,
+                'kind', kind, 'max_classification', max_classification, 'source', 'ai-inventory') AS props,
+                NULL::uuid AS owner FROM ai_destinations""",
+    "AiDelegation": """SELECT id, external_id AS name, data_label, jsonb_build_object('external_id', external_id,
+                'classification_ceiling', classification_ceiling, 'starts_at', starts_at, 'expires_at', expires_at,
+                'revoked', revoked_at IS NOT NULL, 'max_depth', max_depth, 'source', 'ai-inventory') AS props,
+                NULL::uuid AS owner FROM ai_delegations""",
 }
 
 # (rel, src_label, dst_label, sql returning src, dst, confidence, asserted, observed_at, rule)
@@ -129,6 +143,21 @@ EDGE_QUERIES: list[tuple[str, str, str, str]] = [
     ("CONTRADICTS", "Evidence", "Control",
      "SELECT evidence_id AS src, control_id AS dst, 1.0 AS confidence, true AS asserted, reviewed_at AS observed_at, "
      "NULL AS rule, control_id AS owner FROM control_evidence WHERE review_status = 'accepted' AND result = 'fail'"),
+    # AI inventory: every edge below is the tenant's declaration (asserted), not something seen happening.
+    ("RUNS_ON", "AiAgent", "Asset",
+     "SELECT id AS src, asset_id AS dst, 1.0 AS confidence, true AS asserted, created_at AS observed_at, NULL AS rule, NULL::uuid AS owner FROM ai_agents WHERE asset_id IS NOT NULL"),
+    ("ACTS_AS", "AiAgent", "Identity",
+     "SELECT id AS src, identity_id AS dst, 1.0 AS confidence, true AS asserted, created_at AS observed_at, NULL AS rule, NULL::uuid AS owner FROM ai_agents WHERE identity_id IS NOT NULL"),
+    ("DELEGATES_TO", "AiDelegation", "AiAgent",
+     "SELECT id AS src, agent_id AS dst, 1.0 AS confidence, true AS asserted, created_at AS observed_at, NULL AS rule, NULL::uuid AS owner FROM ai_delegations"),
+    ("DELEGATED_BY", "AiDelegation", "Identity",
+     "SELECT id AS src, delegator_identity_id AS dst, 1.0 AS confidence, true AS asserted, created_at AS observed_at, NULL AS rule, NULL::uuid AS owner FROM ai_delegations WHERE delegator_identity_id IS NOT NULL"),
+    ("NARROWS", "AiDelegation", "AiDelegation",
+     "SELECT id AS src, parent_id AS dst, 1.0 AS confidence, true AS asserted, created_at AS observed_at, NULL AS rule, NULL::uuid AS owner FROM ai_delegations WHERE parent_id IS NOT NULL"),
+    ("PERMITS_TOOL", "AiDelegation", "AiTool",
+     "SELECT d.id AS src, t.id AS dst, 1.0 AS confidence, true AS asserted, d.created_at AS observed_at, NULL AS rule, NULL::uuid AS owner FROM ai_delegations d JOIN ai_tools t ON jsonb_exists(d.allowed_tools, t.external_id)"),
+    ("PERMITS_DESTINATION", "AiDelegation", "AiDestination",
+     "SELECT d.id AS src, x.id AS dst, 1.0 AS confidence, true AS asserted, d.created_at AS observed_at, NULL AS rule, NULL::uuid AS owner FROM ai_delegations d JOIN ai_destinations x ON jsonb_exists(d.destination_refs, x.external_id)"),
 ]
 
 

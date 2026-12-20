@@ -23,6 +23,7 @@ from packages.core import telemetry
 from packages.core.audit import audit
 from packages.core.db import execute, jdump, one, rows, scalar
 from packages.core.hashing import sha256_json
+from packages.core.outbox import enqueue_projection
 
 DECISION_TTL = timedelta(minutes=5)
 REVIEW_TTL = timedelta(hours=4)
@@ -150,6 +151,8 @@ def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, dat
         out["delegations"] += 1
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.inventory.import", object_type="ai_inventory",
           reason=f"{sum(out.values())} records, {len(rejected)} rejected", after=out)
+    if sum(out.values()):
+        enqueue_projection(conn, tenant_id)     # inventory belongs to the tenant as a whole: whole-tenant run
     return {**out, "rejected": rejected}
 
 
@@ -160,6 +163,7 @@ def revoke_delegation(conn: Connection, tenant_id: str, actor_id: str, delegatio
         raise AiError(404, "not_found", "Delegation not found.")
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.delegation.revoke", object_type="ai_delegation",
           object_id=str(row["id"]), reason="revoked; takes effect on the next decision")
+    enqueue_projection(conn, tenant_id)
     return row
 
 

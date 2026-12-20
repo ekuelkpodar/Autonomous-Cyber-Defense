@@ -486,3 +486,15 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Console: the assistant lists the compared fields and marks conflicting evidence.
 - It compares stated fields with stored records; it is not verification of truth. No real model has been connected,
   so how often a real provider's answers pass is unmeasured.
+
+## 27. AI inventory in the graph and the ontology (2026-12-20)
+
+- `projection-3.4`: nodes `AiAgent`, `AiTool`, `AiDestination`, `AiDelegation`; declared edges `RUNS_ON`, `ACTS_AS`,
+  `DELEGATES_TO`, `DELEGATED_BY`, `NARROWS`, `PERMITS_TOOL`, `PERMITS_DESTINATION`. Inventory import and revocation
+  queue a whole-tenant projection.
+- New draft ontology module `ai` 1.0.0 with five shapes, seven invalid cases and CQ-17 to CQ-19;
+  `semantic-mapping-1.3` (four entities, seven declared relationships). CQ-08's expected count changed from 9 to 18
+  declared assertions because the example gained nine.
+- Verified: lint passed; 396 tests passed, none failed or skipped; security 93 passed; ontology check 60 checks, none
+  failed; end-to-end passed.
+- Not projected: runs, events, decisions, documents, memory, components, model versions, MCP servers, cloud resources.

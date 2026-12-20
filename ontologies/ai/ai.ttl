@@ -1,0 +1,108 @@
+@prefix ai: <urn:acip:ont:ai#> .
+@prefix asset: <urn:acip:ont:asset#> .
+@prefix idn: <urn:acip:ont:identity#> .
+@prefix core: <urn:acip:ont:core#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+
+<urn:acip:ont:ai> a owl:Ontology ;
+    owl:versionIRI <urn:acip:ont:ai:1.0.0> ;
+    owl:versionInfo "1.0.0" ;
+    owl:imports <urn:acip:ont:core> , <urn:acip:ont:asset> , <urn:acip:ont:identity> ;
+    dcterms:title "ACIP AI inventory ontology"@en ;
+    dcterms:description "AI agents, tools, destinations and delegations as a tenant declared them in its AI inventory. Declarations only: no run, decision, prompt, model output or tool call is described here, and nothing says that an agent used what a delegation permits."@en ;
+    dcterms:source "Tables ai_agents, ai_tools, ai_destinations and ai_delegations."@en .
+
+ai:Agent a owl:Class ;
+    rdfs:subClassOf core:TenantEntity ;
+    rdfs:label "AI agent"@en ;
+    rdfs:comment "A software agent listed in the tenant's AI inventory. Listing it says nothing about what it did."@en .
+
+ai:Tool a owl:Class ;
+    rdfs:subClassOf core:TenantEntity ;
+    rdfs:label "AI tool"@en ;
+    rdfs:comment "One version of a tool an agent may be permitted to call, as the inventory lists it. The platform holds its description only and cannot call it."@en .
+
+ai:Destination a owl:Class ;
+    rdfs:subClassOf core:TenantEntity ;
+    rdfs:label "AI destination"@en ;
+    rdfs:comment "A place data could be sent to, as the inventory lists it, with the tenant's review status for it."@en .
+
+ai:Delegation a owl:Class ;
+    rdfs:subClassOf core:TenantEntity ;
+    rdfs:label "Delegation"@en ;
+    rdfs:comment "A recorded grant that lets one agent act for a delegator within stated limits and for a stated time. Whether it applies to a request is decided when the request is evaluated, never read from this record alone."@en .
+
+ai:agentStatus a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Agent ; rdfs:range xsd:string ;
+    rdfs:label "agent status"@en ; rdfs:comment "Status of the agent as the inventory gave it."@en .
+
+ai:approvalState a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Agent ; rdfs:range xsd:string ;
+    rdfs:label "approval state"@en ; rdfs:comment "Whether the tenant recorded the agent as approved for use."@en .
+
+ai:runsOn a owl:ObjectProperty ;
+    rdfs:domain ai:Agent ; rdfs:range asset:Asset ;
+    rdfs:label "runs on"@en ; rdfs:comment "The inventory names this asset as where the agent runs. Nobody observed it running there."@en .
+
+ai:actsAs a owl:ObjectProperty ;
+    rdfs:domain ai:Agent ; rdfs:range idn:Identity ;
+    rdfs:label "acts as"@en ; rdfs:comment "The inventory names this identity as the one the agent uses. No sign-in is recorded."@en .
+
+ai:toolVersion a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Tool ; rdfs:range xsd:string ;
+    rdfs:label "tool version"@en ; rdfs:comment "Version of the tool this record describes."@en .
+
+ai:toolStatus a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Tool ; rdfs:range xsd:string ;
+    rdfs:label "tool status"@en ; rdfs:comment "Status of the tool version as the inventory gave it."@en .
+
+ai:destinationKind a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Destination ; rdfs:range xsd:string ;
+    rdfs:label "destination kind"@en ; rdfs:comment "What kind of destination this is, as the inventory says."@en .
+
+ai:destinationStatus a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Destination ; rdfs:range xsd:string ;
+    rdfs:label "destination status"@en ; rdfs:comment "The tenant's current review status for the destination."@en .
+
+ai:maxClassification a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Destination ; rdfs:range xsd:string ;
+    rdfs:label "highest classification"@en ; rdfs:comment "The highest data classification the tenant accepts for the destination."@en .
+
+ai:classificationCeiling a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Delegation ; rdfs:range xsd:string ;
+    rdfs:label "classification ceiling"@en ; rdfs:comment "The highest data classification the delegation covers."@en .
+
+ai:startsAt a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Delegation ; rdfs:range xsd:dateTime ;
+    rdfs:label "starts at"@en ; rdfs:comment "When the delegation starts to apply."@en .
+
+ai:expiresAt a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Delegation ; rdfs:range xsd:dateTime ;
+    rdfs:label "expires at"@en ; rdfs:comment "When the delegation stops applying."@en .
+
+ai:revokedAt a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Delegation ; rdfs:range xsd:dateTime ;
+    rdfs:label "revoked at"@en ; rdfs:comment "When a person revoked the delegation. Absent when it was not revoked."@en .
+
+ai:delegatesTo a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Delegation ; rdfs:range ai:Agent ;
+    rdfs:label "delegates to"@en ; rdfs:comment "The agent the delegation was recorded for."@en .
+
+ai:delegatedBy a owl:ObjectProperty ;
+    rdfs:domain ai:Delegation ; rdfs:range idn:Identity ;
+    rdfs:label "delegated by"@en ; rdfs:comment "The inventory identity recorded as the delegator, when the record names one."@en .
+
+ai:narrows a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Delegation ; rdfs:range ai:Delegation ;
+    rdfs:label "narrows"@en ; rdfs:comment "The delegation this one was derived from. A derived delegation can only cover less."@en .
+
+ai:permitsTool a owl:ObjectProperty ;
+    rdfs:domain ai:Delegation ; rdfs:range ai:Tool ;
+    rdfs:label "permits tool"@en ; rdfs:comment "The delegation names this tool. It does not say the tool was called, or that a call would be allowed."@en .
+
+ai:permitsDestination a owl:ObjectProperty ;
+    rdfs:domain ai:Delegation ; rdfs:range ai:Destination ;
+    rdfs:label "permits destination"@en ; rdfs:comment "The delegation names this destination. It does not say anything was sent there."@en .

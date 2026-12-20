@@ -12,6 +12,7 @@ prefixes: |
   PREFIX ctl: <urn:acip:ont:control#>
   PREFIX idn: <urn:acip:ont:identity#>
   PREFIX det: <urn:acip:ont:detection#>
+  PREFIX ai: <urn:acip:ont:ai#>
 questions:
   - id: CQ-01
     module: asset
@@ -70,7 +71,7 @@ questions:
     question: How many relationships of each kind of claim does the export contain?
     sparql: |
       SELECT ?kind (COUNT(?x) AS ?n) WHERE { ?x a core:Assertion ; core:assertionKind ?kind } GROUP BY ?kind ORDER BY ?kind
-    expect: [["urn:acip:ont:core#Declared", "9"], ["urn:acip:ont:core#ImportedClaim", "1"], ["urn:acip:ont:core#Inferred", "1"]]
+    expect: [["urn:acip:ont:core#Declared", "18"], ["urn:acip:ont:core#ImportedClaim", "1"], ["urn:acip:ont:core#Inferred", "1"]]
   - id: CQ-09
     module: core
     question: Does every tenant record belong to the one tenant of the export?
@@ -130,4 +131,27 @@ questions:
     question: Is any alert recorded as anything other than an inference? (must be none)
     sparql: |
       SELECT ?a WHERE { ?a a det:Alert ; core:assertionKind ?k . FILTER (?k != core:Inferred) }
+    expect: []
+  - id: CQ-17
+    module: ai
+    question: Which tools and destinations does a delegation that was not revoked name, and for which agent?
+    sparql: |
+      SELECT ?delegation ?agent ?what WHERE {
+        ?d a ai:Delegation ; core:externalIdentifier ?delegation ; ai:delegatesTo ?a . ?a core:name ?agent .
+        { ?d ai:permitsTool ?x } UNION { ?d ai:permitsDestination ?x } ?x core:externalIdentifier ?what .
+        FILTER NOT EXISTS { ?d ai:revokedAt ?r } } ORDER BY ?delegation ?what
+    expect: [["ex-delegation-1", "Example dispatch agent (fictional)", "ex-partner-portal"], ["ex-delegation-1", "Example dispatch agent (fictional)", "ex-route-lookup"]]
+  - id: CQ-18
+    module: ai
+    question: Which asset and which inventory identity is each agent declared to run on and act as?
+    sparql: |
+      SELECT ?agent ?asset ?identity WHERE {
+        ?a a ai:Agent ; core:name ?agent ; ai:runsOn ?x ; ai:actsAs ?i . ?x core:name ?asset . ?i core:externalIdentifier ?identity }
+      ORDER BY ?agent
+    expect: [["Example dispatch agent (fictional)", "Example web server", "ex-svc-web"]]
+  - id: CQ-19
+    module: ai
+    question: Is any AI inventory link recorded as anything other than a declaration? (must be none)
+    sparql: |
+      SELECT ?s WHERE { ?s rdf:predicate ?p ; core:assertionKind ?k . FILTER (STRSTARTS(STR(?p), "urn:acip:ont:ai#") && ?k != core:Declared) }
     expect: []

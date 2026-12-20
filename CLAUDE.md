@@ -141,3 +141,6 @@
   `not_available`; keep the real reason server-side. A memory write stays a proposal until another person approves it,
   history is append-only, and `decide.py` / `service.resolve` must never read memory (a test checks the source). A
   component digest is `declared`, never verified; `approval_matches_digest` and the flags are derived on read.
+- AI inventory in the graph and RDF view: agents, tools, destinations and delegations only, every edge declared
+  (`asserted`, `core:Declared`), tenant-wide owner (`NULL::uuid`). Never project a run, event, decision, purpose,
+  prompt or manifest digest, and never let a decision read the graph.

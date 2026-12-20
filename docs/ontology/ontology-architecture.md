@@ -74,7 +74,7 @@ flowchart TD
 ## Versioning and compatibility
 
 Each module carries `owl:versionInfo` and `owl:versionIRI`. The mapping has its own version
-(`semantic-mapping-1.2`; 1.1 added obligations, 1.2 identities, alerts, incidents and techniques), reported with every export. Rules for changes:
+(`semantic-mapping-1.3`; 1.1 added obligations, 1.2 identities, alerts, incidents and techniques, 1.3 the AI inventory), reported with every export. Rules for changes:
 
 - Adding a class, property or optional shape constraint: minor version.
 - Removing or renaming a term, changing a domain or range, tightening a shape so that previously
