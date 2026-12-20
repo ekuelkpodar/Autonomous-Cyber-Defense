@@ -601,3 +601,12 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Found and fixed: contrast of grey text and outlined status tags (136 reports on the AI views); wide tables not
   reachable by keyboard for scrolling. Colours are variables with light and dark values (`apps/web/src/styles.css`).
 - Not done: a screen reader session, a touch device, zoom and text spacing. These need a person.
+
+## 39. SPDX 3.0.1 AI profile reader (2026-12-20)
+
+- `packages/aigov/spdx_ai.py` and `POST /ai/supply-chain/spdx-ai`: AI and dataset packages of an operator-supplied
+  JSON-LD document become pending components with declared digests. Allow-listed metadata only; context compared as
+  text, nothing fetched, document not stored. Names taken from the publisher's schema and context (read 2026-12-20).
+- Not a validator (`validated: None`). Example document synthetic; passed the publisher's schema in a one-off check
+  outside the repository. No document from a real SPDX tool was read. No console form for either reader.
+- Tests: `tests/test_ai_spdx_ai.py` (4).

@@ -1,0 +1,127 @@
+{
+ "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+ "@graph": [
+  {
+   "type": "CreationInfo",
+   "@id": "_:creationinfo",
+   "specVersion": "3.0.1",
+   "created": "2026-12-01T00:00:00Z",
+   "createdBy": [
+    "urn:fixture:spdx3:org-models"
+   ]
+  },
+  {
+   "type": "SpdxDocument",
+   "spdxId": "urn:fixture:spdx3:document",
+   "creationInfo": "_:creationinfo",
+   "name": "Freight planning assistant (synthetic SPDX 3 AI document)",
+   "comment": "Synthetic document written for this repository. The models, datasets, suppliers and hashes are invented and describe no real system or product.",
+   "profileConformance": [
+    "core",
+    "software",
+    "ai",
+    "dataset",
+    "simpleLicensing"
+   ],
+   "rootElement": [
+    "urn:fixture:spdx3:model-route-planner"
+   ]
+  },
+  {
+   "type": "Organization",
+   "spdxId": "urn:fixture:spdx3:org-models",
+   "creationInfo": "_:creationinfo",
+   "name": "Fixture Models Ltd (synthetic)"
+  },
+  {
+   "type": "ai_AIPackage",
+   "spdxId": "urn:fixture:spdx3:model-route-planner",
+   "creationInfo": "_:creationinfo",
+   "name": "fixture-route-planner",
+   "software_packageVersion": "3.1",
+   "software_downloadLocation": "https://fixture.invalid/models/route-planner",
+   "software_primaryPurpose": "model",
+   "releaseTime": "2026-11-01T00:00:00Z",
+   "suppliedBy": "urn:fixture:spdx3:org-models",
+   "verifiedUsing": [
+    {
+     "type": "Hash",
+     "algorithm": "sha256",
+     "hashValue": "1f3a5c7e9b2d4f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8"
+    }
+   ],
+   "ai_typeOfModel": [
+    "synthetic"
+   ],
+   "ai_safetyRiskAssessment": "low",
+   "ai_limitation": "Synthetic text that the reader must not keep.",
+   "ai_informationAboutTraining": "Synthetic text that the reader must not keep."
+  },
+  {
+   "type": "dataset_DatasetPackage",
+   "spdxId": "urn:fixture:spdx3:data-routes-2026",
+   "creationInfo": "_:creationinfo",
+   "name": "fixture-routes",
+   "software_packageVersion": "2026.11",
+   "software_downloadLocation": "https://fixture.invalid/data/routes",
+   "software_primaryPurpose": "data",
+   "releaseTime": "2026-11-01T00:00:00Z",
+   "suppliedBy": {
+    "type": "Organization",
+    "spdxId": "urn:fixture:spdx3:org-data",
+    "creationInfo": "_:creationinfo",
+    "name": "Fixture Freight Data (synthetic)"
+   },
+   "verifiedUsing": [
+    {
+     "type": "Hash",
+     "algorithm": "sha256",
+     "hashValue": "aa11bb22cc33dd44ee55ff6600778899aa11bb22cc33dd44ee55ff6600778899"
+    }
+   ],
+   "dataset_datasetType": [
+    "text"
+   ]
+  },
+  {
+   "type": "ai_AIPackage",
+   "spdxId": "urn:fixture:spdx3:model-embedder",
+   "creationInfo": "_:creationinfo",
+   "name": "fixture-embedder"
+  },
+  {
+   "type": "software_Package",
+   "spdxId": "urn:fixture:spdx3:lib-runtime",
+   "creationInfo": "_:creationinfo",
+   "name": "fixture-runtime",
+   "software_packageVersion": "1.0"
+  },
+  {
+   "type": "simplelicensing_LicenseExpression",
+   "spdxId": "urn:fixture:spdx3:licence-apache",
+   "creationInfo": "_:creationinfo",
+   "simplelicensing_licenseExpression": "Apache-2.0"
+  },
+  {
+   "type": "Relationship",
+   "spdxId": "urn:fixture:spdx3:rel-licence",
+   "creationInfo": "_:creationinfo",
+   "from": "urn:fixture:spdx3:model-route-planner",
+   "relationshipType": "hasDeclaredLicense",
+   "to": [
+    "urn:fixture:spdx3:licence-apache"
+   ]
+  },
+  {
+   "type": "Relationship",
+   "spdxId": "urn:fixture:spdx3:rel-trained",
+   "creationInfo": "_:creationinfo",
+   "from": "urn:fixture:spdx3:model-route-planner",
+   "relationshipType": "trainedOn",
+   "to": [
+    "urn:fixture:spdx3:data-routes-2026",
+    "urn:fixture:spdx3:data-not-listed"
+   ]
+  }
+ ]
+}

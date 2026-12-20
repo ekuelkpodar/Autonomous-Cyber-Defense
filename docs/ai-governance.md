@@ -226,8 +226,30 @@ already imported. The CycloneDX and SPDX parsers are unchanged.
 bom-ref, and which listed datasets a model card refers to. It does not read performance figures, considerations or
 any other model-card text, and takes no training provenance or evaluation date from the card. Every component is
 accounted for: recorded, rejected with a reason (no version, two different hashes, unusable identifier, listed
-twice) or counted as not machine-learning. The document is not stored and nothing is fetched or opened. SPDX 3 AI
-profiles are not read. The bundled example `fixtures/synthetic/demo_ml_bom.cdx.json` is synthetic.
+twice) or counted as not machine-learning. The document is not stored and nothing is fetched or opened. The bundled
+example `fixtures/synthetic/demo_ml_bom.cdx.json` is synthetic.
+
+`POST /ai/supply-chain/spdx-ai` does the same for an operator-supplied SPDX 3.0.1 JSON-LD document
+(`packages/aigov/spdx_ai.py`, `spdx3-ai-reader-1.0`). It reads `ai_AIPackage` and `dataset_DatasetPackage` elements:
+name, `software_packageVersion`, the supplier's name (a listed agent or one written in place), the stated `sha256`,
+the declared licence expression, and which listed packages a `trainedOn`, `testedOn` or `dependsOn` relationship
+points to. Type names, property names and enumeration values were read from the publisher's JSON schema and context
+on 2026-12-20. Limits, all stated in the response:
+
+- The `@context` must be exactly the published 3.0.1 context name. It is compared as text and never fetched, and
+  no JSON-LD processing is done: a document with a list of contexts or its own term names is refused.
+- It is not a validator. `validated` is empty, never a pass. The fields the AI profile makes mandatory (download
+  location, primary purpose, release time, supplier) are reported per package when missing, not enforced.
+- No free text and no assessment is read: training information, limitations, metrics, hyperparameters, the
+  safety risk assessment, the autonomy and personal-information flags and every Dataset profile property are
+  listed under `fields_not_read`.
+- Two different declared licence expressions for one package: neither is chosen, and the package is named.
+  A concluded licence is not read.
+- A relationship to a package the document does not list is reported, not linked.
+
+The bundled example `fixtures/synthetic/demo_ai_bom.spdx3.json` is synthetic. It was checked once by hand against the
+publisher's JSON schema and passed; the schema is not bundled and no test repeats that check. No document produced
+by a real SPDX tool has been read.
 
 `GET /ai/documents/{id}/history` shows how a document's access rule changed (`ai_document_revisions`, migration
 0027, append-only, written only when the rule differs from its last revision) and the recorded retrieval checks
@@ -336,7 +358,8 @@ the test happens to have them open.
 | Memory as reviewed, expiring, append-only revisions that can be restored | fixture-only | `test_memory_is_a_proposal_until_a_second_person_approves_*` |
 | AI component records with approval pinned to a digest; provider view | fixture-only | `test_a_component_approval_is_pinned_*`, `test_vendor_view_*` |
 | Structured claim check for the assistant (record, field, value, revision; unrelated citation withheld; conflicts flagged) | fixture-only; compares with stored records, not truth | `tests/test_retrieval.py` |
-| ML-BOM reading: machine-learning components of an operator-supplied CycloneDX document, metadata only | fixture-only; SPDX 3 AI profile not read | `tests/test_ai_mlbom.py` |
+| ML-BOM reading: machine-learning components of an operator-supplied CycloneDX document, metadata only | fixture-only | `tests/test_ai_mlbom.py` |
+| SPDX 3.0.1 AI profile reading: AI and dataset packages of an operator-supplied JSON-LD document, metadata only, not validated | fixture-only; no document from a real tool read | `tests/test_ai_spdx_ai.py` |
 | Document access history: rule revisions and the checks that named a document | fixture-only; a check is not a read | `test_a_documents_access_rule_and_the_checks_*` |
 | Read-only evaluation of thirteen of sixteen AI rules, with guards and undecided states | fixture-only | `tests/test_ai_rules.py` |
 | Destination history; usual ranges per agent; related records for an alert | fixture-only | `tests/test_ai_rules.py`, `tests/test_ai_baselines.py` |

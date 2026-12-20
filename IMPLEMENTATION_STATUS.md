@@ -23,7 +23,7 @@ Status vocabulary (from the specification): `planned` · `fixture-only` · `inte
 - Added on 2026-12-20, all fixture-only: a structured claim check for the assistant; AI inventory in the graph
   (`projection-3.4`) and the ontology (module `ai`, `semantic-mapping-1.3`); kept snapshots, as-of view and a
   deterministic what-if; a specialist registry (12 of 16 wired); framework reference identifiers with proposed
-  links a person can accept or reject (an opinion, not evidence); ML-BOM reading and document access history; the console's twelve AI views with a command center; 16 sector profiles (all 16 exercised by tests with synthetic records); 5 proposed integration contracts (off by default) and an inert
+  links a person can accept or reject (an opinion, not evidence); ML-BOM and SPDX 3 AI profile reading (metadata only, not validated) and document access history; the console's twelve AI views with a command center; 16 sector profiles (all 16 exercised by tests with synthetic records); 5 proposed integration contracts (off by default) and an inert
   proposal export. Migrations to 0027, applied from empty on a scratch database. Measured: authorization p95 23 to
   26 ms with one client and 41 to 61 ms with 8 worker processes; about 200 ms with 8 threads in one process, so
   the proposed 100 ms target needs one worker process per core.

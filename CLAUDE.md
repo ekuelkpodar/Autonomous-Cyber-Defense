@@ -157,6 +157,8 @@
 - AI overview (`packages/aigov/overview.py`): counts of stored rows only, each with its total and the view that lists
   it; keep the decision window and cap stated, keep "would" for SHADOW and "locally" for the demo tool, and never add
   a score or a number that no query produced. A console view that has no data says so instead of being left out.
+- SPDX 3 AI reader (`packages/aigov/spdx_ai.py`): same rules as the ML-BOM reader; the `@context` is compared as text and
+  never fetched, `validated` stays `None`, and no `ai_*` text or assessment field is read without an owner decision.
 - ML-BOM reader (`packages/aigov/mlbom.py`): pure, allow-listed metadata from an operator-supplied document; never
   keep model-card text, never store the document, never fetch. `ai_document_revisions` and
   `ai_framework_link_reviews` are append-only. A retrieval check is never worded as a read. A link review is one

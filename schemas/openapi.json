@@ -1608,7 +1608,7 @@
    },
    "MlBomIn": {
     "additionalProperties": false,
-    "description": "An operator-supplied CycloneDX JSON document. Only its machine-learning components are read.",
+    "description": "An operator-supplied CycloneDX JSON document (ML-BOM route) or SPDX 3.0.1 JSON-LD document (SPDX AI route).\nOnly its machine-learning components or AI and dataset packages are read.",
     "properties": {
      "data_label": {
       "enum": [
@@ -5649,6 +5649,46 @@
      }
     },
     "summary": "Ml Bom Import",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
+  "/api/v1/ai/supply-chain/spdx-ai": {
+   "post": {
+    "description": "Record the AI and dataset packages an operator-supplied SPDX 3.0.1 JSON-LD document lists. Each is pending and\nits digest is the document's statement. The document is not validated against the schema and is not stored.",
+    "operationId": "spdx_ai_import_api_v1_ai_supply_chain_spdx_ai_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MlBomIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Spdx Ai Import",
     "tags": [
      "ai-data-security"
     ]

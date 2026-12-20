@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import ValidationError
 
 from apps.api.deps import ApiError, Ctx, get_ctx, paginate
-from packages.aigov import datasec, mlbom, service, supply
+from packages.aigov import datasec, mlbom, service, spdx_ai, supply
 from packages.aigov.contracts import (
     AiReviewDecision,
     ComponentApproval,
@@ -131,6 +131,25 @@ def ml_bom_import(body: MlBomIn, ctx: Ctx = Depends(get_ctx, scope="function")):
         components = ComponentImport.model_validate({"data_label": body.data_label, "components": read.pop("components")})
     except ValidationError:
         raise ApiError(422, "not_an_ml_bom", "A component in the document does not fit the component record.") from None
+    return {"recorded": supply.import_components(ctx.conn, ctx.tenant_id, ctx.user_id, components), **read}
+
+
+@router.post("/ai/supply-chain/spdx-ai", status_code=201)
+def spdx_ai_import(body: MlBomIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Record the AI and dataset packages an operator-supplied SPDX 3.0.1 JSON-LD document lists. Each is pending and
+    its digest is the document's statement. The document is not validated against the schema and is not stored."""
+    ctx.require("ai.inventory.write")
+    try:
+        read = spdx_ai.read(body.document)
+    except SbomError as e:
+        raise ApiError(422, "not_an_spdx_ai_document", str(e)) from None
+    if not read["components"]:
+        raise ApiError(422, "nothing_usable", "The document lists no AI or dataset package that can be recorded.",
+                       details={"rejected": read["rejected"], "ignored_not_ai": read["ignored_not_ai"]})
+    try:
+        components = ComponentImport.model_validate({"data_label": body.data_label, "components": read.pop("components")})
+    except ValidationError:
+        raise ApiError(422, "not_an_spdx_ai_document", "A package in the document does not fit the component record.") from None
     return {"recorded": supply.import_components(ctx.conn, ctx.tenant_id, ctx.user_id, components), **read}
 
 

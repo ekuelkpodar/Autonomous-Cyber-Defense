@@ -105,7 +105,7 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 Continue at the first unmet criterion, in this order. Verify the working tree first; do not re-create anything above.
 
 1. Done: structured claim check for the assistant (`packages/agents/retrieval.py::check_facts`, `conflicts_of`;
-   output schema `agent-result-1.1`). ML-BOM reading (`mlbom.py`) and document access history (migration 0027) done; SPDX 3 AI profile not read.
+   output schema `agent-result-1.1`). ML-BOM reading (`mlbom.py`) and document access history (migration 0027) done; SPDX 3.0.1 AI profile read (`spdx_ai.py`, progress 39), not validated against the schema.
 2. M5 done for declared records: graph projection 3.4 and ontology module `ai` (mapping 1.3); snapshots, as-of
    view, comparison and what-if (`packages/aigov/whatif.py`, migration 0025). Grant history done (migration 0026, `ai_delegation_revisions`;
    agents, tools and identities are still updated in place). Open in M5: observed-use edges, cloud resource

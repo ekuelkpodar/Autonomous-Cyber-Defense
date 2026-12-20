@@ -231,7 +231,8 @@ class ComponentImport(Strict):
 
 
 class MlBomIn(Strict):
-    """An operator-supplied CycloneDX JSON document. Only its machine-learning components are read."""
+    """An operator-supplied CycloneDX JSON document (ML-BOM route) or SPDX 3.0.1 JSON-LD document (SPDX AI route).
+    Only its machine-learning components or AI and dataset packages are read."""
     data_label: Label
     document: dict[str, Any]
 
