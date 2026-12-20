@@ -2671,6 +2671,23 @@
     "title": "ScenarioCreate",
     "type": "object"
    },
+   "SnapshotIn": {
+    "additionalProperties": false,
+    "properties": {
+     "label": {
+      "maxLength": 100,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+      "title": "Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "label"
+    ],
+    "title": "SnapshotIn",
+    "type": "object"
+   },
    "TelemetryImport": {
     "additionalProperties": false,
     "description": "Text of one exported sensor file plus the operator's map from addresses or agent names to assets.",
@@ -2868,6 +2885,72 @@
      "type"
     ],
     "title": "ValidationError",
+    "type": "object"
+   },
+   "WhatIfIn": {
+    "additionalProperties": false,
+    "properties": {
+     "at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
+     },
+     "scenario": {
+      "$ref": "#/components/schemas/WhatIfScenario"
+     },
+     "snapshot_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Snapshot Id"
+     }
+    },
+    "required": [
+     "scenario"
+    ],
+    "title": "WhatIfIn",
+    "type": "object"
+   },
+   "WhatIfScenario": {
+    "additionalProperties": false,
+    "properties": {
+     "kind": {
+      "enum": [
+       "paused_agent",
+       "revoked_delegation",
+       "identity_unavailable",
+       "destination_unavailable",
+       "tool_unavailable",
+       "stale_retrieval_index"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "ref": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Ref",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "ref"
+    ],
+    "title": "WhatIfScenario",
     "type": "object"
    }
   }
@@ -3681,6 +3764,55 @@
     "summary": "Revoke",
     "tags": [
      "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/dependencies": {
+   "get": {
+    "description": "The declared AI inventory now, or as a retained snapshot held it. With ``as_of`` and no snapshot the answer\nis \"not available\" with the reason; nothing is reconstructed.",
+    "operationId": "dependencies_api_v1_ai_dependencies_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "as_of",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "As Of"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Dependencies",
+    "tags": [
+     "ai-resilience"
     ]
    }
   },
@@ -4702,6 +4834,246 @@
     "summary": "Get Run",
     "tags": [
      "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/simulations": {
+   "get": {
+    "operationId": "list_simulations_api_v1_ai_simulations_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Simulations",
+    "tags": [
+     "ai-resilience"
+    ]
+   },
+   "post": {
+    "description": "One what-if on declared records. It is stored with its snapshot digest and model version; it pauses,\nrevokes and changes nothing.",
+    "operationId": "simulate_api_v1_ai_simulations_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WhatIfIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Simulate",
+    "tags": [
+     "ai-resilience"
+    ]
+   }
+  },
+  "/api/v1/ai/snapshots": {
+   "get": {
+    "operationId": "list_snapshots_api_v1_ai_snapshots_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Snapshots",
+    "tags": [
+     "ai-resilience"
+    ]
+   },
+   "post": {
+    "operationId": "retain_snapshot_api_v1_ai_snapshots_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SnapshotIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Retain Snapshot",
+    "tags": [
+     "ai-resilience"
+    ]
+   }
+  },
+  "/api/v1/ai/snapshots/compare": {
+   "get": {
+    "operationId": "compare_snapshots_api_v1_ai_snapshots_compare_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "a",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "A",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "b",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "B",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Compare Snapshots",
+    "tags": [
+     "ai-resilience"
     ]
    }
   },

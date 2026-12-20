@@ -4,7 +4,7 @@ import { api } from "./api";
 import { Async, KV, Label, Page, State, Table, short, useAction, useFetch, useSession, when } from "./ui";
 
 type P = { me: Me; arg?: string };
-const TABS: [string, string][] = [["runs", "Runs"], ["decisions", "Decisions"], ["reviews", "Reviews"], ["rules", "Rules (shadow)"], ["baselines", "Usual ranges"], ["inventory", "Agents and tools"], ["data", "Documents, memory, components"], ["coverage", "Coverage"]];
+const TABS: [string, string][] = [["runs", "Runs"], ["decisions", "Decisions"], ["reviews", "Reviews"], ["rules", "Rules (shadow)"], ["baselines", "Usual ranges"], ["inventory", "Agents and tools"], ["data", "Documents, memory, components"], ["whatif", "What-if"], ["coverage", "Coverage"]];
 const KIND: Record<string, string> = { reported: "Reported", observed: "Observed", decided: "Decided here", local_effect: "Demo tool", reviewed: "Reviewed" };
 const refs = (d: any) => [d.action, d.tool_ref && `tool ${d.tool_ref}`, d.resource_ref && `record ${d.resource_ref}`, d.destination_ref && `to ${d.destination_ref}`].filter(Boolean).join(" · ");
 
@@ -29,6 +29,7 @@ export function AiActivity({ me }: P) {
       {tab === "baselines" && <Baselines />}
       {tab === "inventory" && <Inventory />}
       {tab === "data" && <DataSecurity />}
+      {tab === "whatif" && <WhatIf me={me} />}
       {tab === "coverage" && <Coverage />}
     </Page>
   );
@@ -386,6 +387,112 @@ function DataSecurity() {
           ]} />
         </div>
       )}</Async>
+    </>
+  );
+}
+
+const SCENARIOS: [string, string, string][] = [
+  ["paused_agent", "An agent is paused", "agents"], ["revoked_delegation", "A delegation is revoked", "delegations"],
+  ["identity_unavailable", "An identity is unavailable", "identities"], ["destination_unavailable", "A destination is unavailable", "destinations"],
+  ["tool_unavailable", "A tool is unavailable", "tools"],
+];
+const TASK_STATE: Record<string, string> = { met: "Still met", degraded: "Met with less", unmet: "No usable delegation", unmet_in_baseline: "Already unmet before" };
+
+/** What-if on the declared inventory, and the snapshots a person chose to keep. Nothing here pauses or revokes anything. */
+function WhatIf({ me }: { me: Me }) {
+  const dep = useFetch("/ai/dependencies");
+  const snaps = useFetch("/ai/snapshots?limit=50");
+  const act = useAction();
+  const [kind, setKind] = useState("paused_agent");
+  const [ref, setRef] = useState("");
+  const [snap, setSnap] = useState("");
+  const [label, setLabel] = useState("");
+  const [out, setOut] = useState<any>(null);
+  const [cmp, setCmp] = useState<any>(null);
+  const can = me.user.role === "analyst" || me.user.role === "tenant_admin";
+  const group = SCENARIOS.find(([k]) => k === kind)![2];
+  const run = () => act.run(async () => {
+    setOut(await api("/ai/simulations", { method: "POST", body: { scenario: { kind, ref }, ...(snap ? { snapshot_id: snap } : {}) } }));
+    return "Recorded. Nothing was paused, revoked or changed.";
+  });
+  const keep = () => act.run(async () => {
+    await api("/ai/snapshots", { method: "POST", body: { label } });
+    setLabel(""); snaps.reload();
+    return "Snapshot kept.";
+  });
+  const compare = (items: any[]) => act.run(async () => {
+    setCmp(await api(`/ai/snapshots/compare?a=${items[1].id}&b=${items[0].id}`));
+  });
+  return (
+    <>
+      <p className="muted">A what-if takes one record away from the declared inventory and shows which recorded tasks would have no usable delegation left.
+        It is not a prediction and nothing is measured. Reachability, recovery time and the effect on a business service are not known here.</p>
+      {act.status}
+      <Async q={dep}>{(d) => (
+        <section className="card">
+          <h3>Scenario</h3>
+          <div className="row">
+            <label>What happens <select data-testid="whatif-kind" value={kind} onChange={(e) => { setKind(e.target.value); setRef(""); }}>
+              {SCENARIOS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+            <label>Which one <select data-testid="whatif-ref" value={ref} onChange={(e) => setRef(e.target.value)}>
+              <option value="">Choose…</option>
+              {(d.content?.[group] ?? []).map((r: any) => <option key={r.ref} value={r.ref}>{r.ref}</option>)}</select></label>
+            <label>On <select data-testid="whatif-snapshot" value={snap} onChange={(e) => setSnap(e.target.value)}>
+              <option value="">the inventory as it is now</option>
+              {(snaps.data?.items ?? []).map((s: any) => <option key={s.id} value={s.id}>snapshot “{s.label}” ({when(s.taken_at)})</option>)}</select></label>
+            <button className="primary" data-testid="whatif-run" disabled={!can || !ref || act.busy} onClick={run}>Run what-if</button>
+          </div>
+          {!can && <p className="muted small">Running a what-if needs the analyst role.</p>}
+        </section>
+      )}</Async>
+      {out && (
+        <section className="card" data-testid="whatif-result">
+          <h3>Result <span className="tag">what-if, not a prediction</span></h3>
+          <KV items={[
+            ["Usable delegations", `${out.baseline.usable_delegations} before, ${out.scenario_result.usable_delegations} after (of ${out.baseline.delegations})`],
+            ["Tasks", `${out.scenario_result.tasks.unmet} with no usable delegation, ${out.scenario_result.tasks.degraded} met with less, ${out.scenario_result.tasks.met} unchanged`],
+            ["Estimated recovery", "Unknown: no recovery time is recorded"],
+            ["Services on assets hosting affected agents", `${out.services_supported_by_assets_hosting_affected_agents.count} (${out.services_supported_by_assets_hosting_affected_agents.services.join(", ") || "none"}); effect on them unknown`],
+            ["Input", `${out.snapshot_version}, digest ${short(out.snapshot_digest)}; model ${out.model_version}; no random draws`],
+          ]} />
+          <Table caption="Recorded tasks" rows={out.tasks} cols={[
+            { h: "Task", r: (t: any) => t.task },
+            { h: "After", r: (t: any) => <span data-testid={`whatif-task-${t.state}`}>{TASK_STATE[t.state] ?? t.state}</span> },
+            { h: "Usable delegations", r: (t: any) => `${t.usable_before} → ${t.usable_after}` },
+            { h: "Lost", r: (t: any) => [...t.lost_delegations, ...t.lost_tools.map((x: string) => `tool ${x}`), ...t.lost_destinations.map((x: string) => `destination ${x}`)].join(", ") || "—" },
+          ]} />
+          <h4>Not known</h4>
+          <ul className="small">{out.unknowns.map((u: string, i: number) => <li key={i}>{u}</li>)}</ul>
+        </section>
+      )}
+      <section className="card">
+        <h3>Kept snapshots</h3>
+        <p className="muted small">A snapshot is kept only when someone asks. Without one, an earlier state cannot be shown: inventory records are updated in place.</p>
+        {can && <div className="row">
+          <label>Label <input data-testid="snapshot-label" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={100} /></label>
+          <button data-testid="snapshot-keep" disabled={!label.trim() || act.busy} onClick={keep}>Keep a snapshot of the inventory now</button>
+        </div>}
+        <Async q={snaps} empty="No snapshot has been kept.">{(d) => (
+          <>
+            <Table caption="Snapshots" rows={d.items} cols={[
+              { h: "Label", r: (s: any) => s.label }, { h: "Taken", r: (s: any) => when(s.taken_at) },
+              { h: "Agents / delegations / tools", r: (s: any) => `${s.counts.agents} / ${s.counts.delegations} / ${s.counts.tools}` },
+              { h: "Digest", r: (s: any) => <code>{short(s.digest)}</code> },
+            ]} />
+            {d.items.length >= 2 && <button data-testid="snapshot-compare" disabled={act.busy} onClick={() => compare(d.items)}>Compare the two newest</button>}
+          </>
+        )}</Async>
+        {cmp && (
+          <div data-testid="snapshot-diff">
+            <p>“{cmp.a.label}” → “{cmp.b.label}”: {cmp.identical ? "identical." : "they differ."} <span className="muted small">{cmp.note}</span></p>
+            {!cmp.identical && <ul className="small">{Object.entries(cmp.differences).flatMap(([k, v]: [string, any]) => [
+              ...v.added.map((r: string) => <li key={`${k}+${r}`}>{k}: {r} added</li>),
+              ...v.removed.map((r: string) => <li key={`${k}-${r}`}>{k}: {r} removed</li>),
+              ...v.changed.map((c: any) => <li key={`${k}~${c.ref}`}>{k}: {c.ref} changed ({c.fields.join(", ")})</li>),
+            ])}</ul>}
+          </div>
+        )}
+      </section>
     </>
   );
 }

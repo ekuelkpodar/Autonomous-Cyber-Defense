@@ -144,3 +144,8 @@
 - AI inventory in the graph and RDF view: agents, tools, destinations and delegations only, every edge declared
   (`asserted`, `core:Declared`), tenant-wide owner (`NULL::uuid`). Never project a run, event, decision, purpose,
   prompt or manifest digest, and never let a decision read the graph.
+- AI what-if (`packages/aigov/whatif.py`): pure and deterministic over a snapshot of declared records; keep
+  recovery, reachability and service impact reported as unknown, refuse what is not modelled, and never word a
+  result as a prediction. `ai_snapshots` and `ai_simulations` are append-only; a snapshot is taken only on a
+  person's request and never automatically; a changed rule needs a new `MODEL_VERSION`, a changed query a new
+  `AI_SNAPSHOT_VERSION`.

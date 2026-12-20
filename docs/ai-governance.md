@@ -336,3 +336,33 @@ Every one is a declaration (`asserted`, `core:Declared`), never an observation: 
 called, and nothing was thereby sent. Nodes carry identifiers, states and limits only: no purpose, task, prompt,
 manifest digest or model field. Runs, events and decisions are not projected. A decision never reads the graph;
 it reads PostgreSQL, so a late projection cannot grant anything. Inventory changes queue a whole-tenant projection.
+
+## Snapshots, as-of views and what-if
+
+Inventory records are updated in place, so an earlier state exists only if someone kept it.
+
+| Route | What it does |
+|---|---|
+| `GET /ai/dependencies` | the declared inventory now (agents, tools, destinations, delegations, the identities they name, services on the agents' assets), its digest, and how many graph projections are waiting |
+| `GET /ai/dependencies?as_of=` | the newest kept snapshot at or before that time, with a note that changes between the two are not recorded; with none, `available: false` and the reason. Nothing is reconstructed |
+| `POST /ai/snapshots`, `GET /ai/snapshots` | keep a labelled snapshot (analyst; at most 50 per tenant; never replaced) and list them |
+| `GET /ai/snapshots/compare?a=&b=` | added, removed and changed records by reference |
+| `POST /ai/simulations`, `GET /ai/simulations` | one what-if, stored with snapshot version and digest, model version and the moment judged |
+
+A what-if (`ai-whatif-1.0`) removes one record and applies the same rules to both states:
+
+- a delegation rests on its agent (active, approved), the agent's identity and the delegator identity when named
+  (active), and the delegation it narrows; it must be inside its validity and not revoked;
+- a task is met while one delegation recorded for it is usable; it is "met with less" when a tool or destination
+  it had is no longer available; a cycle of delegations is unusable and reported as such.
+
+Scenarios: paused agent, revoked delegation, unavailable identity, unavailable destination, unavailable tool.
+"Stale retrieval index" is refused as not modelled: no index is recorded.
+
+Hand-calculated cases in `tests/test_ai_whatif.py`: chain, diamond (shared parent and shared service counted
+once), cycle, isolated agent, redundant pair, direction of the chain.
+
+What a result does not say: it is not a prediction and has no probability. Reachability is unknown; recovery
+time is unknown (`estimated_recovery: null`); the effect on a business service is unknown, because no record says
+a service depends on an agent (services are listed only when an asset hosting an affected agent supports them).
+A run pauses, revokes and changes nothing, and no approval of one authorizes an action.

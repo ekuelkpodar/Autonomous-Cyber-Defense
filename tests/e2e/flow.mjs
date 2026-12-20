@@ -389,6 +389,17 @@ try {
   await page.getByRole("tab", { name: "Usual ranges" }).click();
   await page.getByTestId("baseline-dispatch-assistant").getByText("Not enough history").first().waitFor();
   await page.getByText(/It is not an alert, a risk score or evidence of misuse/).waitFor();
+  await page.getByRole("tab", { name: "What-if" }).click();
+  await page.getByTestId("snapshot-label").fill("e2e before");
+  await page.getByTestId("snapshot-keep").click();
+  await page.getByText("Snapshot kept.").waitFor();
+  await page.getByTestId("whatif-ref").selectOption("dispatch-assistant");
+  await page.getByTestId("whatif-run").click();
+  await page.getByTestId("whatif-result").getByText("what-if, not a prediction").waitFor();
+  await page.getByTestId("whatif-result").getByText("No usable delegation").first().waitFor();
+  await page.getByTestId("whatif-result").getByText(/Unknown: no recovery time is recorded/).waitFor();
+  await page.getByText("Recorded. Nothing was paused, revoked or changed.").waitFor();
+  await shot("12-ai-what-if");
   await page.getByRole("tab", { name: "Reviews" }).click();
   await page.getByText("Needs an approver").waitFor();
 

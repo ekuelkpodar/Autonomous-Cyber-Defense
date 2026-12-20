@@ -1,0 +1,76 @@
+"""AI inventory over time: the dependency view, retained snapshots, their comparison and what-if runs.
+
+Everything here reads declared records. A what-if stores its own run and changes nothing else.
+"""
+import uuid
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import AwareDatetime
+
+from apps.api.deps import ApiError, Ctx, get_ctx, paginate
+from packages.aigov import service, whatif
+from packages.aigov.contracts import SnapshotIn, WhatIfIn
+from packages.core.db import plain, scalar
+
+router = APIRouter(tags=["ai-resilience"])
+
+
+def _run(fn, *a, **kw):
+    try:
+        return plain(fn(*a, **kw))
+    except service.AiError as e:
+        raise ApiError(e.status, e.code, e.message) from None
+
+
+@router.get("/ai/dependencies")
+def dependencies(ctx: Ctx = Depends(get_ctx, scope="function"), as_of: AwareDatetime | None = Query(default=None)):
+    """The declared AI inventory now, or as a retained snapshot held it. With ``as_of`` and no snapshot the answer
+    is "not available" with the reason; nothing is reconstructed."""
+    ctx.require("tenant.read")
+    out = _run(whatif.as_of, ctx.conn, as_of)
+    waiting = scalar(ctx.conn, "SELECT count(*) FROM outbox WHERE topic = 'graph.project' AND status = 'pending'")
+    return {**out, "max_records_per_kind": whatif.MAX_RECORDS,
+            "graph_projection": {"pending_messages": waiting,
+                                 "note": "This view is read from PostgreSQL. The graph may lag by the pending messages; "
+                                         "no decision reads the graph."}}
+
+
+@router.post("/ai/snapshots", status_code=201)
+def retain_snapshot(body: SnapshotIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("ai.inventory.write")
+    return _run(whatif.retain, ctx.conn, ctx.tenant_id, ctx.user_id, body.label)
+
+
+@router.get("/ai/snapshots")
+def list_snapshots(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None):
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, """SELECT id, created_at, label, snapshot_version, digest, counts, taken_at, taken_by
+                                 FROM ai_snapshots WHERE true""", {}, limit, cursor)
+
+
+@router.get("/ai/snapshots/compare")
+def compare_snapshots(a: uuid.UUID, b: uuid.UUID, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("tenant.read")
+    left, right = _run(whatif.stored, ctx.conn, str(a)), _run(whatif.stored, ctx.conn, str(b))
+    head = lambda s: {k: s[k] for k in ("id", "label", "digest", "taken_at", "counts")}   # noqa: E731
+    return {"a": head(left), "b": head(right), "identical": left["digest"] == right["digest"],
+            "differences": whatif.diff(left["content"], right["content"]),
+            "note": "Two retained states are compared by reference. What happened between them, and when, is not recorded."}
+
+
+@router.post("/ai/simulations", status_code=201)
+def simulate(body: WhatIfIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """One what-if on declared records. It is stored with its snapshot digest and model version; it pauses,
+    revokes and changes nothing."""
+    ctx.require("ai.propose")
+    return _run(whatif.run, ctx.conn, ctx.tenant_id, ctx.user_id, body.scenario.model_dump(),
+                str(body.snapshot_id) if body.snapshot_id else None, body.at, datetime.now(UTC))
+
+
+@router.get("/ai/simulations")
+def list_simulations(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None):
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, """SELECT id, created_at, snapshot_id, snapshot_version, snapshot_digest, model_version, scenario,
+                                        evaluated_at, result->'scenario_result' AS summary, requested_by
+                                 FROM ai_simulations WHERE true""", {}, limit, cursor)

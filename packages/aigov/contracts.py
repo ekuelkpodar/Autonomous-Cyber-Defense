@@ -3,6 +3,7 @@
 Everything a caller sends is a claim. Tenant, collector, ingestion time, classification, destination status
 and the applicable policy are set or resolved by the server and are not fields here.
 """
+import uuid
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, Field, StringConstraints, field_validator
@@ -233,3 +234,19 @@ class ComponentApproval(Strict):
     decision: Literal["approve", "revoke"]
     digest_sha256: Sha
     expected_version: int = Field(ge=1)
+
+
+class WhatIfScenario(Strict):
+    kind: Literal["paused_agent", "revoked_delegation", "identity_unavailable", "destination_unavailable", "tool_unavailable",
+                  "stale_retrieval_index"]
+    ref: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+
+
+class WhatIfIn(Strict):
+    scenario: WhatIfScenario
+    snapshot_id: uuid.UUID | None = None
+    at: AwareDatetime | None = None      # the moment validity is judged at; defaults to the snapshot's time, or now
+
+
+class SnapshotIn(Strict):
+    label: Annotated[str, StringConstraints(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._-]*$")]

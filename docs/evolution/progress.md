@@ -498,3 +498,11 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Verified: lint passed; 396 tests passed, none failed or skipped; security 93 passed; ontology check 60 checks, none
   failed; end-to-end passed.
 - Not projected: runs, events, decisions, documents, memory, components, model versions, MCP servers, cloud resources.
+
+## 28. AI snapshots, as-of views and what-if (2026-12-20)
+
+- Migration 0025: `ai_snapshots`, `ai_simulations` (append-only, RLS). `packages/aigov/whatif.py`, routes in
+  `apps/api/routes/ai_graph.py`, a What-if tab on the AI activity page.
+- Five scenarios on declared records, baseline and scenario on the same snapshot; six hand-calculated cases.
+- Not modelled and said so: stale retrieval index, provider outage beyond one destination, recovery times,
+  reachability, service impact, probabilities. No seeded trials: nobody supplied probabilities, so none are used.

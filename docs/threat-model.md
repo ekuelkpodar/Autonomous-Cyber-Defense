@@ -172,6 +172,13 @@ not signed; classifications and destination states are the tenant's statements a
 content; a component digest is the importer's statement and no artifact is held to check it; retrieval checks serve no
 content, so a runtime that reads a document without asking is not stopped; there is no rate limit specific to these routes and no measurement of them under load.
 
+AI inventory in the graph, snapshots and what-if: the projection and the RDF view carry identifiers, states and
+limits only, every edge as a declaration; decisions read PostgreSQL, so a stale or tampered projection grants
+nothing. A snapshot holds the same metadata, is kept only on request (at most 50), is append-only and is checked
+against its digest before use. A what-if is deterministic, stores its own run and changes nothing else. Not
+addressed: a kept snapshot is as correct as the inventory was when taken; changes between snapshots are not
+recorded; a what-if result can be mistaken for a forecast by a reader who skips its stated unknowns.
+
 ## Cross-cutting gaps (not yet addressed)
 
 - No TLS termination, encryption at rest, secret manager integration or network egress restriction:

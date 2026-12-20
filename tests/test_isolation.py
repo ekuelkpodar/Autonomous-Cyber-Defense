@@ -13,7 +13,7 @@ pytestmark = pytest.mark.security
 
 LISTS = ["/assets", "/findings", "/events", "/alerts", "/incidents", "/evidence", "/plans", "/imports",
          "/quarantine", "/risk/assessments", "/graph/nodes", "/controls", "/obligations",
-         "/ai/assets", "/ai/tools", "/ai/delegations", "/ai/destinations", "/ai/documents", "/ai/memory", "/ai/retrieval/checks", "/ai/runs", "/ai/decisions", "/ai/reviews"]
+         "/ai/assets", "/ai/tools", "/ai/delegations", "/ai/destinations", "/ai/documents", "/ai/snapshots", "/ai/simulations", "/ai/memory", "/ai/retrieval/checks", "/ai/runs", "/ai/decisions", "/ai/reviews"]
 
 
 def _incident(t):
