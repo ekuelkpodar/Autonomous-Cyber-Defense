@@ -164,7 +164,8 @@
   `ai_framework_link_reviews` are append-only. A retrieval check is never worded as a read. A link review is one
   person's opinion for one catalog version: never word it as evidence, verification or conformance.
 - Framework references (`frameworks.py`): identifiers and titles only, and only ones read from the publisher's page
-  (record the date). Every rule link stays `proposed` until a person reviews it; never word anything as conformance.
+  (record the date). The ATLAS list in `fixtures/public/atlas` is derived (ids and names, no descriptions): regenerate it from the
+  publisher's file and update both hashes together, and never map an event or alert to an ATLAS technique without an owner decision. Every rule link stays `proposed` until a person reviews it; never word anything as conformance.
 - Sector profiles (`sectors.py`): an exercise calls existing services only (no new write path, one actor) and is
   `exercised` only when a test runs the exercise with synthetic records; otherwise
   `template`. No real facility data. Integration contracts (`integrations.py`) are proposals, off by default: an

@@ -113,7 +113,7 @@ Continue at the first unmet criterion, in this order. Verify the working tree fi
    assumptions), stale-index scenario (no index record exists).
 3. M6 done for the registry, references, profiles and contracts (`specialists.py`, `frameworks.py`, `sectors.py`,
    `integrations.py`, tests `test_ai_specialists.py`, `test_ai_frameworks.py`, `test_ai_sectors.py`,
-   `test_ai_integrations.py`). Console reorganised into twelve views with a command center (`overview.py`). Sector exercises: all sixteen run by tests (progress 37). Open in M6: the thin views named in the guide's "Console views" table. CSF 2.0 functions and categories and ATLAS 5.6.0 tactics are loaded (catalog `ai-frameworks-2026.12.2`); ATLAS techniques are not.
+   `test_ai_integrations.py`). Console reorganised into twelve views with a command center (`overview.py`). Sector exercises: all sixteen run by tests (progress 37). Open in M6: the thin views named in the guide's "Console views" table. CSF 2.0 functions and categories and ATLAS 5.6.0 tactics are loaded (catalog `ai-frameworks-2026.12.2`); ATLAS 5.6.0 techniques are loaded as identifiers and names (catalog `ai-frameworks-2026.12.3`, progress 40).
 4. M7 done as far as it can be here: all 25 migrations applied to an empty database (version 0025, 65 tables, 55
    with forced row-level security); `scripts/ai_perf.py` measured (see the guide: the 100 ms p95 target is met except with 8 threads in one process); subcapability table reviewed, every row fixture-only
    or planned. The slow concurrent result was the single Python process: with 8 worker processes p95 is 41 to 61 ms; the

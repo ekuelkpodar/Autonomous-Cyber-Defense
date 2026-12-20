@@ -373,7 +373,7 @@ the test happens to have them open.
 | Framework reference identifiers with proposed rule links; a person can accept or reject a link per tenant (`POST /ai/frameworks/links/review`, append-only, tied to the catalog version) | fixture-only; a review is an opinion, no link has evidence | `tests/test_ai_frameworks.py` |
 | Sector profiles: 3 of 16 exercised with synthetic records | fixture-only; 13 are templates | `tests/test_ai_sectors.py` |
 | Integration contracts (5 proposed, unconfirmed) with fixture adapters; inert proposal export | fixture-only; off by default | `tests/test_ai_integrations.py` |
-| NIST CSF 2.0 functions and categories; MITRE ATLAS 5.6.0 tactics (identifiers and names, read from the publishers on 2026-12-20) | fixture-only; no subcategories, no ATLAS techniques, nothing linked to ATLAS | `tests/test_ai_frameworks.py` |
+| NIST CSF 2.0 functions and categories; MITRE ATLAS 5.6.0 tactics, techniques and sub-techniques (identifiers and names, read from the publishers on 2026-12-20) | fixture-only; no CSF subcategories; no ATLAS descriptions, mitigations or case studies; six proposed links to ATLAS, none reviewed | `tests/test_ai_frameworks.py` |
 | Contract confirmed by another system | planned | none |
 
 Test names are abbreviated; see `tests/test_ai_governance.py`.
@@ -506,8 +506,14 @@ network or tool, no call to another specialist, no retry. A result is a suggesti
 `GET /ai/frameworks` (`packages/aigov/frameworks.py`). Identifiers and titles only, read from the publisher's page on
 2026-12-20: OWASP Top 10 for LLM Applications 2025, OWASP Top 10 For Agentic Applications 2026, and the four function
 names of NIST AI RMF 1.0; the six functions and 22 categories of NIST CSF 2.0 (from the text of NIST CSWP 29, no
-subcategories); and the sixteen tactics of MITRE ATLAS 5.6.0 (from the publisher's data file, which marks itself
-deprecated; technique names were not confirmed and are not listed, and nothing is linked to ATLAS). ATT&CK and
+subcategories); and the sixteen tactics and 170 techniques and sub-techniques of MITRE ATLAS 5.6.0 (catalog
+`ai-frameworks-2026.12.3`). The ATLAS list is `fixtures/public/atlas/atlas_identifiers.json`, derived from the
+publisher's data file: identifiers, names, tactic membership and parent technique only, with both hashes and the
+Apache-2.0 licence recorded in `SNAPSHOT.json`. Descriptions, the 35 mitigations and the case studies are not
+loaded, and the source file marks itself deprecated, so a newer release may differ. Six rules have a proposed link
+to an ATLAS technique. Those links relate a rule to a technique by the maintainers' reading; no AI event, decision
+or alert is mapped to a technique, and nothing says a technique was observed. Because the catalog version changed,
+a link review made for `2026.12.2` is shown as an earlier review and the link is proposed again. ATT&CK and
 D3FEND are the already loaded reference subsets. Every link from an AI rule to an item is the maintainers'
 proposal. A person with the review permission can accept or reject a link for their tenant; that is an opinion
 tied to the catalog version, with no evidence attached, and `verified_links` stays 0.

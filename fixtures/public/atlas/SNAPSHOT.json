@@ -1,0 +1,11 @@
+{
+  "source_id": "mitre-atlas",
+  "source_url": "https://raw.githubusercontent.com/mitre-atlas/atlas-data/main/dist/ATLAS.yaml",
+  "file": "atlas_identifiers.json",
+  "retrieved_at": "2026-12-20T11:24:00Z",
+  "sha256": "598811c6dc5f4f4cf05c8342756a6851fe0fcb88d18ade034eb01d97db50d5b5",
+  "source_sha256": "c9c23971d0db07e2782423d795a20e78d5c2c9bcdc78fc67e24530657daaec41",
+  "classification": "public",
+  "license": "Apache License, Version 2.0 (the repository's LICENSE file, copyright 2021-2026 MITRE), read at retrieval. Identifiers and names are reproduced with attribution to MITRE ATLAS.",
+  "note": "DERIVED: identifiers, names, tactic membership and parent technique of the 16 tactics and 170 techniques and sub-techniques in ATLAS 5.6.0. Descriptions, mitigations (35) and case studies are not included. The source file states that this version of the data is deprecated and no longer updated, so a newer release may differ. 'sha256' is of the derived file, 'source_sha256' of the file it was derived from."
+}

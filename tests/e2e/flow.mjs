@@ -437,7 +437,7 @@ try {
   await page.getByTestId("sector-healthcare").getByText("Exercised by a test").waitFor();
   await page.getByTestId("sector-dams").getByText("Exercised by a test").waitFor();
   await page.getByRole("tab", { name: "Threat references" }).click();
-  await page.getByTestId("frameworks-note").getByText(/Reviewed by a person: 0 of 17\. Verified with evidence: 0\./).waitFor();
+  await page.getByTestId("frameworks-note").getByText(/Reviewed by a person: 0 of 23\. Verified with evidence: 0\./).waitFor();
   await page.getByText("Reviewing a link needs the approver role.").waitFor();
   await shot("13-ai-reference");
   await page.getByRole("tab", { name: "Cloud and collectors" }).click();
@@ -530,7 +530,7 @@ try {
   await page.getByRole("button", { name: "Accept the link AI-04 to LLM02:2025" }).click();
   await page.getByText(/it is not evidence and changes no rule/).waitFor();
   await page.getByTestId("link-AI-04-LLM02:2025").getByText("Accepted by a reviewer").waitFor();
-  await page.getByTestId("frameworks-note").getByText(/Reviewed by a person: 1 of 17\. Verified with evidence: 0\./).waitFor();
+  await page.getByTestId("frameworks-note").getByText(/Reviewed by a person: 1 of 23\. Verified with evidence: 0\./).waitFor();
   await signIn(cfg.b, "analyst");
   await nav("AI activity");
   await page.getByTestId("ai-attention").getByText("No collector has sent an event").waitFor();

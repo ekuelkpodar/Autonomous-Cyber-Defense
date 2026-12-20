@@ -610,3 +610,12 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Not a validator (`validated: None`). Example document synthetic; passed the publisher's schema in a one-off check
   outside the repository. No document from a real SPDX tool was read. No console form for either reader.
 - Tests: `tests/test_ai_spdx_ai.py` (4).
+
+## 40. MITRE ATLAS techniques (2026-12-20)
+
+- `fixtures/public/atlas/`: identifiers, names, tactic membership and parent of the 170 techniques and sub-techniques of
+  ATLAS 5.6.0, derived from the publisher's data file (Apache-2.0; hashes of source and derived file recorded).
+  No descriptions, mitigations or case studies. The source marks itself deprecated.
+- Catalog `ai-frameworks-2026.12.3`: six proposed links from AI rules to ATLAS techniques (23 links in all), none
+  reviewed. Earlier link reviews are shown as made for the previous catalog version.
+- Nothing maps an event, decision or alert to an ATLAS technique.

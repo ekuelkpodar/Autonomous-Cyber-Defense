@@ -4,6 +4,8 @@ Identifiers and titles only: no framework text is bundled. A framework whose ide
 publisher's page is listed with its source and no items. Every link below is PROPOSED: the maintainers' reading,
 reviewed by nobody, backed by no evidence. Nothing here states or implies conformance or certification.
 """
+import json
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Connection
@@ -12,7 +14,16 @@ from packages.aigov import rules
 from packages.core.audit import audit
 from packages.core.db import execute, rows
 
-FRAMEWORKS_VERSION = "ai-frameworks-2026.12.2"
+FRAMEWORKS_VERSION = "ai-frameworks-2026.12.3"
+_ATLAS_DIR = Path(__file__).resolve().parents[2] / "fixtures/public/atlas"
+_ATLAS_META = json.loads((_ATLAS_DIR / "SNAPSHOT.json").read_text())
+_ATLAS = json.loads((_ATLAS_DIR / _ATLAS_META["file"]).read_text())
+_ATLAS_NAMES = {t["id"]: t["name"] for t in _ATLAS["techniques"]}
+# A sub-technique's own name is often one word ("Memory", "Indirect"), so it is shown after its parent's.
+_ATLAS_TECHNIQUES = tuple((t["id"], f"{_ATLAS_NAMES[t['specializes']]}: {t['name']}" if t["specializes"] else t["name"])
+                          for t in _ATLAS["techniques"])
+ATLAS_DETAIL = {t["id"]: {"kind": "sub-technique" if t["specializes"] else "technique", "tactics": t["tactics"],
+                          "specializes": t["specializes"]} for t in _ATLAS["techniques"]}
 READ = "2026-12-20"
 OWASP_LICENCE = ("Site footer: content is Creative Commons Attribution-ShareAlike 4.0 unless otherwise specified. The licence "
                  "statement inside the document itself was not read. Identifiers and titles are reproduced with attribution to "
@@ -57,7 +68,7 @@ FRAMEWORKS: tuple[dict[str, Any], ...] = (
                ("RC.RP", "Incident Recovery Plan Execution"), ("RC.CO", "Incident Recovery Communication")),
      "gaps": "Functions and the 22 categories only, read from the text of the publisher's PDF. Subcategories, their wording and "
              "the function descriptions are not listed."},
-    {"id": "mitre-atlas", "title": "MITRE ATLAS", "version": "5.6.0",
+    {"id": "mitre-atlas", "title": "MITRE ATLAS", "version": _ATLAS["version"],
      "source_url": "https://raw.githubusercontent.com/mitre-atlas/atlas-data/main/dist/ATLAS.yaml",
      "identifiers": "read_from_publisher_page", "read_on": READ,
      "licence_note": "The repository's LICENSE file is the Apache License, Version 2.0, copyright MITRE. Identifiers and names "
@@ -67,9 +78,11 @@ FRAMEWORKS: tuple[dict[str, Any], ...] = (
                ("AML.TA0012", "Privilege Escalation"), ("AML.TA0007", "Defense Evasion"), ("AML.TA0013", "Credential Access"),
                ("AML.TA0008", "Discovery"), ("AML.TA0015", "Lateral Movement"), ("AML.TA0009", "Collection"),
                ("AML.TA0001", "AI Attack Staging"), ("AML.TA0014", "Command and Control"), ("AML.TA0010", "Exfiltration"),
-               ("AML.TA0011", "Impact")),
-     "gaps": "The sixteen tactics only. The file read says it is deprecated and no longer updated, so a newer release may differ. "
-             "Technique names could not be confirmed line by line and are not listed; nothing is linked to this framework."},
+               ("AML.TA0011", "Impact")) + _ATLAS_TECHNIQUES,
+     "gaps": f"Identifiers and names of the sixteen tactics and {len(_ATLAS_TECHNIQUES)} techniques and sub-techniques, derived from the "
+             "publisher's data file (see fixtures/public/atlas/SNAPSHOT.json). Descriptions, mitigations and case studies are not "
+             "loaded. The file read says it is deprecated and no longer updated, so a newer release may differ. No AI event or "
+             "alert is mapped to a technique: the links below relate a rule to a technique by the maintainers' reading only."},
     {"id": "mitre-attack", "title": "MITRE ATT&CK", "version": "see the loaded dataset", "source_url": "https://attack.mitre.org/",
      "identifiers": "loaded_elsewhere", "read_on": None, "licence_note": "Recorded with the loaded dataset.", "items": (),
      "gaps": "A subset is loaded as reference data (techniques table). No AI rule is mapped to a technique."},
@@ -98,6 +111,17 @@ _LINKS: tuple[tuple[str, str, str, str], ...] = (
     ("AI-03", "nist-ai-rmf-1.0", "GOVERN", "Reviewing delegations is an accountability practice."),
     ("AI-03", "nist-csf-2.0", "PR.AA", "Revoked, stale or overbroad delegations are a matter of managing what an identity may access."),
     ("AI-16", "nist-csf-2.0", "DE.CM", "Collector freshness says whether monitoring of AI activity is in fact continuous."),
+    ("AI-02", "mitre-atlas", "AML.T0053", "A tool requested outside the delegated task resembles a tool invocation an adversary induced; "
+                                          "the rule cannot tell why the tool was requested."),
+    ("AI-04", "mitre-atlas", "AML.T0086", "Restricted data proposed for an unapproved destination through a tool resembles this technique; "
+                                          "the rule sees a proposal, not a transfer."),
+    ("AI-05", "mitre-atlas", "AML.T0051.001", "Untrusted retrieved content followed by a sensitive request is the pattern indirect "
+                                              "injection would produce; the rule does not inspect content."),
+    ("AI-06", "mitre-atlas", "AML.T0010", "An unapproved manifest, model or tool revision is what a supply-chain compromise would change; "
+                                          "most such changes are ordinary updates."),
+    ("AI-07", "mitre-atlas", "AML.T0080.000", "A memory revision without trusted provenance is how poisoned agent memory would be recorded."),
+    ("AI-09", "mitre-atlas", "AML.T0034.002", "A call limit exceeded resembles resource consumption through an agent; the rule knows the "
+                                              "count, not the cause."),
 )
 
 
@@ -127,7 +151,8 @@ def catalog(reviews: dict[tuple[str, str, str], dict[str, Any]] | None = None) -
             "note": "Reference identifiers and proposed links only. A reviewed link is one person's opinion that the link is apt; "
                     "none is verified, none has evidence attached, and nothing here states conformance with or certification "
                     "against any framework." + ("" if any(x["status"] != "proposed" for x in links) else " No link has been reviewed."),
-            "frameworks": [{**f, "items": [{"id": i, "title": t} for i, t in f["items"]]} for f in FRAMEWORKS],
+            "frameworks": [{**f, "items": [{"id": i, "title": t, **(ATLAS_DETAIL.get(i, {}) if f["id"] == "mitre-atlas" else {})}
+                                           for i, t in f["items"]]} for f in FRAMEWORKS],
             "links": links, "verified_links": 0,
             "reviewed_links": sum(1 for x in links if x["status"] != "proposed"),
             "rules_without_a_link": sorted(known_rules - linked)}
