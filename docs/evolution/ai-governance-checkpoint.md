@@ -25,7 +25,7 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 | M2 Authorization | mostly done | delegation chain, budgets, reviews, manifest pinning, modes, local demo tool, all tested. Open: machine credential and signer (D-13), policy history |
 | M3 AI data security | mostly done | structured claim check (`tests/test_retrieval.py`); migration 0024; `packages/aigov/datasec.py` (retrieval checked twice, memory revisions), `packages/aigov/supply.py` (components, provider view); `apps/api/routes/ai_data.py`; `tests/test_ai_data.py`; rules AI-07, AI-08, AI-12. Open: structured claim verification in the assistant (`packages/agents/retrieval.py::check_support` is still lexical), ML-BOM fields in the SBOM parsers, document access history |
 | M4 Monitoring | done for the inputs that exist | event import, coverage, thirteen of sixteen rules evaluated read-only, destination history (migration 0023), usual ranges (`packages/aigov/baselines.py`), related records (`packages/aigov/correlate.py`). Open: three rules without inputs (AI-13 to AI-15), evaluation on labelled data, replay against an earlier policy version |
-| M5 Resilience | mostly done | `projection-3.4`, ontology module `ai`, `packages/aigov/whatif.py`, migration 0025, `tests/test_ai_graph.py`, `tests/test_ai_whatif.py`; open: grant history, observed-use edges, probabilistic trials |
+| M5 Resilience | mostly done | `projection-3.4`, ontology module `ai`, `packages/aigov/whatif.py`, migration 0025, `tests/test_ai_graph.py`, `tests/test_ai_whatif.py`, grant history (migration 0026); open: observed-use edges, probabilistic trials |
 | M6 Governance | mostly done | specialist registry (12 of 16 wired), framework references (proposed links only), 16 sector profiles (3 exercised), 5 proposed contracts and an inert export; open: console reorganisation, link review workflow |
 | M7 Release review | done for what can be measured here | clean-database migration check, `scripts/ai_perf.py`, subcapability review; nothing is production-ready |
 
@@ -107,8 +107,8 @@ Continue at the first unmet criterion, in this order. Verify the working tree fi
 1. Done: structured claim check for the assistant (`packages/agents/retrieval.py::check_facts`, `conflicts_of`;
    output schema `agent-result-1.1`). Still open in M3: ML-BOM fields in the SBOM parsers, document access history.
 2. M5 done for declared records: graph projection 3.4 and ontology module `ai` (mapping 1.3); snapshots, as-of
-   view, comparison and what-if (`packages/aigov/whatif.py`, migration 0025). Open in M5: history of grants
-   (records are updated in place; only kept snapshots give an earlier state), observed-use edges, cloud resource
+   view, comparison and what-if (`packages/aigov/whatif.py`, migration 0025). Grant history done (migration 0026, `ai_delegation_revisions`;
+   agents, tools and identities are still updated in place). Open in M5: observed-use edges, cloud resource
    identifiers from local exports, model/document/memory nodes, seeded probabilistic trials (need supplied
    assumptions), stale-index scenario (no index record exists).
 3. M6 done for the registry, references, profiles and contracts (`specialists.py`, `frameworks.py`, `sectors.py`,

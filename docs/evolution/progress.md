@@ -533,3 +533,10 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - `scripts/ai_perf.py` now runs four layouts. 8 threads in one process: p95 about 200 ms. 8 processes, one tenant:
   44 to 61 ms. 8 processes, 8 tenants: 41 to 53 ms. The limit was the single process; the per-tenant audit lock
   costs a few milliseconds and was left as it is.
+
+## 32. Grant history (2026-12-20)
+
+- Migration 0026: `ai_delegation_revisions`, append-only, server-dated, one backfilled `recorded` row per existing grant.
+- A revision is written only when a grant's limits differ from its last revision (`recorded`, `changed`, `revoked`).
+- `GET /ai/delegations/{id}/history`; `GET /ai/dependencies?as_of=` now also returns the grants as recorded then.
+- Not covered: agents, tools and identities are still updated in place; a revision says what was recorded, not used.

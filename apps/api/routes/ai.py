@@ -3,6 +3,8 @@
 Nothing here reaches outside the application. POST /ai/decisions evaluates a proposal from records this
 server holds; in LOCAL_ENFORCE an ALLOW also inserts one row with the in-process demo tool.
 """
+import uuid
+
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
@@ -112,6 +114,16 @@ def list_delegations(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int =
     return paginate(ctx.conn, """SELECT d.*, g.external_id AS agent_ref, (d.revoked_at IS NOT NULL) AS revoked,
                                    (d.expires_at <= now()) AS expired FROM ai_delegations d JOIN ai_agents g ON g.id = d.agent_id WHERE true""",
                     {}, limit, cursor, alias="d")
+
+
+@router.get("/ai/delegations/{delegation_id}/history")
+def delegation_history(delegation_id: uuid.UUID, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Every set of limits the delegation has had, oldest first. Append-only: a replaced grant stays readable."""
+    ctx.require("tenant.read")
+    out = service.delegation_history(ctx.conn, str(delegation_id))
+    if out is None:
+        raise ApiError(404, "not_found", "Delegation not found.")
+    return out
 
 
 @router.post("/ai/delegations/{delegation_id}/revoke")

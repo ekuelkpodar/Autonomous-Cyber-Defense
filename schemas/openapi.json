@@ -3727,6 +3727,48 @@
     ]
    }
   },
+  "/api/v1/ai/delegations/{delegation_id}/history": {
+   "get": {
+    "description": "Every set of limits the delegation has had, oldest first. Append-only: a replaced grant stays readable.",
+    "operationId": "delegation_history_api_v1_ai_delegations__delegation_id__history_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "delegation_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Delegation Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delegation History",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
   "/api/v1/ai/delegations/{delegation_id}/revoke": {
    "post": {
     "operationId": "revoke_api_v1_ai_delegations__delegation_id__revoke_post",

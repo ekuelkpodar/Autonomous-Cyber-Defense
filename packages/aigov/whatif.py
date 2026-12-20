@@ -250,11 +250,15 @@ def as_of(conn: Connection, at: datetime | None) -> dict[str, Any]:
         return {"available": True, "source": "current records", "taken_at": None, "label": None, **snap}
     row = one(conn, """SELECT id, label, snapshot_version, digest, content, counts, taken_at FROM ai_snapshots
                        WHERE taken_at <= :at ORDER BY taken_at DESC, id DESC LIMIT 1""", at=at)
+    from packages.aigov.service import delegations_as_of
+    history = {"delegations_as_recorded_then": sorted(delegations_as_of(conn, at), key=lambda r: r["external_id"]),
+               "history_note": "Delegation limits and destination states have a recorded history; agents, tools and "
+                               "identities do not, so only a kept snapshot shows those as they were."}
     if row is None:
-        return {"available": False, "requested_as_of": at.isoformat(),
-                "reason": "No snapshot was retained at or before that time. Inventory records are updated in place, so the "
-                          "state at that time cannot be reconstructed."}
-    return {"available": True, "source": "retained snapshot", "requested_as_of": at.isoformat(),
+        return {"available": False, "requested_as_of": at.isoformat(), **history,
+                "reason": "No snapshot was retained at or before that time. Agents, tools and identities are updated in "
+                          "place, so the whole inventory at that time cannot be reconstructed."}
+    return {"available": True, "source": "retained snapshot", "requested_as_of": at.isoformat(), **history,
             "note": "This is the inventory when the snapshot was taken, not necessarily at the requested time: changes "
                     "between the two are not recorded.", **row}
 

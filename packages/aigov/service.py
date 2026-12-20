@@ -148,12 +148,58 @@ def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, dat
                 aa=jdump(sorted(set(g.allowed_actions))), at=jdump(sorted(set(g.allowed_tools))),
                 rr=jdump(sorted(set(g.resource_refs))), dd=jdump(sorted(set(g.destination_refs))),
                 c=g.classification_ceiling, s=g.starts_at, x=g.expires_at, md=g.max_depth, b=g.budget_calls, l=label)
+        _delegation_revision(conn, tenant_id, g.external_id, actor_id)
         out["delegations"] += 1
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.inventory.import", object_type="ai_inventory",
           reason=f"{sum(out.values())} records, {len(rejected)} rejected", after=out)
     if sum(out.values()):
         enqueue_projection(conn, tenant_id)     # inventory belongs to the tenant as a whole: whole-tenant run
     return {**out, "rejected": rejected}
+
+
+_TS = """to_char({c} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')"""
+# Limits and references only (no purpose text). The same shape as the backfill in migration 0026.
+DELEGATION_STATE = f"""jsonb_build_object('agent', a.external_id, 'parent', p.external_id, 'task_ref', d.task_ref,
+  'allowed_actions', d.allowed_actions, 'allowed_tools', d.allowed_tools, 'resource_refs', d.resource_refs,
+  'destination_refs', d.destination_refs, 'classification_ceiling', d.classification_ceiling,
+  'starts_at', {_TS.format(c='d.starts_at')}, 'expires_at', {_TS.format(c='d.expires_at')},
+  'max_depth', d.max_depth, 'budget_calls', d.budget_calls, 'revoked', d.revoked_at IS NOT NULL)"""
+
+
+def _delegation_revision(conn: Connection, tenant_id: str, external_id: str, actor_id: str | None) -> None:
+    """Append the delegation's present limits to its history when they differ from the last recorded ones.
+    Dated by this server. Earlier rows are never changed, so a past grant stays readable after it is replaced."""
+    execute(conn, f"""
+        INSERT INTO ai_delegation_revisions (tenant_id, delegation_id, external_id, change, state, changed_by)
+        SELECT :t, d.id, d.external_id,
+               CASE WHEN last.state IS NULL THEN 'recorded'
+                    WHEN d.revoked_at IS NOT NULL AND NOT (last.state->>'revoked')::boolean THEN 'revoked' ELSE 'changed' END,
+               now_state.state, CAST(:u AS uuid)
+        FROM ai_delegations d JOIN ai_agents a ON a.id = d.agent_id LEFT JOIN ai_delegations p ON p.id = d.parent_id
+        CROSS JOIN LATERAL (SELECT {DELEGATION_STATE} AS state) now_state
+        LEFT JOIN LATERAL (SELECT r.state FROM ai_delegation_revisions r WHERE r.delegation_id = d.id
+                           ORDER BY r.seq DESC LIMIT 1) last ON true
+        WHERE d.external_id = :e AND now_state.state IS DISTINCT FROM last.state""", t=tenant_id, e=external_id, u=actor_id)
+
+
+def delegation_history(conn: Connection, delegation_id: str) -> dict[str, Any] | None:
+    items = rows(conn, """SELECT change, state, effective_from, changed_by FROM ai_delegation_revisions
+                          WHERE delegation_id = CAST(:i AS uuid) ORDER BY seq LIMIT 500""", i=delegation_id)
+    if not items:
+        return None
+    for prev, cur in zip([None, *items], items, strict=False):
+        cur["changed_fields"] = [] if prev is None else sorted(k for k in cur["state"] if cur["state"][k] != prev["state"].get(k))
+    return {"external_id": scalar(conn, "SELECT external_id FROM ai_delegations WHERE id = CAST(:i AS uuid)", i=delegation_id),
+            "revisions": items,
+            "note": "Dated by when the change was recorded here, not by when it was agreed elsewhere. Limits and references "
+                    "only; the purpose text is not kept in history. Calls used are not part of a revision."}
+
+
+def delegations_as_of(conn: Connection, at: datetime) -> list[dict[str, Any]]:
+    """Each delegation's limits as last recorded at or before ``at``. Agents and tools are not versioned."""
+    return rows(conn, """SELECT DISTINCT ON (delegation_id) external_id, state, effective_from
+                         FROM ai_delegation_revisions WHERE effective_from <= :at
+                         ORDER BY delegation_id, seq DESC LIMIT 5000""", at=at)
 
 
 def revoke_delegation(conn: Connection, tenant_id: str, actor_id: str, delegation_id: str) -> dict[str, Any]:
@@ -163,6 +209,7 @@ def revoke_delegation(conn: Connection, tenant_id: str, actor_id: str, delegatio
         raise AiError(404, "not_found", "Delegation not found.")
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.delegation.revoke", object_type="ai_delegation",
           object_id=str(row["id"]), reason="revoked; takes effect on the next decision")
+    _delegation_revision(conn, tenant_id, row["external_id"], actor_id)
     enqueue_projection(conn, tenant_id)
     return row
 

@@ -295,7 +295,8 @@ Open http://127.0.0.1:8000 and sign in to tenant `freight-a` as `analyst@freight
 | Rules AI-13 to AI-15, labelled evaluation, policy-history replay | planned | none |
 | AI inventory in the graph projection and the RDF view, declared edges only | fixture-only | `tests/test_ai_graph.py` |
 | Kept snapshots, as-of view, snapshot comparison, deterministic what-if (five scenarios) | fixture-only | `tests/test_ai_whatif.py` |
-| Grant history, observed-use edges, probabilistic trials, stale-index scenario | planned | none |
+| Grant history: every recorded, changed or revoked delegation kept as an append-only revision; grants as recorded at a past time | fixture-only | `test_a_replaced_or_revoked_grant_stays_readable_in_its_history` |
+| Observed-use edges, probabilistic trials, stale-index scenario | planned | none |
 | Specialist registry: 12 of 16 wired to tested read-only functions | fixture-only | `tests/test_ai_specialists.py` |
 | Framework reference identifiers with proposed, unreviewed rule links | fixture-only; no link reviewed | `tests/test_ai_frameworks.py` |
 | Sector profiles: 3 of 16 exercised with synthetic records | fixture-only; 13 are templates | `tests/test_ai_sectors.py` |
@@ -382,7 +383,13 @@ it reads PostgreSQL, so a late projection cannot grant anything. Inventory chang
 
 ## Snapshots, as-of views and what-if
 
-Inventory records are updated in place, so an earlier state exists only if someone kept it.
+Agents, tools and identities are updated in place, so an earlier state of the whole inventory exists only if
+someone kept a snapshot. Delegations are the exception since migration 0026: every import that changes a grant's
+limits and every revocation adds a row to `ai_delegation_revisions` (append-only, dated by the server, limits
+only: no purpose text). An identical re-import adds nothing. `GET /ai/delegations/{id}/history` lists the
+revisions with the fields that changed; `GET /ai/dependencies?as_of=` adds `delegations_as_recorded_then`, the
+grants as they were recorded at that time. That is what was recorded, not what was used, and grants that existed
+before migration 0026 start with one revision dated at their creation.
 
 | Route | What it does |
 |---|---|

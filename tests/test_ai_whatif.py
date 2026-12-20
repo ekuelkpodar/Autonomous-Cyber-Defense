@@ -175,3 +175,48 @@ def test_a_what_if_is_stored_reproducible_and_changes_nothing(tenant_a, tenant_b
     assert tenant_b.get("/ai/simulations").json()["items"] == []
     assert tenant_b.post("/ai/simulations", body, role="analyst").status_code in (404, 422)
     assert len(delegations) >= 1
+
+
+def test_a_replaced_or_revoked_grant_stays_readable_in_its_history(tenant_a, tenant_b):
+    import time
+    tenant_a.seed()
+    tenant_b.seed()
+    with tenant_a.conn() as c:
+        demo.seed_freight(c, tenant_a.id, tenant_a.users["analyst"], "SHADOW")
+        did = str(scalar(c, "SELECT id FROM ai_delegations WHERE external_id = 'grant-01'"))
+        assert scalar(c, "SELECT count(*) FROM ai_delegation_revisions") == scalar(c, "SELECT count(*) FROM ai_delegations")
+        # Importing the same inventory again changes nothing, so no revision is added.
+        demo.seed_freight(c, tenant_a.id, tenant_a.users["analyst"], "SHADOW")
+        assert scalar(c, "SELECT count(*) FROM ai_delegation_revisions WHERE delegation_id = CAST(:i AS uuid)", i=did) == 1
+    first = tenant_a.get(f"/ai/delegations/{did}/history").json()
+    assert [r["change"] for r in first["revisions"]] == ["recorded"] and "purpose" not in first["revisions"][0]["state"]
+    tools_before = first["revisions"][0]["state"]["allowed_tools"]
+    time.sleep(0.05)
+    between = datetime.now(UTC)
+    time.sleep(0.05)
+    with tenant_a.conn() as c:                       # the same grant imported again with one tool fewer
+        from packages.aigov import service
+        from packages.aigov.contracts import AiInventoryImport
+        inv = demo.inventory(demo.anchor(c))
+        grant = next(g for g in inv["delegations"] if g["external_id"] == "grant-01")
+        grant["allowed_tools"] = grant["allowed_tools"][:-1]
+        service.import_inventory(c, tenant_a.id, tenant_a.users["analyst"],
+                                 AiInventoryImport.model_validate({"data_label": "synthetic", "delegations": [grant]}))
+    assert tenant_a.post(f"/ai/delegations/{did}/revoke", {}, role="tenant_admin").status_code == 200
+    assert tenant_a.post(f"/ai/delegations/{did}/revoke", {}, role="tenant_admin").status_code == 200      # again: no new row
+    hist = tenant_a.get(f"/ai/delegations/{did}/history").json()["revisions"]
+    assert [(r["change"], r["changed_fields"]) for r in hist] == [("recorded", []), ("changed", ["allowed_tools"]), ("revoked", ["revoked"])]
+    assert hist[0]["state"]["allowed_tools"] == tools_before and len(hist[1]["state"]["allowed_tools"]) == len(tools_before) - 1
+    # As of a moment before the change, the earlier limits are what is shown, even with no snapshot kept.
+    then = tenant_a.get("/ai/dependencies", params={"as_of": between.isoformat()}).json()
+    was = next(d for d in then["delegations_as_recorded_then"] if d["external_id"] == "grant-01")
+    assert then["available"] is False and was["state"]["allowed_tools"] == tools_before and was["state"]["revoked"] is False
+    assert "agents, tools and identities do not" in then["history_note"]
+    # Append-only, and invisible to another tenant.
+    assert tenant_b.get(f"/ai/delegations/{did}/history").status_code == 404
+    with tenant_a.conn() as c:
+        with pytest.raises(Exception, match="permission denied"):
+            c.exec_driver_sql("UPDATE ai_delegation_revisions SET change = 'recorded'")
+    with tenant_a.conn() as c:
+        with pytest.raises(Exception, match="permission denied"):
+            c.exec_driver_sql("DELETE FROM ai_delegation_revisions")

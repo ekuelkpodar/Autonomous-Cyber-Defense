@@ -132,6 +132,8 @@
   and never move a rule from `shadow` to `alerting` without an owner decision. Keep each guard: what cannot be
   decided is `insufficient_evidence` or `nothing_examined`, never `no_finding`. A changed rule needs a new revision
   and `RULES_VERSION`.
+- `ai_delegation_revisions` is append-only, dated by the server and holds a grant's limits only (never its purpose
+  text); write it only through `service._delegation_revision`, and word it as what was recorded, not what was used.
 - `ai_destination_revisions` is append-only and dated by the server; never accept an effective date from a caller.
   AI baselines (`packages/aigov/baselines.py`) and related records (`packages/aigov/correlate.py`) are read-only:
   a value above its usual range is not an alert or a score and must feed nothing; fewer than `MIN_HISTORY_DAYS`
