@@ -1,0 +1,47 @@
+{
+ "ResourceTagMappingList": [
+  {
+   "ResourceARN": "arn:aws:bedrock:eu-west-1:000000000000:agent/FIXTUREAGENT1",
+   "Tags": [
+    {
+     "Key": "owner",
+     "Value": "dispatch-team (synthetic)"
+    },
+    {
+     "Key": "cost-centre",
+     "Value": "synthetic value the reader must not keep"
+    }
+   ]
+  },
+  {
+   "ResourceARN": "arn:aws:sagemaker:eu-west-1:000000000000:endpoint/fixture-route-planner",
+   "Tags": []
+  },
+  {
+   "ResourceARN": "arn:aws:s3:::fixture-route-data",
+   "Tags": [
+    {
+     "Key": "owner",
+     "Value": "data-team (synthetic)"
+    }
+   ]
+  },
+  {
+   "ResourceARN": "arn:aws:lambda:eu-west-1:000000000000:function:fixture-broker-message",
+   "Tags": [
+    {
+     "Key": "owner",
+     "Value": "dispatch-team (synthetic)"
+    }
+   ]
+  },
+  {
+   "ResourceARN": "not-an-arn",
+   "Tags": []
+  },
+  {
+   "ResourceARN": "arn:aws:lambda:eu-west-1:000000000000:function:fixture-broker-message",
+   "Tags": []
+  }
+ ]
+}

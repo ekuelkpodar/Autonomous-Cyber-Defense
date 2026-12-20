@@ -300,7 +300,7 @@ All twelve are tabs of the AI activity page and can be linked directly (`#/ai/co
 | Threat references | framework identifiers to browse and filter (ATLAS with kind and tactic), and proposed links from AI rules with a person's review | threat-intelligence feeds for AI; descriptions; local evidence per link (none is attached) |
 | AI security queue | decisions with reason codes; shadow rules evaluated on stored records | severity ranking; replay against an earlier policy version |
 | Temporal graph | the declared inventory now, at a kept snapshot, and delegations as recorded at a past time, as tables with a legend | a drawn graph; agents, tools and identities at a time with no snapshot |
-| Cloud and collectors | collector freshness; proposed integration contracts | cloud accounts, ownership or cloud coverage: no cloud inventory is imported |
+| Cloud and collectors | cloud resource identifiers from listings an operator imports, per account, with the stated age of the newest export, identifiers with no owner tag and identifiers missing from the newest export; an import form; collector freshness; proposed integration contracts | coverage or protection: a listing is an inventory on one day; anything not in a file; configuration, policies, network reachability; links from a cloud resource to an agent |
 | Incident workspace | denied requests that raised an alert, with related records and counter-evidence | the incident itself (Incidents page) |
 | Digital twin | a what-if on the declared inventory, before and after, with unknowns | probabilities, recovery, reachability |
 | Response review | held requests and the second-person decision | response plans (Plans and approval page) |
@@ -311,6 +311,35 @@ last 30 days in one bounded query and compares those made under one delegation w
 granted item is `requested_and_allowed`, `requested_never_allowed` or `not_requested_here`; requests that named
 something outside the grant are listed with what was answered. Above the cap the result is `complete: null` and says
 the counts may be low. It writes nothing and feeds no rule, score or alert; it does not suggest narrowing a grant.
+
+### Cloud listings
+
+`POST /ai/cloud/exports`, `GET /ai/cloud`, `GET /ai/cloud/resources` (`packages/aigov/cloud.py`, `cloud-export-reader-1.0`,
+migration 0028). An operator runs a listing in their own cloud account and supplies the file; the platform calls no
+cloud API, holds no cloud credential and fetches nothing. Three formats, with field names read from the providers'
+documentation on 2026-12-20:
+
+| Format | What it is | What the provider's pages did not confirm, or what the format leaves out |
+|---|---|---|
+| `aws-tagging` | output of the Resource Groups Tagging API `get-resources` (`ResourceTagMappingList`) | that API does not return resources that were never tagged, so the list is partial by construction |
+| `azure-resources` | resources with `id`, `type`, `location`, `tags`, as a bare list or wrapped in `value` | the pages show no sample of the command-line output; the bare-list shape is accepted, not confirmed |
+| `gcp-assets` | Cloud Asset Inventory `Asset` objects (`name`, `assetType`, `ancestors`), a list or newline-delimited JSON | no exported line is shown on the pages; camelCase names are taken from the schema. Labels are not read, so no owner is taken |
+
+Kept per resource: the identifier, the account it names, its type, its region, and the value of the one tag the
+operator names as the owner tag. No other tag, label, property, policy or configuration is read, and the file is
+not stored (its SHA-256 is). Every entry is recorded, rejected with a reason, or skipped as a repeat. A file that
+is one page of a longer list (`PaginationToken`, `nextLink`) is refused as a whole. At most 20,000 entries a file.
+
+`exported_at` is the operator's statement of when the listing was taken; the platform cannot check it. A resource
+that a later export of the same account does not list is kept and shown as "not in the newest export": it may be
+gone, or the later export had a narrower scope. An older export imported afterwards never overwrites what a newer
+one said. "Type on the AI list" is one named rule (`type_prefix_on_maintainers_list`): the type name starts with a
+prefix on a short list the maintainers wrote from memory, not read from the providers' documentation and
+incomplete. It says nothing about how a resource is used.
+
+Not built: links from a cloud resource to an agent, tool or asset; cloud resources in the graph or the RDF view;
+any rule, alert or score over them; reading a listing produced by a real cloud command (the bundled files in
+`fixtures/synthetic/cloud/` are synthetic and hand-written in the documented shapes).
 
 Checked by the browser test: default view, drill-down links, deep link and refresh, empty tenant, role without
 the review permission; each view at a 390 px wide page (no sideways scrolling of the page; wide tables scroll in
@@ -366,6 +395,7 @@ the test happens to have them open.
 | Structured claim check for the assistant (record, field, value, revision; unrelated citation withheld; conflicts flagged) | fixture-only; compares with stored records, not truth | `tests/test_retrieval.py` |
 | ML-BOM reading: machine-learning components of an operator-supplied CycloneDX document, metadata only | fixture-only | `tests/test_ai_mlbom.py` |
 | SPDX 3.0.1 AI profile reading: AI and dataset packages of an operator-supplied JSON-LD document, metadata only, not validated | fixture-only; no document from a real tool read | `tests/test_ai_spdx_ai.py` |
+| Cloud resource identifiers from operator-supplied listings (three formats), with export age, owner-tag gaps and identifiers missing from the newest export | fixture-only; no file from a real cloud command read; no link to agents; not coverage | `tests/test_ai_cloud.py`, `tests/e2e/flow.mjs` |
 | Document access history: rule revisions and the checks that named a document | fixture-only; a check is not a read | `test_a_documents_access_rule_and_the_checks_*` |
 | Read-only evaluation of thirteen of sixteen AI rules, with guards and undecided states | fixture-only | `tests/test_ai_rules.py` |
 | Destination history; usual ranges per agent; related records for an alert | fixture-only | `tests/test_ai_rules.py`, `tests/test_ai_baselines.py` |
@@ -374,7 +404,7 @@ the test happens to have them open.
 | Kept snapshots, as-of view, snapshot comparison, deterministic what-if (five scenarios) | fixture-only | `tests/test_ai_whatif.py` |
 | Grant history: every recorded, changed or revoked delegation kept as an append-only revision; grants as recorded at a past time | fixture-only | `test_a_replaced_or_revoked_grant_stays_readable_in_its_history` |
 | Observed-use edges, probabilistic trials, stale-index scenario | planned | none |
-| Console: twelve views with deep links; command-center summary (`packages/aigov/overview.py`) | fixture-only; the cloud view is thin: no cloud inventory is imported (see Console views) | `test_the_overview_counts_stored_rows_*`, `tests/e2e/flow.mjs` |
+| Console: twelve views with deep links; command-center summary (`packages/aigov/overview.py`) | fixture-only (see Console views for what each view leaves out) | `test_the_overview_counts_stored_rows_*`, `tests/e2e/flow.mjs` |
 | Specialist registry: 12 of 16 wired to tested read-only functions | fixture-only | `tests/test_ai_specialists.py` |
 | Framework reference identifiers with proposed rule links; a person can accept or reject a link per tenant (`POST /ai/frameworks/links/review`, append-only, tied to the catalog version) | fixture-only; a review is an opinion, no link has evidence | `tests/test_ai_frameworks.py` |
 | Sector profiles: 3 of 16 exercised with synthetic records | fixture-only; 13 are templates | `tests/test_ai_sectors.py` |
@@ -388,7 +418,7 @@ Test names are abbreviated; see `tests/test_ai_governance.py`.
 
 Routes from the request that do not exist: `/ai/policies` (the policy is code, versioned by
 `AI_POLICY_VERSION`), `/ai/rules/{id}/replay` against an earlier policy, `/ai/tools/{id}/versions` as its own route, and an
-OpenTelemetry mapping. The twelve views are tabs of the AI activity page rather than separate pages, and the cloud view is thin by necessity: see "Console views". No row in the
+OpenTelemetry mapping. The twelve views are tabs of the AI activity page rather than separate pages, and each says what it does not show: see "Console views". No row in the
 table above is more than fixture-only: nothing here has run against a real agent, a real provider or real tenant data. See
 [the checkpoint](evolution/ai-governance-checkpoint.md) for the ordered list and the open decisions.
 

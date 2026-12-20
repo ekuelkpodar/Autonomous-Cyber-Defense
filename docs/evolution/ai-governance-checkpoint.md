@@ -108,12 +108,11 @@ Continue at the first unmet criterion, in this order. Verify the working tree fi
    output schema `agent-result-1.1`). ML-BOM reading (`mlbom.py`) and document access history (migration 0027) done; SPDX 3.0.1 AI profile read (`spdx_ai.py`, progress 39), not validated against the schema.
 2. M5 done for declared records: graph projection 3.4 and ontology module `ai` (mapping 1.3); snapshots, as-of
    view, comparison and what-if (`packages/aigov/whatif.py`, migration 0025). Grant history done (migration 0026, `ai_delegation_revisions`;
-   agents, tools and identities are still updated in place). Open in M5: observed-use edges, cloud resource
-   identifiers from local exports, model/document/memory nodes, seeded probabilistic trials (need supplied
+   agents, tools and identities are still updated in place). Open in M5: observed-use edges, model/document/memory nodes, seeded probabilistic trials (need supplied
    assumptions), stale-index scenario (no index record exists).
 3. M6 done for the registry, references, profiles and contracts (`specialists.py`, `frameworks.py`, `sectors.py`,
    `integrations.py`, tests `test_ai_specialists.py`, `test_ai_frameworks.py`, `test_ai_sectors.py`,
-   `test_ai_integrations.py`). Console reorganised into twelve views with a command center (`overview.py`). Sector exercises: all sixteen run by tests (progress 37). Three thin views filled in (progress 41); the cloud view stays thin. Open in M6: the thin views named in the guide's "Console views" table. CSF 2.0 functions and categories and ATLAS 5.6.0 tactics are loaded (catalog `ai-frameworks-2026.12.2`); ATLAS 5.6.0 techniques are loaded as identifiers and names (catalog `ai-frameworks-2026.12.3`, progress 40).
+   `test_ai_integrations.py`). Console reorganised into twelve views with a command center (`overview.py`). Sector exercises: all sixteen run by tests (progress 37). Three thin views filled in (progress 41); cloud identifiers from operator-supplied listings (migration 0028, progress 42). Open in M6: the thin views named in the guide's "Console views" table. CSF 2.0 functions and categories and ATLAS 5.6.0 tactics are loaded (catalog `ai-frameworks-2026.12.2`); ATLAS 5.6.0 techniques are loaded as identifiers and names (catalog `ai-frameworks-2026.12.3`, progress 40).
 4. M7 done as far as it can be here: all 25 migrations applied to an empty database (version 0025, 65 tables, 55
    with forced row-level security); `scripts/ai_perf.py` measured (see the guide: the 100 ms p95 target is met except with 8 threads in one process); subcapability table reviewed, every row fixture-only
    or planned. The slow concurrent result was the single Python process: with 8 worker processes p95 is 41 to 61 ms; the

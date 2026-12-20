@@ -381,6 +381,71 @@
     "title": "AlertPatch",
     "type": "object"
    },
+   "CloudExportIn": {
+    "additionalProperties": false,
+    "description": "An operator-supplied cloud listing. ``exported_at`` is the operator's statement of when it was taken.",
+    "properties": {
+     "data_label": {
+      "enum": [
+       "synthetic",
+       "imported"
+      ],
+      "title": "Data Label",
+      "type": "string"
+     },
+     "document": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "items": {},
+        "type": "array"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "title": "Document"
+     },
+     "exported_at": {
+      "format": "date-time",
+      "title": "Exported At",
+      "type": "string"
+     },
+     "format": {
+      "enum": [
+       "aws-tagging",
+       "azure-resources",
+       "gcp-assets"
+      ],
+      "title": "Format",
+      "type": "string"
+     },
+     "owner_tag": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Owner Tag"
+     }
+    },
+    "required": [
+     "format",
+     "data_label",
+     "exported_at",
+     "document"
+    ],
+    "title": "CloudExportIn",
+    "type": "object"
+   },
    "ComplianceImport": {
     "additionalProperties": false,
     "description": "One control catalog (a framework at one version) and the obligations that point at it.",
@@ -3568,6 +3633,155 @@
     "summary": "Baseline View",
     "tags": [
      "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/cloud": {
+   "get": {
+    "description": "Accounts and counts from imported cloud listings, with the age of each account's newest export. An inventory, not coverage.",
+    "operationId": "cloud_view_api_v1_ai_cloud_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Cloud View",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
+  "/api/v1/ai/cloud/exports": {
+   "post": {
+    "description": "Record the resource identifiers an operator-supplied cloud listing contains. Nothing is fetched and no cloud\naccount is connected; the file is not stored. Only identifier, account, type, region and the named owner tag are kept.",
+    "operationId": "cloud_export_import_api_v1_ai_cloud_exports_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CloudExportIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Cloud Export Import",
+    "tags": [
+     "ai-data-security"
+    ]
+   }
+  },
+  "/api/v1/ai/cloud/resources": {
+   "get": {
+    "operationId": "cloud_resources_api_v1_ai_cloud_resources_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "in": "query",
+      "name": "provider",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Provider"
+      }
+     },
+     {
+      "in": "query",
+      "name": "account",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Account"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Cloud Resources",
+    "tags": [
+     "ai-data-security"
     ]
    }
   },

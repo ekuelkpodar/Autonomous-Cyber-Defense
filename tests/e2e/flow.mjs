@@ -393,7 +393,19 @@ try {
   await page.getByRole("row", { name: /req-1 / }).click();
   await page.getByTestId("ai-decision").getByText(/record_read/).waitFor();
   await page.getByRole("tab", { name: "Cloud and collectors" }).click();
-  await page.getByTestId("cloud-none").getByText(/No cloud inventory is imported/).waitFor();
+  await page.getByTestId("cloud-none").getByText(/No cloud listing has been imported/).waitFor();
+  // Import a synthetic listing through the form: the age of the export is stated first, and only allow-listed fields are kept.
+  await page.getByLabel("Export taken at").fill("2026-12-01T08:00");
+  await page.getByLabel("Owner tag name (optional)").fill("owner");
+  await page.getByTestId("cloud-import").getByLabel("Data").selectOption("synthetic");
+  await page.getByLabel("Listing file").setInputFiles(new URL("../../fixtures/synthetic/cloud/aws_tagging.json", import.meta.url).pathname);
+  await page.getByText(/Recorded 4 of 6 entries \(1 rejected, 1 repeated\)/).waitFor();
+  await page.getByTestId("cloud-note").getByText(/an inventory, not coverage/).waitFor();
+  await page.getByTestId("cloud-age-aws").first().getByText(/days ago/).waitFor();
+  await page.getByRole("row", { name: /000000000000/ }).click();
+  await page.getByTestId("cloud-resources").getByText("bedrock:agent").waitFor();
+  await page.getByTestId("cloud-resources").getByText("Not stated").first().waitFor();
+  await shot("18-ai-cloud");
   await page.getByText(/a quiet source is a gap, not a clean result/).waitFor();
   await page.getByRole("tab", { name: "AI security queue" }).click();
   await page.getByRole("tab", { name: "Rules (shadow)" }).click();

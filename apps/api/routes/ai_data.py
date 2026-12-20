@@ -6,9 +6,10 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import ValidationError
 
 from apps.api.deps import ApiError, Ctx, get_ctx, paginate
-from packages.aigov import datasec, mlbom, service, spdx_ai, supply
+from packages.aigov import cloud, datasec, mlbom, service, spdx_ai, supply
 from packages.aigov.contracts import (
     AiReviewDecision,
+    CloudExportIn,
     ComponentApproval,
     ComponentImport,
     DocumentImport,
@@ -179,3 +180,37 @@ def component_approval(component_id: str, body: ComponentApproval, ctx: Ctx = De
 def vendor_view(ctx: Ctx = Depends(get_ctx, scope="function"), hours: int = Query(168, ge=1, le=720)):
     ctx.require("tenant.read")
     return plain(supply.vendors(ctx.conn, hours))
+
+
+@router.post("/ai/cloud/exports", status_code=201)
+def cloud_export_import(body: CloudExportIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Record the resource identifiers an operator-supplied cloud listing contains. Nothing is fetched and no cloud
+    account is connected; the file is not stored. Only identifier, account, type, region and the named owner tag are kept."""
+    ctx.require("ai.inventory.write")
+    try:
+        out = cloud.import_export(ctx.conn, ctx.tenant_id, ctx.user_id, fmt=body.format, document=body.document,
+                                  exported_at=body.exported_at, data_label=body.data_label, owner_tag=body.owner_tag)
+    except cloud.CloudExportError as e:
+        raise ApiError(422, "not_a_cloud_export", str(e)) from None
+    return plain(out)
+
+
+@router.get("/ai/cloud")
+def cloud_view(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Accounts and counts from imported cloud listings, with the age of each account's newest export. An inventory, not coverage."""
+    ctx.require("tenant.read")
+    return plain(cloud.view(ctx.conn))
+
+
+@router.get("/ai/cloud/resources")
+def cloud_resources(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None,
+                    provider: str | None = None, account: str | None = None):
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, f"""SELECT id, created_at, provider, account_ref, resource_id, resource_type, region, owner, data_label,
+                                         first_exported_at, last_exported_at, {cloud.AI_MATCH} AS type_on_ai_list,
+                                         last_exported_at < (SELECT max(o.last_exported_at) FROM ai_cloud_resources o
+                                                             WHERE o.provider = ai_cloud_resources.provider
+                                                               AND o.account_ref = ai_cloud_resources.account_ref) AS not_in_newest_export
+                                  FROM ai_cloud_resources
+                                  WHERE (CAST(:p AS text) IS NULL OR provider = :p) AND (CAST(:a AS text) IS NULL OR account_ref = :a)""",  # noqa: S608
+                    {"p": provider, "a": account[:200] if account else None}, limit, cursor)

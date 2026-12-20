@@ -237,6 +237,15 @@ class MlBomIn(Strict):
     document: dict[str, Any]
 
 
+class CloudExportIn(Strict):
+    """An operator-supplied cloud listing. ``exported_at`` is the operator's statement of when it was taken."""
+    format: Literal["aws-tagging", "azure-resources", "gcp-assets"]
+    data_label: Label
+    exported_at: AwareDatetime
+    owner_tag: Annotated[str, StringConstraints(min_length=1, max_length=128)] | None = None
+    document: dict[str, Any] | list[Any] | str
+
+
 class LinkReviewIn(Strict):
     rule: Annotated[str, StringConstraints(min_length=1, max_length=50)]
     framework: Annotated[str, StringConstraints(min_length=1, max_length=100)]

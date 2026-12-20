@@ -13,7 +13,7 @@ const VIEWS: [string, string, string][] = [
   ["intel", "Threat references", "Published framework identifiers to browse, and the proposed links from local AI rules. No threat feed is loaded."],
   ["queue", "AI security queue", "Decisions with their reason codes, and the shadow rules evaluated on stored records."],
   ["graph", "Temporal graph", "The declared inventory now or as a kept snapshot held it. Every edge is declared, none is observed."],
-  ["cloud", "Cloud and collectors", "Which collectors report and how fresh they are. No cloud inventory is imported."],
+  ["cloud", "Cloud and collectors", "Cloud identifiers from listings you import, with their age, and which collectors report. An inventory, not coverage."],
   ["incident", "Incident workspace", "Requests that raised an alert, with related records and counter-evidence."],
   ["twin", "Digital twin", "What-if on the declared inventory: before and after, with the assumptions and unknowns."],
   ["response", "Response review", "Held requests that wait for a second person. An approval runs nothing by itself."],
@@ -76,7 +76,7 @@ export function AiActivity({ me, arg }: P) {
       {tab === "intel" && <Reference me={me} part="intel" />}
       {tab === "queue" && <Sub id="queue" items={[["decisions", "Decisions"], ["rules", "Rules (shadow)"]]}>{(k) => k === "decisions" ? <Decisions /> : <Rules />}</Sub>}
       {tab === "graph" && <><AsOf /><WhatIf me={me} part="graph" /></>}
-      {tab === "cloud" && <Sub id="cloud" items={[["coverage", "Coverage"], ["contracts", "Integration contracts"]]}>{(k) => k === "coverage" ? <Cloud /> : <Reference me={me} part="contracts" />}</Sub>}
+      {tab === "cloud" && <Sub id="cloud" items={[["coverage", "Coverage"], ["contracts", "Integration contracts"]]}>{(k) => k === "coverage" ? <Cloud me={me} /> : <Reference me={me} part="contracts" />}</Sub>}
       {tab === "incident" && <Incident />}
       {tab === "twin" && <WhatIf me={me} part="twin" />}
       {tab === "response" && <><Reviews me={me} /><p className="muted small">Response plans for incidents, their policy checks, simulation and second-person review are under <a href="#/plans">Plans and approval</a>.</p></>}
@@ -285,12 +285,97 @@ function AsOf() {
   );
 }
 
-function Cloud() {
+const CLOUD_FORMATS: [string, string][] = [["aws-tagging", "AWS: Resource Groups Tagging API get-resources output (JSON)"],
+  ["azure-resources", "Azure: list of resources with id, type and location (JSON)"], ["gcp-assets", "Google Cloud: Asset Inventory assets, one per line (NDJSON)"]];
+
+/** Identifiers read from cloud listings an operator supplies. An inventory with its age, not coverage; nothing is fetched. */
+function Cloud({ me }: { me: Me }) {
+  const q = useFetch("/ai/cloud");
+  const act = useAction();
+  const can = me.user.role === "analyst" || me.user.role === "tenant_admin";
+  const [fmt, setFmt] = useState("aws-tagging");
+  const [taken, setTaken] = useState("");
+  const [ownerTag, setOwnerTag] = useState("");
+  const [label, setLabel] = useState("imported");
+  const [sel, setSel] = useState<any>(null);
+  const upload = (file: File | undefined) => file && act.run(async () => {
+    if (!taken) throw { code: "missing", message: "Say when the export was taken before choosing the file." };
+    const text = await file.text();
+    let document: any = text;
+    if (fmt !== "gcp-assets") { try { document = JSON.parse(text); } catch { throw { code: "not_json", message: "The file is not JSON." }; } }
+    const out = await api("/ai/cloud/exports", { method: "POST", body: { format: fmt, data_label: label, exported_at: new Date(taken).toISOString(), document, ...(ownerTag.trim() ? { owner_tag: ownerTag.trim() } : {}) } });
+    q.reload();
+    return `Recorded ${out.recorded} of ${out.entries} entries (${out.rejected_count} rejected, ${out.skipped_repeats} repeated). ${out.gap}`;
+  });
   return (
     <>
-      <div className="banner warn" role="note" data-testid="cloud-none">No cloud inventory is imported: account boundaries, cloud ownership and cloud resource coverage are unknown here. What follows is the collectors that report AI events.</div>
+      <Async q={q}>{(d) => (
+        <>
+          {d.accounts.length === 0
+            ? <div className="banner warn" role="note" data-testid="cloud-none">No cloud listing has been imported: account boundaries, cloud ownership and cloud resources are unknown here. Nothing is fetched from a cloud account; a listing is a file you supply.</div>
+            : <>
+              <div className="banner warn" role="note" data-testid="cloud-note">{d.note}</div>
+              <KV items={[["Accounts in imported listings", d.totals.accounts], ["Resource identifiers on record", d.totals.resources],
+                ["With no owner stated", `${d.totals.without_owner} of ${d.totals.resources}`],
+                ["Type name on the maintainers' AI list", `${d.totals.type_on_ai_list} of ${d.totals.resources}`],
+                ["Not in the newest export of their account", `${d.totals.not_in_newest_export} of ${d.totals.resources}`]]} />
+              <p className="muted small">{d.ai_type_rule.note}</p>
+              <Table caption="Accounts in imported cloud listings" rows={d.accounts.map((a: any) => ({ ...a, id: `${a.provider}|${a.account_ref}` }))} selected={sel?.id} onRow={(a: any) => setSel(a)} cols={[
+                { h: "Provider", r: (a: any) => a.provider.toUpperCase() },
+                { h: "Account", r: (a: any) => a.account_ref ? <code>{a.account_ref}</code> : "Not named in the identifier" },
+                { h: "Identifiers", r: (a: any) => a.resources },
+                { h: "No owner stated", r: (a: any) => a.without_owner },
+                { h: "Type on AI list", r: (a: any) => a.type_on_ai_list },
+                { h: "Not in newest export", r: (a: any) => a.not_in_newest_export },
+                { h: "Newest export, as stated", r: (a: any) => <span data-testid={`cloud-age-${a.provider}`}>{when(a.newest_export_at)} ({a.newest_export_age_days} {a.newest_export_age_days === 1 ? "day" : "days"} ago)</span> },
+                { h: "Data", r: (a: any) => <Label v={a.data_label} /> },
+                { h: "What the listing leaves out", r: (a: any) => <span className="small">{a.gap}</span>, w: "26%" },
+              ]} />
+              {sel && <CloudResources key={sel.id} provider={sel.provider} account={sel.account_ref} />}
+              <h3>Imported files</h3>
+              <Table caption="Imported cloud listings" rows={d.imports} cols={[
+                { h: "Imported", r: (i: any) => when(i.imported_at) }, { h: "Format", r: (i: any) => i.format },
+                { h: "Export taken, as stated", r: (i: any) => when(i.exported_at) },
+                { h: "Recorded", r: (i: any) => i.recorded }, { h: "Rejected", r: (i: any) => i.rejected }, { h: "Repeats", r: (i: any) => i.skipped },
+                { h: "Owner tag", r: (i: any) => i.owner_tag ?? "None named" },
+                { h: "File digest", r: (i: any) => <code>{short(i.file_sha256, 12)}</code> },
+              ]} />
+            </>}
+        </>
+      )}</Async>
+      {can ? <section className="card" data-testid="cloud-import">
+        <h3>Import a cloud listing</h3>
+        <p className="muted small">Run the listing yourself and choose the file. Only the identifier, account, type, region and the value of the one owner tag you name are kept; the file is not stored. Say when the export was taken first.</p>
+        <div className="filters">
+          <label>Format<select value={fmt} onChange={(e) => setFmt(e.target.value)}>{CLOUD_FORMATS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
+          <label>Export taken at<input type="datetime-local" value={taken} onChange={(e) => setTaken(e.target.value)} /></label>
+          <label>Owner tag name (optional)<input value={ownerTag} onChange={(e) => setOwnerTag(e.target.value)} maxLength={128} /></label>
+          <label>Data<select value={label} onChange={(e) => setLabel(e.target.value)}><option value="imported">imported</option><option value="synthetic">synthetic</option></select></label>
+          <label>Listing file<input type="file" accept=".json,.ndjson,.jsonl,application/json" disabled={act.busy} onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} /></label>
+        </div>
+        {act.status}
+      </section> : <p className="muted small">Importing a listing needs the analyst role.</p>}
+      <h3>Collectors</h3>
       <Coverage />
     </>
+  );
+}
+
+function CloudResources({ provider, account }: { provider: string; account: string }) {
+  const q = useFetch(`/ai/cloud/resources?limit=100&provider=${encodeURIComponent(provider)}&account=${encodeURIComponent(account)}`);
+  return (
+    <Async q={q} empty="No identifier is on record for this account.">{(d) => (
+      <section className="card" data-testid="cloud-resources">
+        <h3>Identifiers in {provider.toUpperCase()} {account || "(account not named)"}</h3>
+        <Table caption="Cloud resource identifiers of the selected account" rows={d.items} cols={[
+          { h: "Type", r: (r: any) => r.resource_type }, { h: "Identifier", r: (r: any) => <code>{r.resource_id}</code>, w: "40%" },
+          { h: "Region", r: (r: any) => r.region ?? "Not in the identifier" }, { h: "Owner, as tagged", r: (r: any) => r.owner ?? "Not stated" },
+          { h: "Type on AI list", r: (r: any) => r.type_on_ai_list ? "Yes" : "No" },
+          { h: "Last listed, as stated", r: (r: any) => <>{when(r.last_exported_at)}{r.not_in_newest_export && <div className="small">Not in the newest export of this account</div>}</> },
+        ]} />
+        {d.next_cursor && <p className="muted small">More identifiers exist than the 100 shown.</p>}
+      </section>
+    )}</Async>
   );
 }
 

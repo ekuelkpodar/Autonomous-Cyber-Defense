@@ -159,6 +159,10 @@
 - AI overview (`packages/aigov/overview.py`): counts of stored rows only, each with its total and the view that lists
   it; keep the decision window and cap stated, keep "would" for SHADOW and "locally" for the demo tool, and never add
   a score or a number that no query produced. A console view that has no data says so instead of being left out.
+- Cloud listings (`packages/aigov/cloud.py`): operator-supplied files only: never add a cloud API call, SDK or credential. Keep the
+  field allow-list (identifier, account, type, region, the one named owner tag), never store the file, never delete a resource a
+  later export lacks, never let an older export overwrite a newer one, and word it as an inventory with its stated age, never as
+  coverage. `ai_cloud_imports` is append-only. The AI type list is the maintainers' own: keep it labelled so.
 - SPDX 3 AI reader (`packages/aigov/spdx_ai.py`): same rules as the ML-BOM reader; the `@context` is compared as text and
   never fetched, `validated` stays `None`, and no `ai_*` text or assessment field is read without an owner decision.
 - ML-BOM reader (`packages/aigov/mlbom.py`): pure, allow-listed metadata from an operator-supplied document; never

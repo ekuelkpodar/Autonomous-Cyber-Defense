@@ -1,0 +1,25 @@
+[
+ {
+  "id": "/subscriptions/00000000-0000-0000-0000-00000000f1c7/resourceGroups/fixture-rg/providers/Microsoft.CognitiveServices/accounts/fixture-assistant",
+  "name": "fixture-assistant",
+  "type": "Microsoft.CognitiveServices/accounts",
+  "location": "westeurope",
+  "tags": {
+   "owner": "dispatch-team (synthetic)",
+   "note": "synthetic value the reader must not keep"
+  }
+ },
+ {
+  "id": "/subscriptions/00000000-0000-0000-0000-00000000f1c7/resourceGroups/fixture-rg/providers/Microsoft.Storage/storageAccounts/fixtureroutes",
+  "name": "fixtureroutes",
+  "type": "Microsoft.Storage/storageAccounts",
+  "location": "westeurope",
+  "tags": {}
+ },
+ {
+  "id": "fixture-without-subscription",
+  "name": "x",
+  "type": "Microsoft.Web/sites",
+  "location": "westeurope"
+ }
+]

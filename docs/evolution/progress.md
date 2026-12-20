@@ -628,3 +628,15 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Threat references: framework identifiers can be browsed and filtered; ATLAS shows kind and tactic.
 - Cloud and collectors: unchanged. There is still no cloud inventory, and importing one is a new capability.
 - Not built: cost and token use (never recorded); use as distinct from requests (needs observed events tied to a grant).
+
+## 42. Cloud identifiers from operator-supplied listings (2026-12-20)
+
+- Migration 0028: `ai_cloud_imports` (append-only) and `ai_cloud_resources`. `packages/aigov/cloud.py` reads three
+  documented listing formats (AWS tagging list, Azure resource list, Google asset list); field names read from the
+  providers' pages today, with what they did not confirm written next to each format in the guide.
+- Kept: identifier, account, type, region, the value of one operator-named owner tag. Nothing else, and not the file.
+- Derived on read: age of each account's newest export, identifiers with no owner, identifiers missing from the newest
+  export (kept, never deleted), type names on a short maintainers' list of AI service prefixes.
+- Console: the cloud view lists accounts, identifiers and imported files and has an import form.
+- Not built: links to agents or assets, graph or RDF projection, any rule over cloud records. No file from a real
+  cloud command has been read; the bundled listings are synthetic.

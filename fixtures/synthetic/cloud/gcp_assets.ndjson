@@ -1,0 +1,4 @@
+{"name": "//aiplatform.googleapis.com/projects/fixture-freight/locations/europe-west1/endpoints/1001", "assetType": "aiplatform.googleapis.com/Endpoint", "ancestors": ["projects/100000000001", "organizations/100000000000"], "updateTime": "2026-11-30T00:00:00Z"}
+{"name": "//storage.googleapis.com/fixture-route-data", "assetType": "storage.googleapis.com/Bucket", "ancestors": ["projects/100000000001", "organizations/100000000000"], "updateTime": "2026-11-30T00:00:00Z"}
+{"name": "//compute.googleapis.com/projects/fixture-freight/zones/europe-west1-b/instances/fixture-runtime", "assetType": "compute.googleapis.com/Instance", "ancestors": ["projects/100000000001"], "updateTime": "2026-11-30T00:00:00Z"}
+{"name": "projects/fixture-freight/topics/relative-name", "assetType": "pubsub.googleapis.com/Topic", "ancestors": ["projects/100000000001"]}
