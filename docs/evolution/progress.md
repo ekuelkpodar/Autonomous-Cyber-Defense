@@ -648,3 +648,11 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
   "uses"); what its resource and agent look like now is derived on read, including "not in the newest export".
 - Console: the cloud view lists the links of the selected account and has a form to record or withdraw one.
 - Not built: observed or suggested links, links to tools or assets, graph or RDF projection, second-person acceptance.
+
+## 44. Migrations from empty, repeated at 0029 (2026-12-20)
+
+- All 29 migrations applied to a new scratch database: version 0029, 71 tables, 61 with forced row-level security.
+  The ten tables without forced row-level security are the same ten as at 0025 (shared reference tables, `tenants`,
+  `users`, `outbox`, `alembic_version`); every table added since has it.
+- Downgrade to 0027 (68 tables) and upgrade again (71) both ran. The scratch database was dropped afterwards.
+- Not checked: a downgrade below 0027, and an upgrade of a database that holds data.
