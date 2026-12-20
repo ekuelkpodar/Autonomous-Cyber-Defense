@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
 from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
-from packages.aigov import decide, rules, service
+from packages.aigov import baselines, correlate, decide, rules, service
 from packages.aigov.contracts import AiEventBatch, AiInventoryImport, AiReviewDecision, ProposalIn
 from packages.core.db import one, plain, rows
 
@@ -86,6 +86,24 @@ def tool_versions(external_id: str, ctx: Ctx = Depends(get_ctx, scope="function"
                         "server_changed": prev["server_ref"] != cur["server_ref"], "status": cur["status"]})
     return {"external_id": external_id, "versions": versions, "changes": changes,
             "note": "A version is eligible only while its status is approved and the reported manifest digest matches."}
+
+
+@router.get("/ai/destinations")
+def list_destinations(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 100, cursor: str | None = None):
+    ctx.require("tenant.read")
+    return paginate(ctx.conn, "SELECT * FROM ai_destinations WHERE true", {}, limit, cursor)
+
+
+@router.get("/ai/destinations/{external_id}/history")
+def destination_history(external_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Each state the destination has had, dated by when this platform recorded it. Append-only."""
+    ctx.require("tenant.read")
+    items = rows(ctx.conn, """SELECT status, max_classification, effective_from, changed_by FROM ai_destination_revisions
+                              WHERE external_id = :e ORDER BY effective_from, id LIMIT 500""", e=external_id[:200])
+    if not items:
+        raise ApiError(404, "not_found", "Destination not found.")
+    return {"external_id": external_id, "revisions": items,
+            "note": "Dated by when the change was recorded here, not by when it was decided elsewhere."}
 
 
 @router.get("/ai/delegations")
@@ -194,3 +212,20 @@ def rule_evaluate(ctx: Ctx = Depends(get_ctx, scope="function"), hours: int = Qu
     """Every AI rule over the last hours, read-only. Candidates for a person; nothing is written."""
     ctx.require("tenant.read")
     return plain(rules.evaluate(ctx.conn, hours))
+
+
+@router.get("/ai/baselines")
+def baseline_view(ctx: Ctx = Depends(get_ctx, scope="function"), days: int = Query(14, ge=7, le=30)):
+    """Each agent's daily counts against its own earlier days. Read-only; a prompt to look, not an alert."""
+    ctx.require("tenant.read")
+    return plain(baselines.view(ctx.conn, days))
+
+
+@router.get("/ai/alerts/{alert_id}/related")
+def alert_related(alert_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Records related to one AI alert, with exact and inferred joins kept apart. Read-only."""
+    ctx.require("tenant.read")
+    out = correlate.related(ctx.conn, alert_id[:64])
+    if out is None:
+        raise ApiError(404, "not_found", "AI alert not found.")
+    return plain(out)

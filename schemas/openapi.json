@@ -2674,6 +2674,47 @@
     ]
    }
   },
+  "/api/v1/ai/alerts/{alert_id}/related": {
+   "get": {
+    "description": "Records related to one AI alert, with exact and inferred joins kept apart. Read-only.",
+    "operationId": "alert_related_api_v1_ai_alerts__alert_id__related_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "alert_id",
+      "required": true,
+      "schema": {
+       "title": "Alert Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Alert Related",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
   "/api/v1/ai/assets": {
    "get": {
     "operationId": "list_agents_api_v1_ai_assets_get",
@@ -2800,6 +2841,50 @@
      }
     },
     "summary": "Get Agent",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/baselines": {
+   "get": {
+    "description": "Each agent's daily counts against its own earlier days. Read-only; a prompt to look, not an alert.",
+    "operationId": "baseline_view_api_v1_ai_baselines_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "days",
+      "required": false,
+      "schema": {
+       "default": 14,
+       "maximum": 30,
+       "minimum": 7,
+       "title": "Days",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Baseline View",
     "tags": [
      "ai-governance"
     ]
@@ -3067,6 +3152,104 @@
      }
     },
     "summary": "Revoke",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/destinations": {
+   "get": {
+    "operationId": "list_destinations_api_v1_ai_destinations_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Destinations",
+    "tags": [
+     "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/destinations/{external_id}/history": {
+   "get": {
+    "description": "Each state the destination has had, dated by when this platform recorded it. Append-only.",
+    "operationId": "destination_history_api_v1_ai_destinations__external_id__history_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "external_id",
+      "required": true,
+      "schema": {
+       "title": "External Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Destination History",
     "tags": [
      "ai-governance"
     ]

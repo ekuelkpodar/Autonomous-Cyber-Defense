@@ -105,12 +105,18 @@ def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, dat
                 t=tenant_id, e=r.external_id, n=r.name, k=r.kind, c=r.classification, l=label)
         out["resources"] += 1
     for d in data.destinations:
+        was = one(conn, "SELECT status, max_classification FROM ai_destinations WHERE external_id = :e", e=d.external_id)
         execute(conn, """INSERT INTO ai_destinations (tenant_id, external_id, name, kind, status, max_classification, data_label)
                          VALUES (:t, :e, :n, :k, :s, :m, :l)
                          ON CONFLICT (tenant_id, external_id) DO UPDATE SET name = EXCLUDED.name, kind = EXCLUDED.kind,
                            status = EXCLUDED.status, max_classification = EXCLUDED.max_classification,
                            data_label = EXCLUDED.data_label, updated_at = now(), version = ai_destinations.version + 1""",
                 t=tenant_id, e=d.external_id, n=d.name, k=d.kind, s=d.status, m=d.max_classification, l=label)
+        if was is None or (was["status"], was["max_classification"]) != (d.status, d.max_classification):
+            # History for rules that judge an event against the state that stood at its time. Dated by this server.
+            execute(conn, """INSERT INTO ai_destination_revisions (tenant_id, destination_id, external_id, status, max_classification, changed_by)
+                             SELECT :t, id, external_id, status, max_classification, :u FROM ai_destinations WHERE external_id = :e""",
+                    t=tenant_id, e=d.external_id, u=actor_id)
         out["destinations"] += 1
     for g in data.delegations:                       # parents before children: the list order is the caller's
         agent = scalar(conn, "SELECT id FROM ai_agents WHERE external_id = :e", e=g.agent)

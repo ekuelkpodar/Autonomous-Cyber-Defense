@@ -113,7 +113,7 @@ uses `events.import` and inventory is written by an analyst or tenant administra
 | Route | Permission | Roles |
 |---|---|---|
 | `GET /ai/mode` | `reference.read` | all |
-| `GET /ai/assets`, `/ai/assets/{id}`, `/ai/tools`, `/ai/tools/{id}/versions`, `/ai/delegations`, `/ai/runs`, `/ai/runs/{id}`, `/ai/decisions`, `/ai/decisions/{id}`, `/ai/reviews`, `/ai/coverage` | `tenant.read` | all |
+| `GET /ai/assets`, `/ai/assets/{id}`, `/ai/tools`, `/ai/tools/{id}/versions`, `/ai/delegations`, `/ai/runs`, `/ai/runs/{id}`, `/ai/decisions`, `/ai/decisions/{id}`, `/ai/reviews`, `/ai/coverage`, `/ai/destinations`, `/ai/destinations/{id}/history`, `/ai/rules/evaluate`, `/ai/baselines`, `/ai/alerts/{id}/related` | `tenant.read` | all |
 | `POST /ai/inventory`, `POST /ai/delegations/{id}/revoke` | `ai.inventory.write` | analyst, tenant_admin |
 | `POST /ai/events/batches` | `events.import` | analyst, tenant_admin |
 | `POST /ai/decisions` | `ai.propose` | analyst, tenant_admin |
@@ -145,7 +145,7 @@ parameter. No rule has an owner yet.
 
 | Rule | Status | How it is evaluated here |
 |---|---|---|
-| AI-01 destination outside policy at event time | shadow | A reported result at a destination that was not approved. Undecided when the workload or destination is not on record, or the destination record changed after the event (no history is kept). |
+| AI-01 destination outside policy at event time | shadow (revision 2) | A reported result at a destination that was not approved **at the time of the event**, read from the destination's recorded history. Undecided when the workload or destination is not on record, or the destination was first recorded after the event. |
 | AI-02 tool outside delegated task | alerting | From the decision; worded as a refused attempt. |
 | AI-03 revoked or stale delegation | shadow | Refused use of a delegation not in force; a delegation in force whose agent is no longer active and approved. "Overbroad" has no definition yet and is not evaluated. |
 | AI-04 restricted data to an unauthorized destination | alerting | From the decision. |
@@ -159,8 +159,30 @@ parameter. No rule has an owner yet.
 
 States: "candidates", "no finding in what was examined", "insufficient evidence", "nothing to examine", "not
 evaluated". Only the first two say anything about the records, and neither says anything about what was not
-collected. Tests: `tests/test_ai_rules.py`. Not built: rolling baselines, an evaluation against labelled data
-(none exists, so precision and recall are unverified), replay against an earlier policy, case correlation.
+collected. Tests: `tests/test_ai_rules.py`.
+
+### Destination history
+
+`ai_destination_revisions` (append-only) keeps each state a destination has had, dated by when this platform
+recorded it. `GET /ai/destinations/{id}/history` shows it. The date is the server's: a caller cannot claim an
+earlier one, so an event older than the destination's first record stays undecided.
+
+### Usual ranges (baselines)
+
+`GET /ai/baselines?days=14` compares each agent's count for the day (requests decided, denials, reported
+tokens) with its own earlier days: median plus three robust spreads, with a floor so a flat history still has a
+range. Fewer than seven earlier days gives "not enough history", never "within range". The answer shows the
+earlier days and what made up the count. It is read-only and feeds nothing: no alert, score, rule or plan.
+Weekday and seasonal patterns are not modelled. Tests: `tests/test_ai_baselines.py`.
+
+### Related records for an alert
+
+`GET /ai/alerts/{id}/related` lists what belongs with an AI alert. **Exact** joins name the same request or run.
+**Inferred** joins (same agent or asset within an hour) are leads and are listed last. Allowed requests in the
+same run are marked as counter-evidence, and the run's gaps are repeated. Nothing is added to an incident.
+
+Not built: evaluation against labelled data (none exists, so precision and recall are unverified), replay of
+the decision function against an earlier policy version, automatic case grouping, analyst feedback on AI rules.
 
 ## Five-minute demo
 
@@ -190,7 +212,7 @@ Open http://127.0.0.1:8000 and sign in to tenant `freight-a` as `analyst@freight
 - **Off:** unset `ACIP_AI_GATEWAY_MODE` or set it to `OBSERVE`. Proposals are no longer evaluated; stored
   records stay readable.
 - **Stop collecting:** do not send batches. Nothing is fetched by the platform.
-- **Remove the schema:** `alembic downgrade 0021` drops the ten `ai_` tables and their data. Alerts already
+- **Remove the schema:** `alembic downgrade 0021` drops the `ai_` tables and their data. Alerts already
   raised from decisions stay, as do audit entries. Take a backup first; this is not reversible.
 - The console page shows empty states when there are no records.
 
@@ -222,7 +244,8 @@ Open http://127.0.0.1:8000 and sign in to tenant `freight-a` as `analyst@freight
 | Alert from a denial, incident, pause what-if, second-person review | fixture-only | `test_denied_proposal_becomes_an_incident_*`, browser test |
 | Retrieval permissions, memory governance, supply-chain records | planned | none |
 | Read-only evaluation of ten of sixteen AI rules, with guards and undecided states | fixture-only | `tests/test_ai_rules.py` |
-| Rules AI-07, AI-08, AI-12 to AI-15, baselines, labelled evaluation, case correlation | planned | none |
+| Destination history; usual ranges per agent; related records for an alert | fixture-only | `tests/test_ai_rules.py`, `tests/test_ai_baselines.py` |
+| Rules AI-07, AI-08, AI-12 to AI-15, labelled evaluation, policy-history replay | planned | none |
 | Temporal graph, resilience simulations for agents | planned | none |
 | Specialist registry, framework reference records, sector profiles | planned | none |
 

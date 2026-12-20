@@ -16,7 +16,7 @@ from sqlalchemy import Connection
 from packages.aigov.service import HEARTBEAT_STALE
 from packages.core.db import rows, scalar
 
-RULES_VERSION = "ai-rules-2026.12.1"
+RULES_VERSION = "ai-rules-2026.12.2"
 MAX_WINDOW = timedelta(days=7)
 MAX_ROWS = 2000                       # per source query; above it the rule reports that it was cut
 LAG_ALLOWANCE = timedelta(minutes=10)  # an observed result may arrive before its decision is recorded
@@ -41,17 +41,18 @@ class Rule:
 
 
 def _r(id: str, title: str, status: str, inputs: tuple[str, ...], dedup: str, severity: str, guard: str, fp: str, triage: str,
-       missing: str | None = None) -> Rule:
-    return Rule(id, 1, title, status, inputs, "the requested window, at most 7 days", dedup, severity, guard, fp, triage, missing)
+       missing: str | None = None, revision: int = 1) -> Rule:
+    return Rule(id, revision, title, status, inputs, "the requested window, at most 7 days", dedup, severity, guard, fp, triage, missing)
 
 
 RULES: tuple[Rule, ...] = (
     _r("AI-01", "Observed AI workload destination outside policy effective at event time", "shadow",
-       ("ai_events tool.result_observed", "ai_destinations", "ai_agents"), "agent, destination", "medium",
-       "Insufficient evidence when the destination or the workload is not on record, or the destination record changed after the event "
-       "(its earlier state is not kept).",
+       ("ai_events tool.result_observed", "ai_destination_revisions", "ai_agents"), "agent, destination", "medium",
+       "Judged against the destination's state at the event's time, from its recorded history. Insufficient evidence when the workload "
+       "or destination is not on record, or the destination was first recorded after the event.",
        "A destination approved after the event; a sensor that mislabels the destination.",
-       "Confirm the destination with the owner of the workload. Check the sensor's own record. Do not assume data was transferred."),
+       "Confirm the destination with the owner of the workload. Check the sensor's own record. Do not assume data was transferred.",
+       revision=2),
     _r("AI-02", "Tool requested outside delegated task", "alerting", ("ai_decisions",), "agent, reason", "medium",
        "A denied attempt is not observed use: the finding says which of the two it is.",
        "A task that legitimately grew and whose delegation was not updated.",
@@ -138,7 +139,10 @@ def evaluate(conn: Connection, hours: int = 24, now: datetime | None = None) -> 
     events = rows(conn, _EVENTS, a=start, b=now, n=MAX_ROWS)
     cut = len(decisions) >= MAX_ROWS or len(events) >= MAX_ROWS
     agents = {a["external_id"]: a for a in rows(conn, "SELECT id, external_id, status, approval_state, model_version FROM ai_agents LIMIT 5000")}
-    dests = {d["external_id"]: d for d in rows(conn, "SELECT external_id, status, updated_at FROM ai_destinations LIMIT 5000")}
+    dests = {d["external_id"] for d in rows(conn, "SELECT external_id FROM ai_destinations LIMIT 5000")}
+    history: dict[str, list[dict[str, Any]]] = {}
+    for h in rows(conn, "SELECT external_id, status, effective_from FROM ai_destination_revisions ORDER BY external_id, effective_from LIMIT 20000"):
+        history.setdefault(h["external_id"], []).append(h)
     restricted = {r["external_id"] for r in rows(conn, "SELECT external_id FROM ai_resources WHERE classification = 'restricted' LIMIT 5000")}
     any_decision = bool(scalar(conn, "SELECT 1 FROM ai_decisions LIMIT 1"))
     found: dict[str, list[dict[str, Any]]] = {r.id: [] for r in RULES}
@@ -194,18 +198,18 @@ def evaluate(conn: Connection, hours: int = 24, now: datetime | None = None) -> 
             if dest:
                 examined["AI-01"] += 1
                 key = f"AI-01:{e['agent_ref']}:{dest}"
-                rec = dests.get(dest)
+                stood = [h for h in history.get(dest, []) if h["effective_from"] <= e["occurred_at"]]
                 if e["agent_ref"] not in agents:
                     unsure["AI-01"].append(_f(key, "The workload in this event is not in the AI inventory.",
                                               e["occurred_at"], "observed", "none", event=e["event_id"]))
-                elif rec is None:
+                elif dest not in dests:
                     unsure["AI-01"].append(_f(key, f"Destination {dest} is not on record, so no policy applies to it.",
                                               e["occurred_at"], "observed", "none", event=e["event_id"]))
-                elif rec["updated_at"] > e["occurred_at"]:
-                    unsure["AI-01"].append(_f(key, f"The record for {dest} changed after this event; its state at the time is not kept.",
+                elif not stood:
+                    unsure["AI-01"].append(_f(key, f"Destination {dest} was first recorded after this event; no policy for it stood at the time.",
                                               e["occurred_at"], "observed", "none", event=e["event_id"]))
-                elif rec["status"] != "approved":
-                    found["AI-01"].append(_f(key, f"A source reported a result at {dest}, which was {rec['status']} at the time. "
+                elif stood[-1]["status"] != "approved":
+                    found["AI-01"].append(_f(key, f"A source reported a result at {dest}, which was {stood[-1]['status']} at the time. "
                                                   "This is the source's report; it does not show what, if anything, was transferred.",
                                              e["occurred_at"], "observed", "medium", event=e["event_id"], run=e["run_ref"]))
             # AI-10: a reported result with no allow decision for the same request.

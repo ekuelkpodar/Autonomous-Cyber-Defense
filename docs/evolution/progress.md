@@ -445,3 +445,16 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Nothing was published or pushed as part of this request.
 
 **Open decisions**: D-13 and the defaults listed in the checkpoint.
+
+## Twenty-fourth entry (2026-12-20): AI monitoring completed for the inputs that exist
+
+- Migration 0023: append-only destination history, dated by the server. Rule AI-01 (revision 2, rules version
+  2026.12.2) now judges an observed destination by the state it had at the event's time.
+- `packages/aigov/baselines.py`: each agent's daily counts against its own earlier days; fewer than seven days is
+  "not enough history". `packages/aigov/correlate.py`: records related to an AI alert, exact joins apart from
+  inferred ones. Both read-only, with console views.
+- Verified: `make lint` passed; `make test` 380 passed, 0 failed, 0 skipped; `make test-security` 91 passed;
+  `make ontology-validate` no failure; `make test-e2e` passed. Migration 0023 was applied to the test database by
+  upgrade from 0022; not run on a clean database.
+- Still unverified: precision and recall (no labelled data), latency under concurrency.
+- Next: M3 (retrieval permissions, memory, supply chain). See the checkpoint.

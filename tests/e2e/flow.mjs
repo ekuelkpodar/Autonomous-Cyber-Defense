@@ -370,6 +370,8 @@ try {
   const dec = page.getByTestId("ai-decision");
   await dec.getByText("ai-authz-2026.12.1").waitFor();
   await dec.getByText("Nothing ran").waitFor();
+  await page.getByTestId("ai-related").getByText(/same request/).first().waitFor();
+  await page.getByTestId("ai-related").getByText("counter-evidence").first().waitFor();
   await page.getByRole("row", { name: /req-1 / }).click();
   await page.getByTestId("ai-decision").getByText(/record_read/).waitFor();
   await page.getByRole("tab", { name: "Coverage" }).click();
@@ -379,6 +381,9 @@ try {
   await page.getByTestId("rule-AI-01").filter({ hasText: "Insufficient evidence" }).waitFor();
   await page.getByTestId("rule-AI-07").filter({ hasText: "Not evaluated" }).waitFor();
   await page.getByText(/writes no alert and changes no rule/).waitFor();
+  await page.getByRole("tab", { name: "Usual ranges" }).click();
+  await page.getByTestId("baseline-dispatch-assistant").getByText("Not enough history").first().waitFor();
+  await page.getByText(/It is not an alert, a risk score or evidence of misuse/).waitFor();
   await page.getByRole("tab", { name: "Reviews" }).click();
   await page.getByText("Needs an approver").waitFor();
 

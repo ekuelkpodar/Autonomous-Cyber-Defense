@@ -24,7 +24,7 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 | M1 Freight demonstration | done on synthetic data | `make demo-ai`; `tests/test_ai_governance.py`; browser steps "AI activity: ..." in `tests/e2e/flow.mjs` |
 | M2 Authorization | mostly done | delegation chain, budgets, reviews, manifest pinning, modes, local demo tool, all tested. Open: machine credential and signer (D-13), policy history |
 | M3 AI data security | not started | |
-| M4 Monitoring | partly done | event import, coverage and read-only evaluation of ten of sixteen rules (`packages/aigov/rules.py`, `tests/test_ai_rules.py`). Open: six rules without inputs, baselines, labelled evaluation, case correlation |
+| M4 Monitoring | done for the inputs that exist | event import, coverage, ten of sixteen rules evaluated read-only, destination history (migration 0023), usual ranges (`packages/aigov/baselines.py`), related records (`packages/aigov/correlate.py`). Open: six rules without inputs, evaluation on labelled data, replay against an earlier policy version |
 | M5 Resilience | not started | the pause what-if reuses the existing service-dependency simulation |
 | M6 Governance | not started | |
 | M7 Release review | not started | |
@@ -35,7 +35,8 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 - `packages/aigov/decide.py` (pure decision), `contracts.py` (strict inputs), `service.py` (resolve facts,
   evaluate, budgets, reviews, events, run view, coverage), `demo.py` (freight scenario).
 - `packages/aigov/rules.py`: sixteen rule records and their read-only evaluation.
-- `apps/api/routes/ai.py`: 19 routes. `apps/web/src/pages7.tsx`: AI activity page.
+- `packages/aigov/baselines.py`, `packages/aigov/correlate.py`, `migrations/versions/0023_ai_destination_history.py`.
+- `apps/api/routes/ai.py`: 23 routes. `apps/web/src/pages7.tsx`: AI activity page.
 - `scripts/seed_ai_demo.py`, `make demo-ai`, `fixtures/synthetic/freight_inventory.json`.
 - Existing files touched: `apps/api/main.py`, `apps/api/settings.py` (mode), `packages/policy/engine.py`
   (three permissions), `packages/policy/registry.py` (action `pause_agent_workflow_review`, registry 2026.12.2),
@@ -103,15 +104,12 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 
 Continue at the first unmet criterion, in this order. Verify the working tree first; do not re-create anything above.
 
-1. M4: rolling baselines for usage and denial counts (sufficient history, zero variance, cold start), then
-   case correlation by run and request. Keep destination history (a revision table) so AI-01 and a replay
-   against an earlier policy can be decided instead of reported as undecided.
-2. M3: retrieval permissions (`/ai/retrieval`), memory revisions with provenance (`/ai/memory`),
-   supply-chain version records (`/ai/supply-chain`); then rules AI-05, AI-07, AI-08.
-3. M5: project agents, tools and delegations into the graph (new `PROJECTION_VERSION`, tenant-bound
+1. M3: retrieval permissions (`/ai/retrieval`), memory revisions with provenance (`/ai/memory`),
+   supply-chain version records (`/ai/supply-chain`); then rules AI-05 (refine), AI-07, AI-08.
+2. M5: project agents, tools and delegations into the graph (new `PROJECTION_VERSION`, tenant-bound
    templates) and the ontology (new `MAPPING_VERSION`); identity layer from existing identity records;
    scoped snapshots for comparison over time.
-4. M6: specialist registry, framework reference records (verify licences first; bundle nothing unverified),
+3. M6: specialist registry, framework reference records (verify licences first; bundle nothing unverified),
    sixteen sector profiles labelled as templates, read-only integration contracts with fixture adapters.
-5. M7: measure authorization latency and ingestion-to-alert with `scripts/perf_baseline.py`; migration check
+4. M7: measure authorization latency and ingestion-to-alert with `scripts/perf_baseline.py`; migration check
    on a clean database; capability matrix review.

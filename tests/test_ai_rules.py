@@ -33,7 +33,7 @@ def test_catalog_lists_all_sixteen_rules_and_says_which_are_not_evaluated(tenant
     assert {i for i, r in got.items() if r["status"] == "shadow"} == SHADOW
     assert {i for i, r in got.items() if r["status"] == "alerting"} == {"AI-02", "AI-04"}
     assert {i for i, r in got.items() if r["status"] == "not_evaluated"} == ABSENT and all(got[i]["missing"] for i in ABSENT)
-    assert all(r["owner"] == "unassigned" and r["revision"] == 1 for r in got.values())           # nobody has accepted a rule
+    assert all(r["owner"] == "unassigned" for r in got.values()) and got["AI-01"]["revision"] == 2 and got["AI-02"]["revision"] == 1           # nobody has accepted a rule
     assert all(r["guard"] and r["triage"] and r["false_positives"] and r["dedup"] for i, r in got.items() if i not in ABSENT)
 
 
@@ -52,9 +52,9 @@ def test_evaluating_the_scenario_finds_what_the_records_support_and_writes_nothi
     assert ["delegation_expired" in f["text"] for f in r["AI-03"]["findings"]] == [True]
     assert sorted(f["dedup_key"].split(":")[2] for f in r["AI-06"]["findings"]) == ["tool_unregistered", "tool_version_not_approved"]
     assert r["AI-09"]["state"] == "no_finding" and r["AI-11"]["state"] == "no_finding"
-    # AI-01: the destination record was written after the reported event, so its state at the time is not known.
+    # AI-01: the destination was first recorded after the reported event, so no policy for it stood at the time.
     assert r["AI-01"]["state"] == "insufficient_evidence" and r["AI-01"]["findings"] == []
-    assert "changed after this event" in r["AI-01"]["insufficient"][0]["text"]
+    assert "first recorded after this event" in r["AI-01"]["insufficient"][0]["text"]
     # AI-10: the result reported for the denied request; the one for the allowed request is not a finding.
     assert [f["dedup_key"] for f in r["AI-10"]["findings"]] == ["AI-10:req-7"] and "neither shows" in r["AI-10"]["findings"][0]["text"]
     # AI-05: order in time only, low confidence.
@@ -139,3 +139,57 @@ def test_delegation_model_budget_and_coverage_rules_each_have_a_positive_and_a_q
         keys = [f["dedup_key"] for f in quiet["findings"]]
         assert "AI-16:source:demo-collector" in keys and "AI-16:run:run-42" in keys
         assert all("unobserved" in f["text"] for f in quiet["findings"])
+
+
+def test_a_destination_is_judged_by_the_state_it_had_when_the_event_happened(tenant_a, tenant_b):
+    """Unapproved, then approved: the earlier event stays a finding after the approval, the later one is none."""
+    import time
+    seed(tenant_a)
+    dest = lambda status: AiInventoryImport.model_validate({"data_label": "synthetic", "destinations": [     # noqa: E731
+        {"external_id": "recipient-unknown", "name": "Recipient (synthetic)", "kind": "mailbox", "status": status, "max_classification": "public"}]})
+    obs = lambda n: demo._event(n, "tool.result_observed", datetime.now(UTC), request_id=f"hist-{n}", destination_ref="recipient-unknown")  # noqa: E731
+    time.sleep(0.05)
+    with tenant_a.conn() as c:
+        service.import_events(c, tenant_a.id, None, [obs(90)])
+    time.sleep(0.05)
+    with tenant_a.conn() as c:
+        service.import_inventory(c, tenant_a.id, tenant_a.users["analyst"], dest("approved"))
+        service.import_inventory(c, tenant_a.id, tenant_a.users["analyst"], dest("approved"))       # unchanged: no new revision
+    time.sleep(0.05)
+    with tenant_a.conn() as c:
+        service.import_events(c, tenant_a.id, None, [obs(91)])
+        r = by_id(rules.evaluate(c, 1, now=later(1)))["AI-01"]
+    events = [f["refs"]["event"] for f in r["findings"]]
+    assert events == ["evt-0090"] and r["findings"][0]["count"] == 1 and "unapproved at the time" in r["findings"][0]["text"]
+    hist = tenant_a.get("/ai/destinations/recipient-unknown/history", role="viewer").json()
+    assert [h["status"] for h in hist["revisions"]] == ["unapproved", "approved"] and hist["revisions"][1]["changed_by"] == tenant_a.users["analyst"]
+    assert tenant_b.get("/ai/destinations/recipient-unknown/history").status_code == 404
+    with tenant_a.conn() as c, pytest.raises(Exception, match="permission denied"):
+        execute(c, "UPDATE ai_destination_revisions SET status = 'approved'")                         # history is append-only
+
+
+def test_related_records_keep_exact_and_inferred_joins_apart_and_add_nothing_to_a_case(tenant_a, tenant_b):
+    seed(tenant_a)
+    with tenant_a.conn() as c:
+        # A denial by the same agent in another run, minutes later: a lead, not a link.
+        body = {**next(b for _, b, _ in demo.proposals() if b["request_id"] == "req-4"), "request_id": "req-elsewhere", "run_id": "run-99"}
+        service.evaluate(c, tenant_a.id, None, "LOCAL_ENFORCE", ProposalIn.model_validate(body))
+        alert = scalar(c, "SELECT id FROM alerts WHERE rule_id = 'ai-04-restricted-data-unapproved-destination'")
+        before = scalar(c, "SELECT count(*) FROM incident_alerts")
+    out = tenant_a.get(f"/ai/alerts/{alert}/related", role="viewer").json()
+    rel = out["related"]
+    assert out["requests"] == ["req-7"] and out["runs"] == ["run-42"] and out["alert"]["incident_id"] is None
+    assert [r["join"] for r in rel if r["kind"] == "decision" and r["join"] == "named_by_the_alert"] == ["named_by_the_alert"]
+    same_request = [r["text"] for r in rel if r["join"] == "same_request"]
+    assert len(same_request) == 2 and any("tool.result_observed" in t for t in same_request)          # the request and the sensor's report
+    assert all(r["strength"] == "exact" for r in rel if r["join"] in ("named_by_the_alert", "same_request", "same_run"))
+    inferred = [r for r in rel if r["strength"] == "inferred"]
+    assert [r["request_id"] for r in inferred] == ["req-elsewhere"] and inferred[0]["join"] == "same_agent_within_an_hour"
+    assert rel.index(inferred[0]) == len(rel) - 1                                                     # exact joins are listed first
+    assert {r["request_id"] for r in out["counterevidence"]} == {"req-1", "req-2"}                    # what was allowed in the same run
+    assert "observed_after_deny" in [g["code"] for g in out["gaps"]] and "a lead and not a link" in out["note"]
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM incident_alerts") == before
+        other = scalar(c, "SELECT id FROM alerts WHERE rule_id NOT LIKE 'ai-%' LIMIT 1")
+    assert tenant_b.get(f"/ai/alerts/{alert}/related").status_code == 404
+    assert tenant_a.get("/ai/alerts/not-an-id/related").status_code == 404 and other is None

@@ -4,7 +4,7 @@ import { api } from "./api";
 import { Async, KV, Label, Page, State, Table, short, useAction, useFetch, useSession, when } from "./ui";
 
 type P = { me: Me; arg?: string };
-const TABS: [string, string][] = [["runs", "Runs"], ["decisions", "Decisions"], ["reviews", "Reviews"], ["rules", "Rules (shadow)"], ["inventory", "Agents and tools"], ["coverage", "Coverage"]];
+const TABS: [string, string][] = [["runs", "Runs"], ["decisions", "Decisions"], ["reviews", "Reviews"], ["rules", "Rules (shadow)"], ["baselines", "Usual ranges"], ["inventory", "Agents and tools"], ["coverage", "Coverage"]];
 const KIND: Record<string, string> = { reported: "Reported", observed: "Observed", decided: "Decided here", local_effect: "Demo tool", reviewed: "Reviewed" };
 const refs = (d: any) => [d.action, d.tool_ref && `tool ${d.tool_ref}`, d.resource_ref && `record ${d.resource_ref}`, d.destination_ref && `to ${d.destination_ref}`].filter(Boolean).join(" · ");
 
@@ -26,6 +26,7 @@ export function AiActivity({ me }: P) {
       {tab === "decisions" && <Decisions />}
       {tab === "reviews" && <Reviews me={me} />}
       {tab === "rules" && <Rules />}
+      {tab === "baselines" && <Baselines />}
       {tab === "inventory" && <Inventory />}
       {tab === "coverage" && <Coverage />}
     </Page>
@@ -127,6 +128,7 @@ function Decision({ id }: { id: string }) {
           ["Alert", d.alert_id ? <a href="#/alerts">Raised; see Alert triage</a> : "None"],
         ]} />
         {d.superseded_by_newer_policy && <div className="banner warn" role="status">Decided under an earlier policy version. It is shown as decided then, not re-evaluated.</div>}
+        {d.alert_id && <Related alertId={d.alert_id} />}
         <h3>Facts the decision used</h3>
         <p className="muted small">These come from this tenant's own inventory and delegation records, not from anything the request or a document said.</p>
         <pre className="small">{JSON.stringify(d.facts, null, 2)}</pre>
@@ -276,5 +278,49 @@ function Rules() {
         </>
       )}</Async>
     </>
+  );
+}
+
+const B_STATE: Record<string, string> = { above_usual_range: "Above usual range", within_usual_range: "Within usual range", insufficient_history: "Not enough history" };
+
+function Baselines() {
+  const q = useFetch("/ai/baselines?days=14");
+  return (
+    <Async q={q}>{(d) => (
+      <>
+        <div className="banner" role="note">{d.note}</div>
+        <p className="muted small">{d.method} Day: {d.day}{d.partial_day ? " (not over yet)" : ""}. At least {d.min_history_days} earlier days are needed.</p>
+        {d.agents.length === 0 ? <p className="state">No agent has a decision or a usage record in the last {d.window_days} days.</p> : d.agents.map((a: any) => (
+          <div className="card" key={a.agent_ref} data-testid={`baseline-${a.agent_ref}`}>
+            <h3>{a.agent_ref}</h3>
+            <Table caption={`Usual ranges for ${a.agent_ref}`} rows={a.metrics} cols={[
+              { h: "Count", r: (m: any) => m.label },
+              { h: "On this day", r: (m: any) => m.value },
+              { h: "Assessment", r: (m: any) => <span className={`tag st st-${m.state}`}>{B_STATE[m.state]}</span> },
+              { h: "Usual", r: (m: any) => m.state === "insufficient_history" ? `${m.history_days} of ${m.needed_days} days on record` : `median ${m.median}, up to ${m.upper}${m.flat_history ? " (flat history)" : ""}` },
+              { h: "Earlier days", r: (m: any) => <code>{m.history.join(" ")}</code> },
+              { h: "What made up the count", r: (m: any) => m.contributing.map((c: any) => `${c.reason ?? c.action} ×${c.count}`).join(", ") || "—" },
+            ]} />
+          </div>
+        ))}
+      </>
+    )}</Async>
+  );
+}
+
+function Related({ alertId }: { alertId: string }) {
+  const q = useFetch(`/ai/alerts/${alertId}/related`);
+  return (
+    <Async q={q}>{(d) => (
+      <div data-testid="ai-related">
+        <h3>Related records</h3>
+        <p className="muted small">{d.note}</p>
+        <ul>{d.related.map((r: any, i: number) => (
+          <li key={i}><span className={`tag k-${r.strength === "exact" ? "decided" : "reported"}`}>{r.strength}</span> <span className="muted">{r.join.replace(/_/g, " ")}</span> · {r.kind} · {r.text}
+            {r.counterevidence && <span className="tag">counter-evidence</span>} <span className="muted small">{when(r.at)}</span></li>
+        ))}</ul>
+        {d.gaps.length > 0 && <p className="muted small">Unresolved: {d.gaps.map((g: any) => g.code.replace(/_/g, " ")).join(", ")}.</p>}
+      </div>
+    )}</Async>
   );
 }
