@@ -7,8 +7,10 @@ cannot be query parameters, so they are checked against the projection's allowli
 being placed in a template. Cross-tenant tests live in tests/test_isolation.py and
 tests/test_risk_graph.py. See docs/decisions/0002-graph-projection-store.md.
 """
+import queue
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from neo4j import GraphDatabase, Query
@@ -200,6 +202,44 @@ class GraphStore:
             for query, params in statements:
                 s.execute_write(lambda tx, q=query, p=params: tx.run(q, t=str(tenant_id), **p).consume())
         return len(statements)
+
+    def write_groups(self, tenant_id: str, groups: list[list[tuple[str, dict[str, Any]]]], sessions: int) -> tuple[int, int]:
+        """Write groups of statements over up to ``sessions`` sessions at once (owner decision D-12). Each statement commits
+        by itself; the statements of one group run in order in one session, and groups run in no fixed order, so
+        every group must be idempotent and independent of the others. A group that Neo4j refuses after the
+        driver's own retries (a lock wait between sessions) is written again afterwards in one session, in order.
+        Returns the number of committed statements and the number of groups that needed that second pass."""
+        if not groups:
+            return 0, 0
+        pending: queue.SimpleQueue[list[tuple[str, dict[str, Any]]]] = queue.SimpleQueue()
+        for g in groups:
+            pending.put(g)
+        again: list[list[tuple[str, dict[str, Any]]]] = []
+        done = [0]
+
+        def worker() -> None:
+            with self.driver.session() as s:
+                while True:
+                    try:
+                        group = pending.get_nowait()
+                    except queue.Empty:
+                        return
+                    try:
+                        for query, params in group:
+                            s.execute_write(lambda tx, q=query, p=params: tx.run(q, t=str(tenant_id), **p).consume())
+                            with _lock:
+                                done[0] += 1
+                    except Neo4jError:
+                        with _lock:
+                            again.append(group)
+
+        n = max(1, min(sessions, len(groups)))
+        with ThreadPoolExecutor(max_workers=n, thread_name_prefix="graph-write") as pool:
+            for f in [pool.submit(worker) for _ in range(n)]:
+                f.result()  # anything other than a refused statement stops the write
+        for group in again:
+            done[0] += self.write_each(tenant_id, group)
+        return done[0], len(again)
 
     def delete_tenant(self, tenant_id: str) -> int:
         """Remove every node of one tenant in bounded transactions. Returns the number removed."""

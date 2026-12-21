@@ -306,6 +306,15 @@ def _edge_rows(edges: dict[tuple[str, str, str], dict[str, Any]]) -> dict[tuple[
 # A difference up to this many rows is written atomically; above it, in transactions of BATCH_ROWS.
 ATOMIC_ROWS = 5000
 BATCH_ROWS = 2000
+# Sessions a batched write uses for its additions (owner decision D-12). None reads the setting; 1 is one session, in one order.
+WRITE_SESSIONS: int | None = None
+
+
+def _write_sessions() -> int:
+    if WRITE_SESSIONS is not None:
+        return WRITE_SESSIONS
+    from apps.api.settings import get_settings
+    return get_settings().graph_write_sessions
 
 
 def _chunks(items: list[Any], size: int = 5000) -> list[list[Any]]:
@@ -391,31 +400,40 @@ def project_tenant(conn: Connection, tenant_id: str, store: GraphStore | None = 
     removals: list[tuple[str, dict[str, Any]]] = []
     removals += [(Q_DELETE_EDGES, {"rows": c}) for c in _chunks(stale_edges, size)]
     removals += [(Q_DELETE_NODES, {"keys": c}) for c in _chunks(stale_nodes, size)]
-    additions: list[tuple[str, dict[str, Any]]] = []
+    node_groups: list[list[tuple[str, dict[str, Any]]]] = []
     for label in sorted({n["label"] for n in new_nodes}):
         # Rows and their label together, one label at a time, so a batch never leaves a node unlabelled.
         name = safe_name(label, NODE_LABELS)
         for c in _chunks([n for n in new_nodes if n["label"] == label], size):
-            additions += [(Q_UPSERT_NODES, {"rows": c}), (Q_SET_LABEL % (name, name), {"label": label})]
+            node_groups.append([(Q_UPSERT_NODES, {"rows": c}), (Q_SET_LABEL % (name, name), {"label": label})])
+    edge_groups: list[list[tuple[str, dict[str, Any]]]] = []
     for rel in sorted({e["rel"] for e in new_edges}):
         template = Q_UPSERT_EDGES % safe_name(rel, EDGE_TYPES)
-        additions += [(template, {"rows": c}) for c in _chunks([e for e in new_edges if e["rel"] == rel], size)]
-    # Batched: additions first, so a stop part-way never leaves less than the graph held before.
-    statements = additions + removals if batched else removals + additions
+        edge_groups += [[(template, {"rows": c})] for c in _chunks([e for e in new_edges if e["rel"] == rel], size)]
+    additions = [s for g in node_groups + edge_groups for s in g]
+    cleanup: list[tuple[str, dict[str, Any]]] = []
     if owners is not None and (stale_edges or stale_nodes):
         # After the new edges exist. A vulnerability or technique goes when no finding or alert points
         # at it any more, whatever reference data still relates to it. Then the countermeasures that
         # are left with neither a technique nor a control.
-        statements.append((Q_DELETE_UNREFERENCED, {"labels": ["Vulnerability", "Technique"]}))
-        statements.append((Q_DELETE_ORPHANS, {"labels": ["Countermeasure"]}))
-    transactions = 0
-    if statements and batched:
-        transactions = store.write_each(tenant_id, statements)
-    elif statements:
-        store.write_all(tenant_id, statements)
+        cleanup.append((Q_DELETE_UNREFERENCED, {"labels": ["Vulnerability", "Technique"]}))
+        cleanup.append((Q_DELETE_ORPHANS, {"labels": ["Countermeasure"]}))
+    transactions = second_pass = 0
+    sessions = _write_sessions() if batched else 1
+    if batched and sessions > 1 and additions:
+        # Additions first, so a stop part-way never leaves less than the graph held before. Nodes over several
+        # sessions, then edges over several sessions once every node exists, then removals in one session, in order.
+        for groups in (node_groups, edge_groups):
+            n, again = store.write_groups(tenant_id, groups, sessions)
+            transactions, second_pass = transactions + n, second_pass + again
+        transactions += store.write_each(tenant_id, removals + cleanup)
+    elif batched:
+        transactions = store.write_each(tenant_id, additions + removals + cleanup)
+    elif removals or additions or cleanup:
+        store.write_all(tenant_id, removals + additions + cleanup)
         transactions = 1
     return {"scope": "tenant" if owners is None else "assets", "assets": len(owners or []),
-            "transactions": transactions,
+            "transactions": transactions, "write_sessions": sessions, "groups_written_again": second_pass,
             "nodes": len(nodes), "edges": len(edges), "nodes_written": len(new_nodes),
             "edges_written": len(new_edges), "nodes_deleted": len(stale_nodes), "edges_deleted": len(stale_edges)}
 

@@ -490,6 +490,7 @@ def test_large_projection_is_written_in_bounded_transactions_and_a_stop_is_repai
     counts = _graph_counts(tenant_a)
     monkeypatch.setattr(projection, "ATOMIC_ROWS", 1)
     monkeypatch.setattr(projection, "BATCH_ROWS", 1)
+    monkeypatch.setattr(projection, "WRITE_SESSIONS", 1)    # one session, one order; several sessions are tested below
     monkeypatch.setattr(gs, "DELETE_BATCH", 5)
     clear_tenant(tenant_a.id)                      # more than one bounded delete
     assert _graph_counts(tenant_a) == (0, 0)
@@ -525,6 +526,115 @@ def test_large_projection_is_written_in_bounded_transactions_and_a_stop_is_repai
         execute(c, "UPDATE assets SET name = 'One more name (synthetic)' WHERE external_id = 'demo-web-01'")
         assert project_tenant(c, tenant_a.id)["transactions"] == 1
         assert project_tenant(c, tenant_a.id)["transactions"] == 0
+
+
+def test_large_projection_over_several_sessions_gives_the_same_graph_and_a_stop_is_repaired(tenant_a, monkeypatch):
+    """Owner decision D-12: the additions of a batched write go over several sessions, nodes before edges, removals
+    last in one session. The graph is the one a single session writes; a stop or a refused group is repaired."""
+    from neo4j.exceptions import TransientError
+
+    from packages.graph import projection
+    from packages.graph import store as gs
+    from packages.graph.projection import clear_tenant
+    tenant_a.seed()
+    store = gs.get_store()
+    key = lambda r: tuple(sorted((k, str(v)) for k, v in r.items()))  # noqa: E731
+    state = lambda: (sorted(map(key, store.read(tenant_a.id, gs.Q_NODE_STATE))), sorted(map(key, store.read(tenant_a.id, gs.Q_EDGE_STATE))))  # noqa: E731
+    monkeypatch.setattr(projection, "ATOMIC_ROWS", 1)
+    monkeypatch.setattr(projection, "BATCH_ROWS", 3)
+    monkeypatch.setattr(projection, "WRITE_SESSIONS", 1)
+    clear_tenant(tenant_a.id)
+    with tenant_a.conn() as c:
+        one = project_tenant(c, tenant_a.id)
+        assert one["write_sessions"] == 1 and reconcile(c, tenant_a.id)["consistent"]
+    single = state()
+    # The same source written again from nothing over four sessions.
+    monkeypatch.setattr(projection, "WRITE_SESSIONS", 4)
+    clear_tenant(tenant_a.id)
+    order: list[str] = []
+
+    class Watches(gs.GraphStore):
+        def __init__(self, inner):
+            self.driver = inner.driver
+
+        def write_groups(self, tenant_id, groups, sessions):
+            order.append("edges" if "MATCH (a:Entity" in groups[0][0][0] else "nodes")
+            return super().write_groups(tenant_id, groups, sessions)
+
+        def write_each(self, tenant_id, statements):
+            order.append("removals")
+            return super().write_each(tenant_id, statements)
+
+    with tenant_a.conn() as c:
+        four = project_tenant(c, tenant_a.id, store=Watches(store))
+        assert four["write_sessions"] == 4 and four["groups_written_again"] == 0 and four["transactions"] == one["transactions"]
+        assert reconcile(c, tenant_a.id)["consistent"]
+    assert order == ["nodes", "edges", "removals"] and state() == single
+
+    # A group Neo4j refuses in its session is written again afterwards in one session; nothing is lost.
+    class Refuses(gs.GraphStore):
+        def __init__(self, inner):
+            self.driver, self.refused = inner.driver, 0
+
+        def write_each(self, tenant_id, statements):
+            return super().write_each(tenant_id, statements)
+
+    refusing = Refuses(store)
+    real_session = refusing.driver.session
+
+    class Session:
+        def __init__(self):
+            self.s = real_session()
+
+        def __enter__(self):
+            self.s.__enter__()
+            return self
+
+        def __exit__(self, *a):
+            return self.s.__exit__(*a)
+
+        def __getattr__(self, name):
+            return getattr(self.s, name)
+
+        def execute_write(self, fn):
+            import threading
+            if threading.current_thread().name.startswith("graph-write") and refusing.refused < 2:
+                refusing.refused += 1
+                raise TransientError("lock wait (test)")
+            return self.s.execute_write(fn)
+
+    clear_tenant(tenant_a.id)
+    monkeypatch.setattr(refusing.driver, "session", Session)
+    with tenant_a.conn() as c:
+        retried = project_tenant(c, tenant_a.id, store=refusing)
+    monkeypatch.undo()
+    assert retried["groups_written_again"] == 2 and state() == single
+
+    # A stop during the edge phase leaves every node and no fewer rows than before; a replay repairs it.
+    monkeypatch.setattr(projection, "ATOMIC_ROWS", 1)
+    monkeypatch.setattr(projection, "BATCH_ROWS", 3)
+    monkeypatch.setattr(projection, "WRITE_SESSIONS", 4)
+
+    class Stops(gs.GraphStore):
+        def __init__(self, inner):
+            self.driver, self.calls = inner.driver, 0
+
+        def write_groups(self, tenant_id, groups, sessions):
+            self.calls += 1
+            if self.calls == 2:
+                super().write_groups(tenant_id, groups[:1], sessions)
+                raise RuntimeError("graph store stopped")
+            return super().write_groups(tenant_id, groups, sessions)
+
+    clear_tenant(tenant_a.id)
+    with tenant_a.conn() as c:
+        with pytest.raises(RuntimeError):
+            project_tenant(c, tenant_a.id, store=Stops(store))
+        part = reconcile(c, tenant_a.id)
+        assert not part["consistent"] and part["missing_nodes"] == 0 and part["missing_edges"] > 0 and part["stale_nodes"] == 0
+        project_tenant(c, tenant_a.id)
+        assert reconcile(c, tenant_a.id)["consistent"]
+    assert state() == single
 
 
 def test_reconcile_and_projection_read_the_graph_in_pages_with_the_same_result(tenant_a, monkeypatch):

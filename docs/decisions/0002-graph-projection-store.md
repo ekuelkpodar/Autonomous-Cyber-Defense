@@ -47,6 +47,17 @@ because of the ordering. `GET /graph/reconcile` reports that state as not consis
 it (`test_large_projection_is_written_in_bounded_transactions_and_a_stop_is_repaired`). Atomicity for large
 writes is given up; the alternative was a larger heap per tenant size, which only moves the limit.
 
+**Amendment (2026-12-21, owner decision D-12): the additions of a large write go over several sessions.** A
+difference above 5,000 rows is still written in transactions of 2,000 rows, additions before removals. The
+additions now use up to `ACIP_GRAPH_WRITE_SESSIONS` sessions (default 4, 1 to 8): first every node batch, then,
+once all nodes exist, every edge batch; removals follow in one session, in order. Within the node phase and within
+the edge phase the batches are committed in no fixed order, which is what this amendment gives up. What is kept:
+a reader never sees less than before, every batch is idempotent, and a stop part-way is reported by reconcile and
+repaired by a replay. A batch that Neo4j refuses after the driver's own retries (a lock wait between sessions) is
+written again afterwards in one session; if that fails too the projection fails and the message is retried.
+Setting the value to 1 gives the earlier behaviour exactly. Differences up to 5,000 rows are unaffected: one
+transaction (`test_large_projection_over_several_sessions_gives_the_same_graph_and_a_stop_is_repaired`).
+
 Since the same date the projection and `GET /graph/reconcile` read the graph in pages of 5,000 nodes (each
 with the edges that start at them) instead of one result; reconcile keeps no copy of the graph.
 

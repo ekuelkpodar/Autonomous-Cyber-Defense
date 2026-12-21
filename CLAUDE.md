@@ -110,7 +110,9 @@
 - Under RLS a non-leakproof operator (`@@`, `LIKE`) cannot use an index: never add a query that word-matches a
   large tenant table without a bound (see `EVENT_WORD_WINDOW`, `RECORD_WORD_WINDOW`), and never work around it by leaving RLS.
 - Graph writes above `ATOMIC_ROWS` are committed in batches, additions before removals (ADR 0002 amendment).
-  Keep that order, keep every batch idempotent, and never add an unbounded whole-tenant write or delete.
+  Keep that order, keep every batch idempotent, and never add an unbounded whole-tenant write or delete. Since D-12 the
+  additions go over several sessions (`write_groups`): nodes, then edges once every node exists, then removals in one session.
+  A group must not depend on another group of its phase; never put a removal or a cleanup statement in a parallel group.
 - A list endpoint with text search passes `scan=` to `paginate` (`SEARCH_WINDOW` rows per request). Keep the
   `search.complete` flag and the continuing cursor: an empty page from a partial search is never "no match".
 - The worker handles `graph.project` messages last in a batch, and a whole-tenant projection closes the tenant's

@@ -2,6 +2,7 @@
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_JWT_SECRET = "dev-only-jwt-secret-change-me-0000000000"  # noqa: S105 - placeholder, refused in production
@@ -22,6 +23,8 @@ class Settings(BaseSettings):
     neo4j_uri: str = "bolt://localhost:7687"
     neo4j_user: str = "neo4j"
     neo4j_password: str = DEV_NEO4J_PASSWORD
+    # Sessions used for the additions of a large graph write (D-12). 1 writes in one session, in one order.
+    graph_write_sessions: int = Field(4, ge=1, le=8)
     jwt_secret: str = DEV_JWT_SECRET
     export_signing_key: str = DEV_EXPORT_KEY
     dev_auth_enabled: bool = True

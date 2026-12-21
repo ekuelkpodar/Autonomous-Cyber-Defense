@@ -437,7 +437,14 @@ The asset list still sorts 120,000 nodes by name to return the first 200.
 took 66.9 s (nodes 28.2 s, edges 23.3 s) and with four sessions 45.5 s (nodes 14.1 s, edges 15.5 s).
 The graph was consistent with the source after both. With four sessions Neo4j reported lock waits
 between sessions, which the driver retried. It would change the write order that ADR 0002 describes, so
-it is recorded as an open decision and the shipped code still writes in one session.
+it was recorded as an open decision.
+
+**Adopted on 2026-12-21 (D-12).** The shipped code writes the additions of a large difference over four sessions
+by default (`ACIP_GRAPH_WRITE_SESSIONS`), nodes before edges, removals last in one session. Measured on this
+machine on a 20,000-asset tenant (80,002 nodes and 100,000 edges in 132 transactions, a full rebuild including
+reading and comparing, two runs each, alternating): 24.9 s and 21.0 s with one session, 15.1 s and 14.0 s with
+four. The graph was consistent with the source after every run and no batch needed the second pass. The
+120,000-asset tenant was not measured again with the shipped code.
 
 **Experiment: a stored lower-case search column on assets. Not adopted.** On the scratch database the
 asset word match of an answer took 112 to 147 ms as shipped and 74 to 87 ms against a stored generated

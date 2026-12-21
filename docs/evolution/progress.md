@@ -693,3 +693,12 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
   verifies across batch boundaries, and suppression, update, a repeated key and an empty batch behave as before.
 - Measured: 4,000 alerts in 0.75 s against 12.7 s (2,000 assets, one run each). The 120,000-asset run was not repeated.
 - Open: D-10, D-12, D-13 approved and not built; D-9 waits for the choice.
+
+## 49. D-12 built: several sessions for the additions of a large graph write (2026-12-21)
+
+- `GraphStore.write_groups` and the batched branch of `project_tenant`: node batches over up to four sessions, then
+  edge batches, then removals in one session. `ACIP_GRAPH_WRITE_SESSIONS` (1 to 8, default 4); 1 is the old path.
+- A refused batch is written again in one session afterwards. ADR 0002 amended.
+- Tests: same graph as one session writes, phase order, a refused batch repaired, a stop in the edge phase repaired.
+- Measured on 20,000 assets: about 21 to 25 s with one session, 14 to 15 s with four. Not measured on 120,000.
+- D-10: the roadmap asks which pattern, and the only candidate on record is AI rule AI-01 in shadow mode. Asked.
