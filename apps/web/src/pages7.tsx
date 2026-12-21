@@ -241,6 +241,83 @@ function GrantHistory({ id }: { id: string }) {
 }
 
 /** As-of selector for the temporal view. Shows what was kept; nothing is reconstructed. */
+const DRAW_LIMIT = 120;
+type GNode = { id: string; kind: string; label: string; sub: string[]; off: boolean; x: number; y: number };
+
+/** The declared inventory drawn in three columns. Every line is a declared relationship; the tables below hold the same records. */
+function InventoryDrawing({ c }: { c: any }) {
+  const [pick, setPick] = useState<string | null>(null);
+  const cut = (t: string, n = 26) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+  const W = 250, H = 52, GAP = 12, COLX = [10, 330, 650], HEAD = 22;
+  const total = c.identities.length + c.agents.length + c.delegations.length + c.tools.length + c.destinations.length;
+  if (total === 0) return <p className="state" data-testid="inv-drawing-none">Nothing is declared, so there is nothing to draw.</p>;
+  if (total > DRAW_LIMIT) return <p className="state" data-testid="inv-drawing-none">Not drawn: {total} records are more than the {DRAW_LIMIT} a drawing can show legibly. The tables below list them.</p>;
+  const nodes: GNode[] = [];
+  const heads: { x: number; y: number; t: string }[] = [];
+  const place = (col: number, groups: [string, any[], (r: any) => Omit<GNode, "x" | "y">][]) => {
+    let y = 0;
+    for (const [title, list, make] of groups) {
+      heads.push({ x: COLX[col], y: y + 14, t: `${title} (${list.length})` });
+      y += HEAD;
+      for (const r of list) { nodes.push({ ...make(r), x: COLX[col], y }); y += H + GAP; }
+      y += 10;
+    }
+    return y;
+  };
+  const h1 = place(0, [
+    ["Identities", c.identities, (r) => ({ id: `i:${r.ref}`, kind: "Identity", label: r.ref, sub: [r.status], off: r.status !== "active" })],
+    ["Agents", c.agents, (r) => ({ id: `a:${r.ref}`, kind: "Agent", label: r.ref, sub: [`${r.status}, ${r.approval_state}`, `runs on ${r.asset_ref}${r.identity_ref ? `; acts as ${r.identity_ref}` : ""}`], off: r.status !== "active" || r.approval_state !== "approved" })],
+  ]);
+  const h2 = place(1, [["Delegations", c.delegations, (r) => ({ id: `d:${r.ref}`, kind: "Delegation", label: r.ref, sub: [`task ${r.task_ref}`, `${r.revoked ? "revoked" : "not revoked"}${r.expires_at ? `, ends ${when(r.expires_at)}` : ""}`], off: !!r.revoked })]]);
+  const h3 = place(2, [
+    ["Tools", c.tools, (r) => ({ id: `t:${r.ref}`, kind: "Tool", label: r.ref, sub: [r.approved ? "a version is approved" : "no approved version"], off: !r.approved })],
+    ["Destinations", c.destinations, (r) => ({ id: `x:${r.ref}`, kind: "Destination", label: r.ref, sub: [`${r.status}, up to ${r.max_classification}`], off: r.status !== "approved" })],
+  ]);
+  const at = Object.fromEntries(nodes.map((n) => [n.id, n]));
+  const edges: { a: string; b: string; say: string }[] = [];
+  const add = (a: string, b: string, say: string) => { if (at[a] && at[b]) edges.push({ a, b, say }); };
+  for (const d of c.delegations) {
+    add(`i:${d.delegator_identity_ref}`, `d:${d.ref}`, `${d.ref} delegated by ${d.delegator_identity_ref}`);
+    add(`a:${d.agent_ref}`, `d:${d.ref}`, `${d.ref} delegates to ${d.agent_ref}`);
+    for (const t of d.allowed_tools ?? []) add(`d:${d.ref}`, `t:${t}`, `${d.ref} permits tool ${t}`);
+    for (const x of d.destination_refs ?? []) add(`d:${d.ref}`, `x:${x}`, `${d.ref} permits destination ${x}`);
+  }
+  const near = (id: string) => pick === id || edges.some((e) => (e.a === pick && e.b === id) || (e.b === pick && e.a === id));
+  const height = Math.max(h1, h2, h3);
+  const chosen = pick ? at[pick] : null;
+  return (
+    <div data-testid="inv-drawing">
+      <div className="tablewrap drawing" role="region" aria-label="Drawing of the declared inventory" tabIndex={0}>
+        <svg width={910} height={height} viewBox={`0 0 910 ${height}`} role="group" aria-label={`Declared inventory: ${nodes.length} records and ${edges.length} declared relationships`}>
+          {heads.map((h) => <text key={h.t + h.x} x={h.x} y={h.y} className="dhead">{h.t}</text>)}
+          {edges.map((e, i) => {
+            const a = at[e.a], b = at[e.b];
+            const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, m = (x1 + x2) / 2;
+            return <path key={i} d={`M${x1},${y1} C${m},${y1} ${m},${y2} ${x2},${y2}`} className={`dedge${pick ? (e.a === pick || e.b === pick ? " on" : " dim") : ""}`}><title>{`${e.say} (declared)`}</title></path>;
+          })}
+          {nodes.map((n) => (
+            <g key={n.id} role="button" tabIndex={0} aria-pressed={pick === n.id}
+              className={`dnode${n.off ? " off" : ""}${pick ? (near(n.id) ? " on" : " dim") : ""}`}
+              onClick={() => setPick(pick === n.id ? null : n.id)}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPick(pick === n.id ? null : n.id); } }}>
+              <rect x={n.x} y={n.y} width={W} height={H} rx={n.kind === "Delegation" ? 20 : 4} />
+              <text x={n.x + 10} y={n.y + 17} className="dlabel">{cut(n.label, 26)}</text>
+              <text x={n.x + W - 8} y={n.y + 17} textAnchor="end" className="dsub">{n.kind.toLowerCase()}</text>
+              <text x={n.x + 10} y={n.y + 31} className="dsub">{cut(n.sub[0], 44)}</text>
+              {n.sub[1] && <text x={n.x + 10} y={n.y + 44} className="dsub">{cut(n.sub[1], 44)}</text>}
+            </g>
+          ))}
+        </svg>
+      </div>
+      <p className="muted small" aria-live="polite">
+        {chosen ? <>Selected {chosen.kind.toLowerCase()} <code>{chosen.label}</code>: {edges.filter((e) => e.a === pick || e.b === pick).map((e) => e.say).join("; ") || "no declared relationship drawn"}. Select it again to clear.</>
+          : <>Select a box to see only its declared relationships.</>}
+        {" "}A line is a declared relationship, not a connection and not use. A dashed box is a record whose state is written in it (revoked, not approved, not active); "runs on" and "acts as" are written in the agent's box instead of drawn.
+      </p>
+    </div>
+  );
+}
+
 function AsOf() {
   const [at, setAt] = useState("");
   const iso = at ? new Date(at).toISOString() : null;
@@ -252,12 +329,13 @@ function AsOf() {
         <label>As of <input type="datetime-local" data-testid="asof-input" value={at} onChange={(e) => setAt(e.target.value)} /></label>
         {at && <button onClick={() => setAt("")}>Back to now</button>}
       </div>
-      <p className="muted small">Legend: every relationship here is <strong>declared</strong> by an inventory import (runs on, acts as, delegates to, delegated by, narrows, permits tool, permits destination). None is observed, and none says that a connection exists.</p>
+      <p className="muted small">Legend: every relationship here, drawn or listed, is <strong>declared</strong> by an inventory import (runs on, acts as, delegates to, delegated by, narrows, permits tool, permits destination). None is observed, and none says that a connection exists.</p>
       <Async q={q}>{(d) => (
         <div data-testid="asof-result">
           {d.available === false ? <p className="state">Not available for that time: {d.reason}</p> : (
             <>
               <p className="small">{d.snapshot ? <>Kept snapshot “{d.snapshot.label}” taken {when(d.snapshot.taken_at)}. </> : null}{d.note}</p>
+              {d.content && <InventoryDrawing c={d.content} />}
               <Table caption="Declared delegations" rows={d.content?.delegations ?? []} cols={[
                 { h: "Delegation", r: (r: any) => <code>{r.ref}</code> }, { h: "Agent", r: (r: any) => r.agent_ref },
                 { h: "Task", r: (r: any) => r.task_ref }, { h: "Tools", r: (r: any) => show(r.allowed_tools) },

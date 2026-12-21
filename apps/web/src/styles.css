@@ -66,3 +66,8 @@ pre.small { overflow:auto; max-height:260px; background:var(--hover); padding:8p
 .stripline { position:absolute; top:5px; height:2px; background:var(--muted); opacity:.5; }
 .stripmark { position:absolute; top:1px; width:10px; height:10px; margin-left:-5px; border-radius:50%; background:var(--muted); } .stripmark.decided { border-radius:2px; background:var(--accent); }
 .filters label { min-width:0; max-width:100%; } .filters select { width:100%; }
+.drawing { padding:10px; margin:8px 0; } .drawing svg { display:block; }
+.dhead { font-size:12px; font-weight:600; fill:var(--muted); } .dlabel { font-size:12px; font-weight:600; fill:var(--ink); } .dsub { font-size:10.5px; fill:var(--muted); }
+.dnode { cursor:pointer; } .dnode rect { fill:var(--panel); stroke:var(--muted); stroke-width:1.2; } .dnode.off rect { stroke-dasharray:5 3; }
+.dnode.on rect { stroke:var(--accent); stroke-width:2.2; } .dnode.dim, .dedge.dim { opacity:.3; } .dnode:focus-visible rect { stroke:var(--accent); stroke-width:3; }
+.dedge { fill:none; stroke:var(--muted); stroke-width:1.1; } .dedge.on { stroke:var(--accent); stroke-width:2; }

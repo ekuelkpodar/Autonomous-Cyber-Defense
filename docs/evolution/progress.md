@@ -663,3 +663,14 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
   `GET /ai/assets` and a new `status` filter to `GET /ai/tools`, and reads further pages on request.
 - `tests/test_ai_inventory_filters.py`: a match beyond the first page is reached; an unknown value matches nothing.
 - Not built: search by name or owner, and a total count of matches.
+
+## 46. The declared AI inventory, drawn (2026-12-21)
+
+- The temporal graph view draws the records `GET /ai/dependencies` returns (current, or a kept snapshot): identities
+  and agents, delegations, tools and destinations, with a line per declared relationship. No new route or query.
+- Selecting a box (pointer or keyboard) shows only its relationships and names them in a sentence. State is written
+  in each box; a dashed outline repeats it, colour carries none of it.
+- Above 120 records nothing is drawn and the view says so; the tables stay. Checked by the browser test and the
+  accessibility pass at three sizes.
+- Not built: a layout for large inventories, lines for "runs on", "acts as" and "narrows", a drawing of change
+  between two snapshots.

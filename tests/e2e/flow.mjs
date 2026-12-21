@@ -443,6 +443,14 @@ try {
   await page.getByText(/It is not an alert, a risk score or evidence of misuse/).waitFor();
   await page.getByRole("tab", { name: "Temporal graph" }).click();
   await page.getByTestId("asof-result").getByRole("row", { name: /grant-01/ }).first().waitFor();
+  // The same declared records drawn: selecting a delegation names its declared relationships in words.
+  const drawing = page.getByTestId("inv-drawing");
+  await drawing.getByRole("button", { name: /^grant-01\s*delegation/ }).click();
+  await drawing.getByText(/grant-01 delegates to dispatch-assistant; grant-01 permits tool broker-message/).waitFor();
+  await drawing.getByText(/not a connection and not use/).waitFor();
+  await shot("19-ai-inventory-drawing");
+  await drawing.getByRole("button", { name: /^grant-01\s*delegation/ }).press("Enter");
+  await drawing.getByText("Select a box to see only its declared relationships.").waitFor();
   await page.getByTestId("asof-input").fill("2020-01-01T00:00");
   await page.getByTestId("asof-result").getByText(/Not available for that time/).waitFor();
   await page.getByTestId("asof-result").getByText("No delegation had been recorded by then.").waitFor();
