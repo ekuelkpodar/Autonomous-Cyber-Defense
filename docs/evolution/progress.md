@@ -674,3 +674,12 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
   accessibility pass at three sizes.
 - Not built: a layout for large inventories, lines for "runs on", "acts as" and "narrows", a drawing of change
   between two snapshots.
+
+## 47. Every migration down to base and up again (2026-12-21)
+
+- On a scratch database: upgrade to 0029, then downgrade one revision at a time to base. All 29 downgrades ran and
+  left only `alembic_version`, no function and no type in the public schema.
+- Upgraded again and compared with a freshly migrated second database: the schema dumps are identical (2,237 sorted
+  lines each), with 64 row-level-security policies and 234 table grants to the application role in both.
+- Done by hand, not by a test: it needs a role that may create databases. Both scratch databases were dropped.
+- Not checked: any downgrade of a database that holds data. A downgrade drops tables, so it would lose that data.
