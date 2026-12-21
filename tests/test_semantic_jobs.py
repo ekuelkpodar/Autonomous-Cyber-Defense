@@ -91,3 +91,58 @@ def test_too_large_and_failed_jobs_have_no_verdict_and_leak_no_error_text(tenant
     r = tenant_a.get(f"/semantic/validations/{broken.json()['id']}")
     assert r.json()["status"] == "failed" and r.json()["failure"] == "RuntimeError" and r.json()["conforms"] is None
     assert "hunter2" not in r.text and "hunter2" not in tenant_a.get("/semantic/validations").text
+
+
+def test_a_job_runs_in_bounded_steps_over_one_kept_graph_and_gives_the_verdict_of_checking_it_whole(tenant_a, tenant_b, monkeypatch):
+    """Owner decision D-9: the graph is built once and kept for the job; every step checks the same records."""
+    tenant_a.seed()
+    tenant_b.seed()
+    with tenant_conn(tenant_a.admin, tenant_a.id) as c:
+        execute(c, "UPDATE software_components SET purl = 'not-a-package-url' WHERE tenant_id = :t", t=tenant_a.id)
+    with tenant_a.conn() as c:
+        tenant = dict(c.exec_driver_sql("SELECT id, slug, name FROM tenants").mappings().one())
+        g, stats = sem.build_graph(c, tenant, max_per_kind=None)
+    whole = sem.validate_graph(g, max_triples=None)
+    assert whole["conforms"] is False and whole["result_count"] >= 1
+    monkeypatch.setattr(jobs, "NODE_BATCH", 7)
+    monkeypatch.setattr(jobs, "STEP_SECONDS", 0.0)                                    # one batch of nodes per step
+    monkeypatch.setattr(jobs, "PART_LINES", 50)
+    queued = tenant_a.post("/semantic/validations").json()
+    with tenant_a.conn() as c:
+        jobs.run(c, tenant_a.id, {"validation_id": queued["id"]})
+    running = job(tenant_a, queued["id"])
+    # Built and kept, one step done, no verdict, and the working state is not shown as one.
+    assert running["status"] == "running" and running["built_at"] and running["conforms"] is None and running["report"] == {}
+    assert running["content_sha256"] == stats["content_sha256"] and 0 < running["nodes_done"] == 7 < running["nodes_total"]
+    assert tenant_a.post("/semantic/validations").json()["id"] == queued["id"]       # still one job at a time
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM semantic_validation_graphs") > 1
+        with pytest.raises(IntegrityError), c.begin_nested():                         # a running job cannot be given a verdict
+            execute(c, "UPDATE semantic_validations SET conforms = true WHERE id = :i", i=queued["id"])
+    with tenant_b.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM semantic_validation_graphs") == 0     # another tenant sees no part of it
+    # The records change while the job runs: the verdict stays about the graph that was built.
+    with tenant_conn(tenant_a.admin, tenant_a.id) as c:
+        execute(c, "UPDATE software_components SET purl = NULL WHERE tenant_id = :t", t=tenant_a.id)
+    tenant_a.drain()
+    done = job(tenant_a, queued["id"])
+    assert done["status"] == "completed" and done["steps"] > 3 and done["nodes_done"] == done["nodes_total"]
+    assert done["content_sha256"] == stats["content_sha256"] and done["triples"] == stats["triples"]
+    assert tenant_a.get("/semantic/summary").json()["content_sha256"] != done["content_sha256"]
+    assert (done["conforms"], done["result_count"], done["report"]["by_shape"], done["report"]["results"]) == (
+        whole["conforms"], whole["result_count"], whole["by_shape"], whole["results"])
+    assert done["built_at"] < done["finished_at"] and "when the job built its graph" in done["note"]
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM semantic_validation_graphs") == 0     # the kept graph went with the verdict
+
+    # A kept graph that no longer matches its recorded hash ends the job without a verdict.
+    second = tenant_a.post("/semantic/validations").json()
+    with tenant_a.conn() as c:
+        jobs.run(c, tenant_a.id, {"validation_id": second["id"]})
+    with tenant_conn(tenant_a.admin, tenant_a.id) as c:
+        execute(c, "DELETE FROM semantic_validation_graphs WHERE validation_id = :v AND part = 0", v=second["id"])
+    tenant_a.drain()
+    failed = job(tenant_a, second["id"])
+    assert failed["status"] == "failed" and failed["failure"] == "KeptGraphChanged" and failed["conforms"] is None
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM semantic_validation_graphs") == 0

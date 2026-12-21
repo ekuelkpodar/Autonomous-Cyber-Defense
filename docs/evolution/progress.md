@@ -702,3 +702,15 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Tests: same graph as one session writes, phase order, a refused batch repaired, a stop in the edge phase repaired.
 - Measured on 20,000 assets: about 21 to 25 s with one session, 14 to 15 s with four. Not measured on 120,000.
 - D-10: the roadmap asks which pattern, and the only candidate on record is AI rule AI-01 in shadow mode. Asked.
+
+## 50. D-9 built: background validation in bounded steps over one kept graph (2026-12-21)
+
+- The owner chose: keep the generated graph between steps; D-10 a new core destination rule in replay only; D-13
+  Ed25519 signatures.
+- Migration 0030: status `running`, progress columns, `semantic_validation_graphs` (the job's working copy).
+- `packages/semantic/jobs.py`: build once, check 500 nodes per batch, hand over after 60 s, delete the copy with the
+  verdict. The verdict now describes the records at `built_at`. A graph with a blank node is checked whole.
+- `tests/test_semantic_jobs.py`: same verdict and results as checking whole; records changed mid-job do not change
+  it; a kept graph that no longer matches its hash fails the job; no other tenant sees a part.
+- Measured on 1,500 assets (see docs/performance.md). Not measured on the 10,000-asset tenant; memory per step is
+  still the whole graph.

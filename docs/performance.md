@@ -168,6 +168,16 @@ triples. One run, one machine; no repeat and no concurrent load.
 
 ## Background validation and answers from records
 
+**Bounded steps since 2026-12-21 (owner decision D-9).** The job builds the graph once, keeps it as compressed
+N-Triples for its own duration and checks it 500 nodes at a time; a step starts no further batch after 60 s and
+hands over to the next message, so no transaction lasts as long as the job. Checking by node batches gives the
+results of checking the graph whole (a test compares them). Measured on this machine, one run each, on a
+1,500-asset tenant (51,004 triples, 4,509 nodes): whole in one call 1.2 s to build and 42.6 s to check; the job
+52.7 s in one step with the 60 s budget, and 61.2 s in three steps (34, 21 and 6 s) with a 20 s budget. Each step
+after the first reads the kept graph again and the checker copies it per batch, which is the extra time. The
+10,000-asset tenant of the table below was not measured again: how long one step takes there, and its peak
+memory (every step still holds the whole graph), are not known. The figures below are from before this change.
+
 Measured once on 2026-12-08 with `scripts/perf_baseline.py --validate` on a new 10,000-asset, 100,000-event
 synthetic tenant (11,000 components, 504 findings, 601 alerts). Other tests were using the same machine and
 the same Neo4j during this run, so treat the times as upper estimates, and ignore this run's graph figures.

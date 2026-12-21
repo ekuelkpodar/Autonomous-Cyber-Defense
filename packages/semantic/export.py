@@ -1,6 +1,7 @@
 """Tenant-scoped RDF export and SHACL validation.
 
-The graph is built from the caller's tenant connection on every call and kept nowhere. Its
+The graph is built from the caller's tenant connection on every call. This module keeps it nowhere; the
+background job alone keeps a working copy for its own duration (``packages/semantic/jobs.py``, owner decision D-9). Its
 content hash is taken over sorted N-Triples, so it is the same for every serialisation of the
 same data. Validation never repairs anything: it reports.
 """
@@ -110,20 +111,18 @@ def serialize(g: Graph, fmt: str) -> str:
     raise ValueError(f"unknown format {fmt!r}")
 
 
-def validate_graph(g: Graph, max_triples: int | None = -1) -> dict[str, Any]:
-    """Check a data graph against every shipped shape. ``conforms`` is None when nothing was checked.
-    ``max_triples`` defaults to the request limit; the background job passes its own."""
-    limit = MAX_VALIDATE_TRIPLES if max_triples == -1 else max_triples
-    out: dict[str, Any] = {"validated": False, "conforms": None, "triples": len(g), "results": [], "result_count": 0,
-                           "by_shape": {}, "shapes": len(set(shapes_graph().subjects(RDF.type, URIRef(SH + "NodeShape"))))}
-    if limit is not None and len(g) > limit:
-        return out | {"reason": "too_large", "limit": limit}
+def _result_key(r: dict[str, Any]) -> tuple[str, str, str, str]:
+    return (r["focus"], r["_shape"], r["path_iri"], r["message"])
+
+
+def check_nodes(g: Graph, focus_nodes: list[Any] | None = None) -> tuple[bool, list[dict[str, Any]]]:
+    """Check a data graph, or only the given nodes of it, against every shipped shape. Returns whether it conforms
+    and every result, in a fixed order. Checking a graph node batch by node batch gives the results of checking it whole."""
+    extra = {"focus_nodes": focus_nodes} if focus_nodes is not None else {}
     conforms, report, _ = shacl_validate(g, shacl_graph=shapes_graph(), ont_graph=ontology_graph(), inference="none",
-                                         advanced=False, meta_shacl=False, allow_warnings=False)
+                                         advanced=False, meta_shacl=False, allow_warnings=False, **extra)
     results = []
-    for r in sorted(report.subjects(RDF.type, URIRef(SH + "ValidationResult")),
-                    key=lambda r: (str(report.value(r, URIRef(SH + "focusNode"))), str(report.value(r, URIRef(SH + "sourceShape"))),
-                                   str(report.value(r, URIRef(SH + "resultPath"))), str(report.value(r, URIRef(SH + "resultMessage"))))):
+    for r in report.subjects(RDF.type, URIRef(SH + "ValidationResult")):
         shape = report.value(r, URIRef(SH + "sourceShape"))
         # A property shape is a blank node; name the node shape that owns it.
         owner = next(iter(shapes_graph().subjects(URIRef(SH + "property"), shape)), shape) if shape is not None else None
@@ -132,9 +131,40 @@ def validate_graph(g: Graph, max_triples: int | None = -1) -> dict[str, Any]:
                         "shape": curie(str(owner)) if isinstance(owner, URIRef) else None,
                         "path": curie(str(path)) if isinstance(path, URIRef) else None,
                         "message": str(report.value(r, URIRef(SH + "resultMessage")) or ""),
-                        "severity": str(report.value(r, URIRef(SH + "resultSeverity"))).rsplit("#", 1)[-1]})
-    by_shape: dict[str, int] = {}
+                        "severity": str(report.value(r, URIRef(SH + "resultSeverity"))).rsplit("#", 1)[-1],
+                        "_shape": str(owner), "path_iri": str(path)})
+    results.sort(key=_result_key)
+    return bool(conforms), results
+
+
+def merge_results(kept: list[dict[str, Any]], more: list[dict[str, Any]], limit: int = MAX_REPORTED_RESULTS) -> list[dict[str, Any]]:
+    """The first ``limit`` results of two lists in the fixed order; both keep their sort fields until ``public``."""
+    return sorted(kept + more, key=_result_key)[:limit]
+
+
+def public(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{k: v for k, v in r.items() if k not in ("_shape", "path_iri")} for r in results]
+
+
+def count_by_shape(results: list[dict[str, Any]], into: dict[str, int] | None = None) -> dict[str, int]:
+    by_shape = dict(into or {})
     for r in results:
         by_shape[r["shape"] or "unknown"] = by_shape.get(r["shape"] or "unknown", 0) + 1
-    return out | {"validated": True, "conforms": bool(conforms), "result_count": len(results),
-                  "results": results[:MAX_REPORTED_RESULTS], "by_shape": dict(sorted(by_shape.items()))}
+    return dict(sorted(by_shape.items()))
+
+
+def shape_count() -> int:
+    return len(set(shapes_graph().subjects(RDF.type, URIRef(SH + "NodeShape"))))
+
+
+def validate_graph(g: Graph, max_triples: int | None = -1) -> dict[str, Any]:
+    """Check a data graph against every shipped shape. ``conforms`` is None when nothing was checked.
+    ``max_triples`` defaults to the request limit; the background job passes its own."""
+    limit = MAX_VALIDATE_TRIPLES if max_triples == -1 else max_triples
+    out: dict[str, Any] = {"validated": False, "conforms": None, "triples": len(g), "results": [], "result_count": 0,
+                           "by_shape": {}, "shapes": shape_count()}
+    if limit is not None and len(g) > limit:
+        return out | {"reason": "too_large", "limit": limit}
+    conforms, results = check_nodes(g)
+    return out | {"validated": True, "conforms": conforms, "result_count": len(results),
+                  "results": public(results[:MAX_REPORTED_RESULTS]), "by_shape": count_by_shape(results)}

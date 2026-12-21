@@ -82,7 +82,9 @@
   requester's probability worded as an assumption, never call a result a prediction, and never let a run
   change a score, an alert, a plan or anything outside the platform.
 - Semantic layer (`packages/semantic`, `ontologies/`): the RDF view is built from PostgreSQL on request and
-  never stored; mapping queries are constants run on the tenant connection. Never parse RDF, shapes or
+  never stored, with one exception by owner decision D-9: a background job keeps its own graph in
+  `semantic_validation_graphs` while it runs. Only `jobs.py` reads that table, the rows go in the transaction that
+  stores the verdict or failure, and a running job's partial results are never shown as a verdict; mapping queries are constants run on the tenant connection. Never parse RDF, shapes or
   SPARQL supplied by a caller, and add no SPARQL endpoint. Every relationship carries one assertion kind:
   never emit an inferred or declared statement as `Observed`. "Not validated" is `conforms: None`, not a
   pass; the same holds for a background job (`packages/semantic/jobs.py`) that is queued, failed or too large,
