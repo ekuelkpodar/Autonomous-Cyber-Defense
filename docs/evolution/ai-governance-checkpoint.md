@@ -22,7 +22,7 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 |---|---|---|
 | M0 Baseline | done | this section |
 | M1 Freight demonstration | done on synthetic data | `make demo-ai`; `tests/test_ai_governance.py`; browser steps "AI activity: ..." in `tests/e2e/flow.mjs` |
-| M2 Authorization | mostly done | delegation chain, budgets, reviews, manifest pinning, modes, local demo tool, all tested. Open: machine credential and signer (D-13), policy history |
+| M2 Authorization | mostly done | delegation chain, budgets, reviews, manifest pinning, modes, local demo tool, all tested. Collectors have a machine credential and signed batches (D-13). Open: a machine credential for the agent runtime that asks for decisions, policy history |
 | M3 AI data security | mostly done | structured claim check (`tests/test_retrieval.py`); migration 0024; `packages/aigov/datasec.py` (retrieval checked twice, memory revisions), `packages/aigov/supply.py` (components, provider view); `apps/api/routes/ai_data.py`; `tests/test_ai_data.py`; rules AI-07, AI-08, AI-12. ML-BOM reading (`mlbom.py`, `tests/test_ai_mlbom.py`) and document access history (migration 0027). Open: SPDX 3 AI profile |
 | M4 Monitoring | done for the inputs that exist | event import, coverage, thirteen of sixteen rules evaluated read-only, destination history (migration 0023), usual ranges (`packages/aigov/baselines.py`), related records (`packages/aigov/correlate.py`). Open: three rules without inputs (AI-13 to AI-15), evaluation on labelled data, replay against an earlier policy version |
 | M5 Resilience | mostly done | `projection-3.4`, ontology module `ai`, `packages/aigov/whatif.py`, migration 0025, `tests/test_ai_graph.py`, `tests/test_ai_whatif.py`, grant history (migration 0026); open: observed-use edges, probabilistic trials |
@@ -68,7 +68,7 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 | Nested grants, cycles, expiry boundary, immediate revocation | tested |
 | Concurrent review changes | version conflict tested; two reviewers racing not tested |
 | Changed manifest, changed destination, stale policy, reused approval cannot trigger a local action | tested |
-| Missing signer | not built (D-13) |
+| Missing or wrong signer | tested for collector batches: no headers, another key, changed body, changed time, stale time, another tenant, revoked key, repeated body. A decision request still comes from a platform user, unsigned |
 | Classifier misses the marker, data policy still denies | tested (flag present or absent, same decision) |
 | Harmless similar text does not become an incident | tested (`test_the_decision_does_not_depend_on_the_content_flag`) |
 | Citation and cached-answer cases | revocation between retrieval and rendering tested; no answer cache exists; an authorized but unrelated citation is not yet rejected structurally |
@@ -94,7 +94,7 @@ continuation record for that work. Guide: [docs/ai-governance.md](../ai-governan
 
 ## Open decisions (no approval is assumed)
 
-- D-13: machine credential and role for agent runtimes and collectors; signed event batches.
+- D-13 is built for collectors. Still open: a machine credential for agent runtimes that call `POST /ai/decisions`; whether a tenant may refuse unsigned batches; key expiry and rotation; the five-minute clock window (my default).
 - Review expiry (four hours), decision validity (five minutes), heartbeat threshold (15 minutes): defaults I chose.
 - Whether a denial should raise an alert for reasons other than the two mapped today.
 - Retention for the `ai_` tables: none is set, and the retention job does not touch them.

@@ -410,9 +410,14 @@ def decide_review(conn: Connection, tenant_id: str, reviewer_id: str, review_id:
 
 
 # ---- runtime events --------------------------------------------------------------------------------
-def import_events(conn: Connection, tenant_id: str, collector_id: str | None, raw_events: list[dict]) -> dict[str, Any]:
+def import_events(conn: Connection, tenant_id: str, collector_id: str | None, raw_events: list[dict],
+                  batch_id: str | None = None, machine_id: str | None = None) -> dict[str, Any]:
     """Validate and store events one by one. Identical replays are duplicates; the same id with different
-    content is quarantined and audited. A malformed record is quarantined with a safe reason, not its content."""
+    content is quarantined and audited. A malformed record is quarantined with a safe reason, not its content.
+
+    ``collector_id`` is the signed-in person who imported the batch. For a signed batch from a machine credential it is
+    empty, ``batch_id`` names the batch and ``machine_id`` the credential, which is then the actor of the audit entries."""
+    actor = collector_id or machine_id
     counts = {"accepted": 0, "duplicates": 0, "conflicts": 0, "quarantined": 0}
     for raw in raw_events:
         try:
@@ -432,14 +437,14 @@ def import_events(conn: Connection, tenant_id: str, collector_id: str | None, ra
             else:
                 counts["conflicts"] += 1
                 _quarantine(conn, tenant_id, "conflicting_ai_event", {"event_id": e.event_id, "source_id": e.source_id, "content_sha256": digest})
-                audit(conn, tenant_id=tenant_id, actor_id=collector_id, action="ai.event.conflict", object_type="ai_event",
+                audit(conn, tenant_id=tenant_id, actor_id=actor, action="ai.event.conflict", object_type="ai_event",
                       object_id=e.event_id, decision="deny", reason="same source and event id, different content; the first is kept")
             continue
         execute(conn, """INSERT INTO ai_events (tenant_id, source_id, event_id, schema_version, event_type, occurred_at, run_ref,
-                           trace_id, request_id, agent_ref, body, content_sha256, collector_id)
-                         VALUES (:t, :s, :e, :sv, :ty, :at, :run, :tr, :rq, :ag, CAST(:b AS jsonb), :h, :c)""",
+                           trace_id, request_id, agent_ref, body, content_sha256, collector_id, batch_id)
+                         VALUES (:t, :s, :e, :sv, :ty, :at, :run, :tr, :rq, :ag, CAST(:b AS jsonb), :h, :c, :bt)""",
                 t=tenant_id, s=e.source_id, e=e.event_id, sv=e.schema_version, ty=e.event_type, at=e.occurred_at, run=e.run_id,
-                tr=e.trace_id, rq=e.request_id, ag=e.agent_ref, b=jdump(body), h=digest, c=collector_id)
+                tr=e.trace_id, rq=e.request_id, ag=e.agent_ref, b=jdump(body), h=digest, c=collector_id, bt=batch_id)
         counts["accepted"] += 1
         if e.run_id:
             _touch_run(conn, tenant_id, e)
@@ -449,8 +454,9 @@ def import_events(conn: Connection, tenant_id: str, collector_id: str | None, ra
     for k, v in counts.items():
         if v:
             telemetry.count("acip.import.records", v, kind="ai_events", outcome=k)
-    audit(conn, tenant_id=tenant_id, actor_id=collector_id, action="ai.events.import", object_type="ai_event_batch",
-          reason=", ".join(f"{k}={v}" for k, v in counts.items()), after=counts)
+    audit(conn, tenant_id=tenant_id, actor_id=actor, action="ai.events.import_signed" if batch_id else "ai.events.import",
+          object_type="ai_event_batch", object_id=batch_id,
+          reason=("signed with a registered machine key; " if batch_id else "") + ", ".join(f"{k}={v}" for k, v in counts.items()), after=counts)
     return counts
 
 
@@ -560,7 +566,7 @@ def _gaps(run: dict[str, Any], events: list[dict[str, Any]], decisions: list[dic
 def coverage(conn: Connection, now: datetime | None = None) -> dict[str, Any]:
     """Which collectors report, how fresh they are, and what cannot be said because of that."""
     now = now or datetime.now(UTC)
-    sources = rows(conn, """SELECT source_id, count(*) AS events, max(occurred_at) AS last_event_at,
+    sources = rows(conn, """SELECT source_id, count(*) AS events, count(batch_id) AS signed_events, max(occurred_at) AS last_event_at,
                               max(occurred_at) FILTER (WHERE event_type = 'sensor.heartbeat') AS last_heartbeat_at,
                               max(ingested_at) AS last_ingested_at,
                               max(EXTRACT(EPOCH FROM (ingested_at - occurred_at))) AS max_lag_seconds

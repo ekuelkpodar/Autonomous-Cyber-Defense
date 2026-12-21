@@ -31,6 +31,8 @@ request is evaluated again when it is released, so a revoked grant or a prohibit
   `docs/ai-governance.md`.
 - The policy is code. There is no policy-editing endpoint, so no caller, and no model output, can write policy.
 - Roles: no collector or policy-author role exists; `events.import`, `ai.inventory.write`, `ai.propose` and
-  `ai.review` map to existing roles. A dedicated machine credential is an open decision (D-13).
+  `ai.review` map to existing roles. Since owner decision D-13 a collector has a machine credential (a registered
+  Ed25519 public key) with the role `machine_collector`, which may only send signed event batches. An agent runtime
+  that asks for a decision is still a platform user.
 - An agent is tied to an inventory asset so that alerts, incidents, plans and the dependency simulation work
   unchanged.

@@ -141,6 +141,12 @@ class AiEventBatch(Strict):
     events: list[dict] = Field(min_length=1, max_length=MAX_BATCH)
 
 
+class MachineCredentialIn(Strict):
+    """A collector's Ed25519 public key (32 raw bytes, base64). The private key is never sent here."""
+    name: str = Field(min_length=1, max_length=120)
+    public_key: str = Field(min_length=44, max_length=44)
+
+
 class ProposalIn(Strict):
     """An agent's proposed action. References only: argument values are never sent here."""
     request_id: Ref

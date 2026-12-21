@@ -107,8 +107,9 @@ deny and not permission: nothing was evaluated and nothing ran.
 
 ## API and roles
 
-The platform has no collector or policy-author role. Until an owner decides otherwise, a collector's batch
-uses `events.import` and inventory is written by an analyst or tenant administrator.
+The platform has no policy-author role, and inventory is written by an analyst or tenant administrator. A
+collector can send events in two ways: a signed-in person imports a batch (`events.import`), or the collector
+signs the batch with a registered machine key (owner decision D-13, see "Machine credentials and signed batches").
 
 | Route | Permission | Roles |
 |---|---|---|
@@ -116,6 +117,9 @@ uses `events.import` and inventory is written by an analyst or tenant administra
 | `GET /ai/assets`, `/ai/assets/{id}`, `/ai/tools`, `/ai/tools/{id}/versions`, `/ai/delegations`, `/ai/runs`, `/ai/runs/{id}`, `/ai/decisions`, `/ai/decisions/{id}`, `/ai/reviews`, `/ai/coverage`, `/ai/destinations`, `/ai/destinations/{id}/history`, `/ai/rules/evaluate`, `/ai/baselines`, `/ai/alerts/{id}/related` | `tenant.read` | all |
 | `POST /ai/inventory`, `POST /ai/delegations/{id}/revoke` | `ai.inventory.write` | analyst, tenant_admin |
 | `POST /ai/events/batches` | `events.import` | analyst, tenant_admin |
+| `POST /ai/events/signed-batches` | `ai.events.import_signed` | no person; only a registered machine key, role `machine_collector` |
+| `GET /machine-credentials`, `GET /ai/events/signed-batches` | `tenant.read` | all |
+| `POST /machine-credentials`, `POST /machine-credentials/{id}/revoke` | `machine_credential.manage` | tenant_admin |
 | `POST /ai/decisions` | `ai.propose` | analyst, tenant_admin |
 | `POST /ai/reviews/{id}/decision` | `ai.review` | approver, tenant_admin; never the requester |
 | `GET /ai/documents`, `/ai/retrieval/checks`, `/ai/memory`, `/ai/memory/read`, `/ai/supply-chain`, `/ai/vendors` | `tenant.read` | all |
@@ -139,6 +143,33 @@ coverage. Routes the request lists that do not exist yet are in "Not built" belo
 - Only allow-listed fields are stored. No prompt, document body, argument value, token or embedding has a field.
 - Late events are accepted; coverage reports the longest delay per collector.
 - A collector without a heartbeat in 15 minutes is shown as stale. A quiet source is a gap, not a clean result.
+
+### Machine credentials and signed batches
+
+Owner decision D-13 (2026-12-21): a collector has its own credential and role, and signs its batches with Ed25519.
+
+- The operator makes the key pair on the collector: `python scripts/sign_batch.py keygen --out DIR`. A tenant
+  administrator registers the public key (console: AI activity, Cloud and collectors; or `POST /machine-credentials`).
+  The private key is never sent to this service, and no route accepts one.
+- The collector sends `POST /api/v1/ai/events/signed-batches` with the same JSON body as `/ai/events/batches` and four
+  headers: `X-ACIP-Tenant`, `X-ACIP-Credential`, `X-ACIP-Sent-At` (a time with a zone) and `X-ACIP-Signature` (base64).
+  The signature is over five lines joined by a line feed: `acip-ai-batch-v1`, the tenant id, the credential id, the
+  sent-at text, and the SHA-256 of the exact body bytes in hex. `scripts/sign_batch.py sign` prints the headers; it sends nothing.
+- Checked in this order: headers readable, time within five minutes of the server's clock, credential exists in the
+  named tenant (looked up under row-level security), signature valid, credential not revoked, body not stored before.
+  Every failure up to and including the signature gets the same 401 answer and writes no audit entry, so a caller
+  without the key learns nothing and cannot add to a tenant's log; these are counted in a metric only. A revoked key
+  with a valid signature is refused and audited. The same body from the same credential is answered 409 and not stored again.
+- The role `machine_collector` holds one permission, `ai.events.import_signed`, and no person can hold the role. The
+  route answers with counts only. A machine credential reads nothing and cannot propose, review or manage anything.
+- A stored event carries its batch (`ai_events.batch_id`); `ai_event_batches` is append-only. Coverage shows per
+  collector how many events arrived in a signed batch. An event a signed-in person imported is accepted as before
+  and is shown as not signed.
+- What a valid signature says: the batch was signed with the private key belonging to the registered public key, and
+  the bytes were not changed afterwards. It does not say the events are true or complete, or who holds the key now.
+- Not built: a machine credential for `POST /ai/decisions` (an agent runtime still asks as a platform user), key
+  rotation other than revoking and registering a new key, an expiry date on a key, a rate limit per credential, and
+  refusing unsigned batches for a tenant. Each needs an owner decision. The clock window is my default.
 
 ## Rules (read-only evaluation)
 
@@ -397,6 +428,7 @@ the test happens to have them open.
 | Atomic call budget under concurrency | fixture-only | `test_concurrent_requests_at_the_last_budget_unit_*` |
 | Two-person review bound to the request digest, used once | fixture-only | `test_review_releases_one_identical_request_once_*` |
 | Tool version pinning and version diff | fixture-only | `test_revocation_and_a_changed_manifest_*` |
+| Machine credential for collectors; Ed25519-signed event batches | fixture-only | `tests/test_machine_credentials.py` (4) |
 | Run timeline with stated gaps; collector coverage | fixture-only | `test_run_view_separates_requested_decided_and_observed_*`, `test_the_decision_does_not_depend_on_the_content_flag` |
 | Alert from a denial, incident, pause what-if, second-person review | fixture-only | `test_denied_proposal_becomes_an_incident_*`, browser test |
 | Document access checked before retrieval and before rendering | fixture-only | `test_document_access_is_checked_before_retrieval_and_again_before_rendering` |

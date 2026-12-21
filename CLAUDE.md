@@ -46,6 +46,11 @@
   that proves origin. No anchor is `ok: None`, not a pass.
 - Alias suggestions are read-only and rule-based (`packages/detection/alias_suggest.py`); never create an
   alias without a person, and keep each suggestion explainable by one named rule.
+- Machine credentials (`packages/aigov/machine.py`, D-13): the service holds public keys only: never add a route, column or
+  log line for a private key, and never generate one server-side. `machine_collector` holds exactly one permission and no
+  person may hold it (a test checks); the intake answers with counts and reads nothing back. Keep one 401 answer and no
+  audit entry for every failure before the signature is valid, verify over the exact bytes received, and word a
+  signature as "signed with the registered key", never as proof the events are true. `ai_event_batches` is append-only.
 - Candidate rules (`packages/detection/candidates.py`, D-10): replay only. Never import the module from the detection engine,
   never add a candidate to `rules.RULES`, never store the ranges or list of a replay, keep every record read in exactly one
   group ("could not be decided" is not clean), and keep the wording that a sensor record is not a connection log and shows no

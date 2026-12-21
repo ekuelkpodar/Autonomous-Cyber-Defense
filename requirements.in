@@ -6,6 +6,8 @@ pydantic>=2
 pydantic-settings
 pyjwt
 pyyaml
+# Ed25519 signature check for machine credentials (owner decision D-13)
+cryptography
 uvicorn
 httpx
 neo4j>=5.26,<6

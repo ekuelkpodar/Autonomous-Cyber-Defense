@@ -109,7 +109,8 @@ def test_t04_database_rls_fails_closed(tenant_a, tenant_b, engines):
         for table in ("assets", "events", "alerts", "audit_log", "evidence", "users", "tenants", "outbox",
                       "controls", "obligations", "obligation_controls", "control_evidence", "control_exceptions", "control_assets",
                       "product_aliases", "alert_labels", "tenant_counters", "retention_settings", "rule_change_proposals", "control_countermeasures",
-                      "semantic_validations", "semantic_validation_graphs", "ai_cloud_imports", "ai_cloud_resources", "ai_cloud_links"):
+                      "semantic_validations", "semantic_validation_graphs", "ai_cloud_imports", "ai_cloud_resources", "ai_cloud_links",
+                      "machine_credentials", "ai_event_batches"):
             assert rows(conn, f"SELECT 1 FROM {table}") == [], table
     with tenant_b.conn() as conn:
         assert all(str(r["tenant_id"]) == tenant_b.id for r in rows(conn, "SELECT tenant_id FROM assets"))

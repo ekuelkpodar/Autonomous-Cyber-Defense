@@ -435,6 +435,7 @@ function Cloud({ me }: { me: Me }) {
       </section> : <p className="muted small">Importing a listing needs the analyst role.</p>}
       <h3>Collectors</h3>
       <Coverage />
+      <MachineCredentials admin={me.user.role === "tenant_admin"} />
     </>
   );
 }
@@ -739,6 +740,60 @@ function Inventory() {
   );
 }
 
+function MachineCredentials({ admin }: { admin: boolean }) {
+  const q = useFetch("/machine-credentials");
+  const b = useFetch("/ai/events/signed-batches");
+  const act = useAction();
+  const [name, setName] = useState("");
+  const [key, setKey] = useState("");
+  const register = () => act.run(async () => {
+    if (!name.trim() || key.trim().length !== 44) throw { code: "missing", message: "Give a name and the 44-character public key that scripts/sign_batch.py keygen printed." };
+    await api("/machine-credentials", { method: "POST", body: { name: name.trim(), public_key: key.trim() } });
+    setName(""); setKey(""); q.reload();
+    return "Public key registered. Batches signed with its private key are accepted from now on.";
+  });
+  const revoke = (id: string) => act.run(async () => { await api(`/machine-credentials/${id}/revoke`, { method: "POST", body: {} }); q.reload(); return "Credential revoked. Batches already stored are kept."; });
+  return (
+    <section className="card" data-testid="machine-credentials">
+      <h3>Machine credentials for collectors</h3>
+      <Async q={q}>{(d) => (
+        <>
+          <p className="muted small">{d.note} A machine credential can send AI events and read nothing. A signature is valid for {Math.round(d.window_seconds / 60)} minutes around its stated time.</p>
+          {d.items.length === 0 ? <p className="state">No public key is registered, so every stored event was imported by a signed-in person and none is signed.</p> : (
+            <Table caption="Registered collector public keys" rows={d.items} cols={[
+              { h: "Name", r: (c: any) => c.name },
+              { h: "Credential id", r: (c: any) => <code>{c.id}</code>, w: "26%" },
+              { h: "Key digest (SHA-256)", r: (c: any) => <code title={c.key_sha256}>{c.key_sha256.slice(0, 16)}…</code> },
+              { h: "State", r: (c: any) => c.state === "revoked" ? `Revoked ${when(c.revoked_at)}` : "Active" },
+              { h: "Signed batches stored", r: (c: any) => c.batches === 0 ? "None" : <>{c.batches}<div className="small">last {when(c.last_batch_at)}</div></> },
+              { h: "Registered", r: (c: any) => when(c.created_at) },
+              ...(admin ? [{ h: "Action", r: (c: any) => c.state === "active" ? <button disabled={act.busy} onClick={() => revoke(c.id)}>Revoke</button> : "None" }] : []),
+            ]} />
+          )}
+        </>
+      )}</Async>
+      {admin ? <div className="filters">
+        <label>Collector name<input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} /></label>
+        <label>Ed25519 public key (base64)<input value={key} onChange={(e) => setKey(e.target.value)} maxLength={44} size={46} /></label>
+        <button disabled={act.busy} onClick={register}>Register public key</button>
+      </div> : <p className="muted small">Registering or revoking a key needs the tenant administrator role. The private key is made and kept on the collector and is never entered here.</p>}
+      {admin && <p className="muted small">Make the key pair on the collector with <code>scripts/sign_batch.py keygen</code>. Only the public key is entered here; never paste a private key.</p>}
+      {act.status}
+      <Async q={b}>{(d) => d.items.length === 0 ? <p className="muted">No signed batch has been stored.</p> : (
+        <Table caption={`Newest signed batches (up to ${d.limit})`} rows={d.items} cols={[
+          { h: "Received", r: (x: any) => when(x.received_at) },
+          { h: "Sent, as stated", r: (x: any) => when(x.sent_at) },
+          { h: "Credential", r: (x: any) => x.credential_name },
+          { h: "Events", r: (x: any) => x.events },
+          { h: "Stored", r: (x: any) => x.accepted },
+          { h: "Repeats", r: (x: any) => x.duplicates },
+          { h: "Conflicting or unreadable", r: (x: any) => x.conflicts + x.quarantined },
+        ]} />
+      )}</Async>
+    </section>
+  );
+}
+
 function Coverage() {
   const q = useFetch("/ai/coverage");
   return (
@@ -755,6 +810,7 @@ function Coverage() {
             { h: "Collector", r: (r: any) => <code>{r.source_id}</code> },
             { h: "State", r: (r: any) => <State v={r.state} /> },
             { h: "Events", r: (r: any) => r.events },
+            { h: "Of these, in a signed batch", r: (r: any) => r.signed_events === 0 ? "None (not signed)" : r.signed_events },
             { h: "Last event", r: (r: any) => when(r.last_event_at) },
             { h: "Last heartbeat", r: (r: any) => r.last_heartbeat_at ? when(r.last_heartbeat_at) : "None received" },
             { h: "Longest delay", r: (r: any) => r.max_lag_seconds === null ? "—" : `${r.max_lag_seconds} s` },

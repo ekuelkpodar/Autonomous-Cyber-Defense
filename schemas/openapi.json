@@ -1608,6 +1608,30 @@
     "title": "LinkReviewIn",
     "type": "object"
    },
+   "MachineCredentialIn": {
+    "additionalProperties": false,
+    "description": "A collector's Ed25519 public key (32 raw bytes, base64). The private key is never sent here.",
+    "properties": {
+     "name": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "public_key": {
+      "maxLength": 44,
+      "minLength": 44,
+      "title": "Public Key",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "public_key"
+    ],
+    "title": "MachineCredentialIn",
+    "type": "object"
+   },
    "MemoryProposalIn": {
     "additionalProperties": false,
     "description": "A proposed memory revision. The text itself is not sent: a digest of it and where it came from are.",
@@ -4726,6 +4750,44 @@
     "summary": "Import Events",
     "tags": [
      "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/events/signed-batches": {
+   "get": {
+    "description": "The newest signed batches that were accepted, with their counts.",
+    "operationId": "list_signed_batches_api_v1_ai_events_signed_batches_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Signed Batches",
+    "tags": [
+     "machine-credentials"
+    ]
+   },
+   "post": {
+    "description": "Accept one batch of AI events signed with a registered machine key. Headers: X-ACIP-Tenant, X-ACIP-Credential,\nX-ACIP-Sent-At, X-ACIP-Signature. The body is the same JSON as POST /ai/events/batches.",
+    "operationId": "import_signed_batch_api_v1_ai_events_signed_batches_post",
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Import Signed Batch",
+    "tags": [
+     "machine-credentials"
     ]
    }
   },
@@ -9061,6 +9123,105 @@
     "summary": "Patch Incident",
     "tags": [
      "operations"
+    ]
+   }
+  },
+  "/api/v1/machine-credentials": {
+   "get": {
+    "description": "Registered public keys with their state. A public key is not a secret; the list holds its digest only.",
+    "operationId": "list_credentials_api_v1_machine_credentials_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Credentials",
+    "tags": [
+     "machine-credentials"
+    ]
+   },
+   "post": {
+    "description": "Register a collector's Ed25519 public key. The key pair is made by the operator; the private key is never sent here.",
+    "operationId": "register_credential_api_v1_machine_credentials_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MachineCredentialIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Register Credential",
+    "tags": [
+     "machine-credentials"
+    ]
+   }
+  },
+  "/api/v1/machine-credentials/{credential_id}/revoke": {
+   "post": {
+    "operationId": "revoke_credential_api_v1_machine_credentials__credential_id__revoke_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "credential_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Credential Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Revoke Credential",
+    "tags": [
+     "machine-credentials"
     ]
    }
   },

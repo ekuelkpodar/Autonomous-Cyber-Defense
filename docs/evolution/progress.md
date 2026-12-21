@@ -727,3 +727,19 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - The bundled sensor files hold only inbound records, so the demo replay finds no candidate; the test builds
   synthetic outbound records.
 - Open for the owner: whether it becomes a rule, and then where the internal ranges and the list are kept.
+
+## 52. D-13 built for collectors: machine credential and Ed25519-signed event batches (2026-12-21)
+
+- Migration 0031: `machine_credentials` (public key, digest, revocation columns only updatable), `ai_event_batches`
+  (append-only, one row per accepted signed batch), `ai_events.batch_id`.
+- `packages/aigov/machine.py`, `apps/api/routes/machine.py`: register, list, revoke (tenant administrator);
+  `POST /ai/events/signed-batches` authenticated by the signature, tenant connection for the named tenant, credential
+  found under RLS. New role `machine_collector` with the single permission `ai.events.import_signed`; policy version
+  `mvp-2026.12.3`.
+- `scripts/sign_batch.py`: local key generation and header signing; sends nothing. New dependency `cryptography`
+  (Apache-2.0 OR BSD-3-Clause) with `cffi` and `pycparser`, pinned; the licence gate passes.
+- Console: a panel under AI activity, Cloud and collectors; coverage shows signed events per collector.
+- Tests: `tests/test_machine_credentials.py` (4), isolation list extended, one browser step.
+- Not built, each needing a decision: a machine credential for decision requests, refusing unsigned batches, key
+  expiry or rotation, a per-credential rate limit. The five-minute window is my default.
+- Not done: no run against a real collector; the route was not measured under load.

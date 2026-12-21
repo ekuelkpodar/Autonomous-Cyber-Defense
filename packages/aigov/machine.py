@@ -1,0 +1,186 @@
+"""Machine credentials and signed AI event batches (owner decision D-13).
+
+A collector holds an Ed25519 private key; a tenant administrator registers the public key here. A batch is accepted
+from a machine only with a signature made over the tenant, the credential, the stated sending time and the digest of
+the exact bytes sent. The private key never reaches this service.
+
+What a valid signature says: the batch was signed with the private key that belongs to the registered public key, and
+the bytes were not changed after signing. It says nothing about whether the events are true, who holds the key today,
+or whether the collector saw everything. A machine credential can do one thing: send AI events. It reads nothing.
+
+Nothing that fails before the signature is checked is written to the audit log, so a caller without the key cannot
+add entries to a tenant's log; such failures are counted only.
+"""
+import base64
+import binascii
+import hashlib
+import json
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from pydantic import ValidationError
+from sqlalchemy import Connection
+
+from packages.aigov import service
+from packages.aigov.contracts import AiEventBatch
+from packages.core import telemetry
+from packages.core.audit import audit
+from packages.core.db import execute, one, rows, scalar
+from packages.policy.engine import POLICY_VERSION, authorize
+
+MESSAGE_VERSION = "acip-ai-batch-v1"
+WINDOW_SECONDS = 300
+MACHINE_ROLES = {"collector": "machine_collector"}
+PERMISSION = "ai.events.import_signed"
+HEADERS = {"tenant": "x-acip-tenant", "credential": "x-acip-credential", "sent_at": "x-acip-sent-at", "signature": "x-acip-signature"}
+NOTE = ("A signature shows that a batch was signed with the private key belonging to a registered public key and was not "
+        "changed afterwards. It does not show that the events are true or complete. Events a signed-in person imported "
+        "are accepted as before and are shown as not signed.")
+_COLUMNS = "id, name, kind, algorithm, key_sha256, created_at, created_by, revoked_at, revoked_by"
+
+
+class MachineError(Exception):
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status, self.code, self.message = status, code, message
+
+
+def message(tenant_id: str, credential_id: str, sent_at: str, body: bytes) -> bytes:
+    """The exact bytes that are signed. ``sent_at`` is the text of the header, as sent."""
+    return "\n".join([MESSAGE_VERSION, tenant_id, credential_id, sent_at, hashlib.sha256(body).hexdigest()]).encode()
+
+
+def sign(private_key: Ed25519PrivateKey, tenant_id: str, credential_id: str, sent_at: str, body: bytes) -> dict[str, str]:
+    """Headers for one batch. Used by the local helper script and by tests; this service never holds a private key."""
+    sig = private_key.sign(message(tenant_id, credential_id, sent_at, body))
+    return {"X-ACIP-Tenant": tenant_id, "X-ACIP-Credential": credential_id, "X-ACIP-Sent-At": sent_at,
+            "X-ACIP-Signature": base64.b64encode(sig).decode()}
+
+
+def _public_key(text: str) -> tuple[Ed25519PublicKey, str]:
+    try:
+        raw = base64.b64decode(text.strip(), validate=True)
+    except (binascii.Error, ValueError):
+        raise MachineError(422, "invalid_public_key", "The public key must be the 32 raw bytes of an Ed25519 key, in base64.") from None
+    if len(raw) != 32:
+        raise MachineError(422, "invalid_public_key", "The public key must be the 32 raw bytes of an Ed25519 key, in base64.")
+    return Ed25519PublicKey.from_public_bytes(raw), hashlib.sha256(raw).hexdigest()
+
+
+def _shape(r: dict[str, Any]) -> dict[str, Any]:
+    return {**r, "state": "revoked" if r["revoked_at"] else "active", "role": MACHINE_ROLES[r["kind"]]}
+
+
+def credentials(conn: Connection) -> dict[str, Any]:
+    items = rows(conn, f"""SELECT {_COLUMNS},
+                             (SELECT count(*) FROM ai_event_batches b WHERE b.credential_id = c.id) AS batches,
+                             (SELECT max(received_at) FROM ai_event_batches b WHERE b.credential_id = c.id) AS last_batch_at
+                           FROM machine_credentials c ORDER BY created_at DESC, id LIMIT 200""")  # noqa: S608
+    return {"items": [_shape(r) for r in items], "limit": 200, "note": NOTE, "message_version": MESSAGE_VERSION,
+            "window_seconds": WINDOW_SECONDS}
+
+
+def register(conn: Connection, tenant_id: str, actor_id: str, name: str, public_key: str) -> dict[str, Any]:
+    _key, digest = _public_key(public_key)
+    if scalar(conn, "SELECT 1 FROM machine_credentials WHERE key_sha256 = :h", h=digest):
+        raise MachineError(409, "key_already_registered", "This public key is already registered. Use one key pair per collector.")
+    row = one(conn, f"""INSERT INTO machine_credentials (tenant_id, name, kind, algorithm, public_key, key_sha256, created_by)
+                        VALUES (:t, :n, 'collector', 'ed25519', :k, :h, :u) RETURNING {_COLUMNS}""",  # noqa: S608
+              t=tenant_id, n=name, k=public_key.strip(), h=digest, u=actor_id)
+    audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="machine_credential.registered", object_type="machine_credential",
+          object_id=str(row["id"]), reason="public key registered; it may send signed AI event batches and read nothing",
+          after={"kind": "collector", "key_sha256": digest})
+    return _shape(row)
+
+
+def revoke(conn: Connection, tenant_id: str, actor_id: str, credential_id: str) -> dict[str, Any]:
+    row = one(conn, f"""UPDATE machine_credentials SET revoked_at = now(), revoked_by = :u
+                        WHERE id = :i AND revoked_at IS NULL RETURNING {_COLUMNS}""", u=actor_id, i=credential_id)  # noqa: S608
+    if row is None:
+        if scalar(conn, "SELECT 1 FROM machine_credentials WHERE id = :i", i=credential_id):
+            raise MachineError(409, "already_revoked", "This credential is already revoked.")
+        raise MachineError(404, "not_found", "Machine credential not found.")
+    audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="machine_credential.revoked", object_type="machine_credential",
+          object_id=credential_id, reason="batches signed with this key are refused from now on; batches already stored are kept")
+    return _shape(row)
+
+
+def batches(conn: Connection, limit: int = 50) -> dict[str, Any]:
+    items = rows(conn, """SELECT b.id, b.received_at, b.sent_at, b.credential_id, c.name AS credential_name, b.body_sha256,
+                                 b.message_version, b.events, b.accepted, b.duplicates, b.conflicts, b.quarantined
+                          FROM ai_event_batches b JOIN machine_credentials c ON c.id = b.credential_id
+                          ORDER BY b.received_at DESC, b.id LIMIT :n""", n=limit)
+    return {"items": items, "limit": limit, "note": NOTE}
+
+
+def _refuse(reason: str) -> MachineError:
+    # One answer for every failure before or at the signature check, so a caller learns nothing about which part was wrong.
+    telemetry.count("acip.import.records", kind="ai_signed_batch", outcome=reason)
+    return MachineError(401, "unauthenticated", "A valid batch signature is required.")
+
+
+def parse_headers(headers: Any) -> tuple[str, str, str, bytes]:
+    """(tenant id, credential id, sent-at text, signature) or a refusal. No database is touched here."""
+    try:
+        tenant_id = str(uuid.UUID(headers.get(HEADERS["tenant"], "")))
+        credential_id = str(uuid.UUID(headers.get(HEADERS["credential"], "")))
+        sent_at = headers.get(HEADERS["sent_at"], "")
+        sig = base64.b64decode(headers.get(HEADERS["signature"], ""), validate=True)
+    except (ValueError, binascii.Error):
+        raise _refuse("malformed") from None
+    if len(sig) != 64 or not 1 <= len(sent_at) <= 40:
+        raise _refuse("malformed")
+    return tenant_id, credential_id, sent_at, sig
+
+
+def accept_batch(conn: Connection, tenant_id: str, credential_id: str, sent_at: str, sig: bytes, body: bytes,
+                 now: datetime | None = None) -> dict[str, Any]:
+    """Check time, signature, revocation and repetition, in that order, then store the events through the usual import.
+
+    ``conn`` is the tenant connection for the tenant the caller named; the credential is looked up under RLS, so a
+    credential of another tenant does not exist here."""
+    now = now or datetime.now(UTC)
+    try:
+        at = datetime.fromisoformat(sent_at)
+    except ValueError:
+        raise _refuse("malformed") from None
+    if at.tzinfo is None or abs(now - at) > timedelta(seconds=WINDOW_SECONDS):
+        raise _refuse("outside_time_window")
+    cred = one(conn, "SELECT id, kind, public_key, revoked_at FROM machine_credentials WHERE id = :i", i=credential_id)
+    if cred is None:
+        raise _refuse("unknown_credential")
+    key, _digest = _public_key(cred["public_key"])
+    try:
+        key.verify(sig, message(tenant_id, credential_id, sent_at, body))
+    except InvalidSignature:
+        raise _refuse("bad_signature") from None
+    # From here on the caller has shown it holds the private key, so refusals are recorded.
+    body_sha = hashlib.sha256(body).hexdigest()
+    role = MACHINE_ROLES[cred["kind"]]
+    decision = authorize(role, PERMISSION)
+    if cred["revoked_at"] is not None or not decision.allow:
+        why = "credential revoked" if cred["revoked_at"] is not None else decision.reason
+        audit(conn, tenant_id=tenant_id, actor_id=credential_id, action="ai.events.import_signed", object_type="machine_credential",
+              object_id=credential_id, decision="deny", reason=why, policy_version=POLICY_VERSION)
+        telemetry.count("acip.import.records", kind="ai_signed_batch", outcome="revoked")
+        return {"refused": MachineError(401, "unauthenticated", "A valid batch signature is required.")}
+    scalar(conn, "SELECT pg_advisory_xact_lock(hashtext(:k))", k=f"ai-batch:{credential_id}:{body_sha}")
+    seen = one(conn, "SELECT id, received_at FROM ai_event_batches WHERE credential_id = :c AND body_sha256 = :h", c=credential_id, h=body_sha)
+    if seen is not None:
+        telemetry.count("acip.import.records", kind="ai_signed_batch", outcome="repeated")
+        raise MachineError(409, "batch_already_received", "This signed batch was already received and stored. Nothing was stored again.")
+    try:
+        batch = AiEventBatch.model_validate(json.loads(body))
+    except (ValueError, ValidationError):
+        raise MachineError(422, "invalid_batch", "The signed body is not a JSON object with an 'events' list within the batch limit.") from None
+    batch_id = str(uuid.uuid4())
+    counts = service.import_events(conn, tenant_id, None, batch.events, batch_id=batch_id, machine_id=credential_id)
+    execute(conn, """INSERT INTO ai_event_batches (id, tenant_id, credential_id, message_version, body_sha256, sent_at, events,
+                       accepted, duplicates, conflicts, quarantined)
+                     VALUES (:i, :t, :c, :v, :h, :at, :n, :a, :d, :x, :q)""",
+            i=batch_id, t=tenant_id, c=credential_id, v=MESSAGE_VERSION, h=body_sha, at=at, n=len(batch.events),
+            a=counts["accepted"], d=counts["duplicates"], x=counts["conflicts"], q=counts["quarantined"])
+    return {"batch_id": batch_id, "signed": True, **counts}

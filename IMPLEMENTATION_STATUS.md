@@ -27,6 +27,11 @@ Status vocabulary (from the specification): `planned` · `fixture-only` · `inte
   proposal export. Migrations to 0027, applied from empty on a scratch database. Measured: authorization p95 23 to
   26 ms with one client and 41 to 61 ms with 8 worker processes; about 200 ms with 8 threads in one process, so
   the proposed 100 ms target needs one worker process per core.
+- Added on 2026-12-21 after owner decisions D-9 to D-13, all fixture-only: background ontology validation in steps
+  with its graph kept while it runs (D-9); a candidate destination rule that can only be replayed and raises nothing
+  (D-10); finding alerts and their audit entries written in batches (D-11); graph additions written over several
+  sessions (D-12); a machine credential for collectors with Ed25519-signed event batches (D-13, new dependency
+  `cryptography`). Migrations to 0031. A decision request from an agent runtime still comes from a platform user.
 - Not production-ready. Synthetic testing only; no real tenant data, no deployment, no security review.
 
 ## 2. Test results (actual, this environment)
@@ -37,8 +42,8 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **427 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **93 passed** (334 deselected) |
+| Python tests | `make test` | **471 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **96 passed** (375 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **95%** overall (2886 statements, 153 missed). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |
@@ -47,8 +52,8 @@ Chromium via Playwright.
 | Demo seed / reset | `make seed-demo`, `make reset-demo` | succeeded; idempotent on re-run |
 | Export verification | `scripts/verify_export.py` on the e2e bundle | manifest hashes and signature verified |
 | Docker Compose demo | `make demo-test` (`scripts/compose_e2e.sh`) | **passed** locally on 2026-12-20 (with the runbook's proxy override, after the test stack was given `ACIP_AI_GATEWAY_MODE=LOCAL_ENFORCE`; it had failed at the AI step before that fix); earlier pass 2026-12-07 in 57 s: the image builds, migrations and seed run in the container, the demo tenant answers on the published port, the graph is rebuilt in the container, and the full browser test passes against it. Also a CI job. The first run of this script found two concurrency bugs (two workers projecting one tenant; a retry colliding with a re-queued message), both fixed and covered by `test_concurrent_projection_and_requeue_during_failure`. Locally the build host sits behind a TLS-inspecting proxy, so a Compose override passes the proxy CA as a build secret (runbook) |
-| Licence gate | `make licenses` | **passed**: 182 packages, 178 permissive (owlrl under the W3C Software Licence, reviewed by hand), 4 weak copyleft (psycopg and psycopg-binary LGPL-3.0, certifi and hypothesis MPL-2.0), none denied or undeclared. Based on declared metadata only |
-| SBOM | `make sbom` | CycloneDX 1.5, 183 components (65 shipped, 118 build-only) including the 2 base images by digest, deterministic; the platform's own SBOM importer accepts all of it. With the OS package list of a built image (`make image-packages`) it adds those: tried locally on the base image (87 Debian packages); the list for the built image is produced in CI |
+| Licence gate | `make licenses` | **passed**: 186 packages, 181 permissive (owlrl under the W3C Software Licence, reviewed by hand), 5 weak copyleft (psycopg and psycopg-binary LGPL-3.0, certifi, hypothesis and the npm package axe-core MPL-2.0), none denied or undeclared. Based on declared metadata only |
+| SBOM | `make sbom` | CycloneDX 1.5, 188 components (69 shipped, 119 build-only) including the 2 base images by digest, deterministic; the platform's own SBOM importer accepts all of it. With the OS package list of a built image (`make image-packages`) it adds those: tried locally on the base image (87 Debian packages); the list for the built image is produced in CI |
 | Image scan | CI job `supply-chain` (grype 0.115.0) | runs in CI on the built image; fails on a high or critical finding that has a fix; **not run locally** |
 | Image digests | `tests/test_supply_chain.py` | **passed**: every image in the Dockerfile, Compose files, CI services and Makefile is pinned by digest, one digest per image |
 | Stale pins | `python scripts/check_image_digests.py` | **run locally against the registries: all 5 pins current** on the day of the run; logic for stale and unresolved tags tested with a stubbed registry. Weekly workflow `image-digests` is written but **has never run on schedule** (scheduled workflows run from the default branch only) |

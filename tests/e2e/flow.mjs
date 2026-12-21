@@ -1,6 +1,7 @@
 // T17: browser workflow from import to case to simulation, against a real API and database.
 // Run through scripts/e2e.sh. Every count asserted here comes from data imported in this run.
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -598,6 +599,45 @@ try {
   await page.getByTestId("ai-attention").getByText("No collector has sent an event").waitFor();
   await page.getByRole("tab", { name: "Agent activity" }).click();
   await page.getByText(/No agent runs are on record/).waitFor();
+
+  step("a collector's public key is registered, a signed batch is stored as signed, and the key is revoked");
+  await signIn(cfg.b, "tenant_admin");
+  await nav("AI activity");
+  await page.getByRole("tab", { name: "Cloud and collectors" }).click();
+  await page.getByRole("tab", { name: "Coverage", exact: true }).click();
+  const mc = page.getByTestId("machine-credentials");
+  await mc.getByText(/No public key is registered, so every stored event was imported by a signed-in person/).waitFor();
+  // The key pair is made here, as it would be on a collector; only the public half goes into the console.
+  const pair = crypto.generateKeyPairSync("ed25519");
+  const pub = pair.publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("base64");
+  await mc.getByLabel("Collector name").fill("e2e collector (synthetic)");
+  await mc.getByLabel(/Ed25519 public key/).fill(pub);
+  await mc.getByRole("button", { name: "Register public key" }).click();
+  await mc.getByText(/Public key registered/).waitFor();
+  const credId = (await mc.getByRole("row", { name: /e2e collector/ }).locator("code").first().innerText()).trim();
+  const tenantId = await page.evaluate(() => JSON.parse(atob(sessionStorage.getItem("acip.token").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).tid);
+  const signedBody = Buffer.from(JSON.stringify({ events: [{ schema_version: "ai.event.v1", event_id: "e2e-signed-hb-1", source_id: "e2e-collector-synthetic",
+    event_type: "sensor.heartbeat", occurred_at: new Date().toISOString() }] }));
+  const sendSigned = async (body, signedOver = body) => {
+    const sentAt = new Date().toISOString();
+    const msg = ["acip-ai-batch-v1", tenantId, credId, sentAt, crypto.createHash("sha256").update(signedOver).digest("hex")].join("\n");
+    return fetch(`${BASE}/api/v1/ai/events/signed-batches`, { method: "POST", body, headers: { "Content-Type": "application/json", "X-ACIP-Tenant": tenantId,
+      "X-ACIP-Credential": credId, "X-ACIP-Sent-At": sentAt, "X-ACIP-Signature": crypto.sign(null, Buffer.from(msg), pair.privateKey).toString("base64") } });
+  };
+  // A body changed after signing is refused; the untouched one is stored; the same one again is not stored twice.
+  assert.equal((await sendSigned(Buffer.from(signedBody.toString().replace("hb-1", "hb-2")), signedBody)).status, 401);
+  const stored = await sendSigned(signedBody);
+  assert.equal(stored.status, 201);
+  assert.equal((await stored.json()).accepted, 1);
+  assert.equal((await sendSigned(signedBody)).status, 409);
+  await page.reload();
+  await mc.getByRole("table", { name: /Newest signed batches/ }).getByRole("cell", { name: "e2e collector (synthetic)" }).waitFor();
+  await page.getByRole("table", { name: "Collectors" }).getByRole("row", { name: /e2e-collector/ }).getByRole("cell", { name: "1", exact: true }).first().waitFor();
+  await mc.getByText(/does not show that the events are true or complete/).waitFor();
+  await shot("18b-machine-credentials");
+  await mc.getByRole("button", { name: "Revoke" }).click();
+  await mc.getByText(/^Revoked /).waitFor();
+  assert.equal((await sendSigned(Buffer.from(signedBody.toString().replace("hb-1", "hb-3")))).status, 401);
 
   step("the Start here page explains the workflow and links to each step");
   await nav("Start here");

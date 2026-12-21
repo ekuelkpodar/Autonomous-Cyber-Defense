@@ -11,3 +11,5 @@ apps/web/dist/
 *.log
 test-results/
 .coverage
+# a collector private key made by scripts/sign_batch.py never belongs in the repository
+collector.key
