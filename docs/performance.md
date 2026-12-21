@@ -334,8 +334,16 @@ assets than a scoped message carries (500). Two changes removed it: projection m
 in a claimed batch, and a whole-tenant projection closes the projection messages of the tenant still
 waiting when it starts, since it reads after they were queued (a failed run leaves them waiting). After
 the change, one run: risk 4.2 s, detection 31.2 s, one projection 78.4 s; 113.8 s in all, the graph
-consistent with the source afterwards. Detection was not changed: it writes one alert and one audit
+consistent with the source afterwards. Detection was not changed then: it wrote one alert and one audit
 entry at a time, on purpose.
+
+**Batched alert writes (owner decision D-11, 2026-12-21).** Finding detection now writes the new alerts of up to 500
+findings in one statement and their audit entries in one round trip: still one entry per alert, each chained to the
+one before, with the tenant's audit lock taken once per batch. Every entry of a batch carries the time the batch was
+written. An alert that exists and changed, or a key that repeats inside a batch, takes the single path. Measured on
+this machine, one run each, 2,000 assets with two KEV-listed findings each (4,000 alerts created, 4,000 audit
+entries): 12.7 s one at a time, 0.75 s batched. The 120,000-asset tenant of the figures above was not measured again,
+so the 25 to 31 s there has no new number. Event detection is unchanged and still writes one alert at a time.
 
 **Answer sources.** The alert and finding sources of an answer named each record's asset through a join
 that read every asset of the tenant. The asset is now looked up per record, so the work is bounded by

@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy import Connection
 
-from packages.core.db import jdump, one, rows, scalar
+from packages.core.db import execute_many, jdump, one, rows, scalar
 from packages.core.hashing import sha256_bytes, sha256_json
 
 GENESIS = "0" * 64
@@ -15,6 +15,33 @@ GENESIS = "0" * 64
 
 def _entry_hash(prev_hash: str, body: dict[str, Any]) -> str:
     return sha256_bytes((prev_hash + jdump(body)).encode())
+
+
+_INSERT = """INSERT INTO audit_log (tenant_id, actor_id, action, object_type, object_id, decision, reason,
+             policy_version, before_hash, after_hash, evidence_refs, correlation_id, at, prev_hash, entry_hash)
+           VALUES (:tenant_id, :actor_id, :action, :object_type, :object_id, :decision, :reason,
+             :policy_version, :before_hash, :after_hash, CAST(:evidence_refs AS jsonb), :correlation_id,
+             :at_ts, :prev_hash, :entry_hash)"""
+
+
+def _body(tenant_id: str, at: Any, *, actor_id: str | None = None, action: str, object_type: str, object_id: str | None = None,
+          decision: str = "allow", reason: str = "", policy_version: str | None = None, before: Any = None, after: Any = None,
+          evidence_refs: list[str] | None = None, correlation_id: str | None = None) -> dict[str, Any]:
+    return {
+        "tenant_id": str(tenant_id),
+        "actor_id": str(actor_id) if actor_id else None,
+        "action": action,
+        "object_type": object_type,
+        "object_id": str(object_id) if object_id else None,
+        "decision": decision,
+        "reason": reason,
+        "policy_version": policy_version,
+        "before_hash": sha256_json(before) if before is not None else None,
+        "after_hash": sha256_json(after) if after is not None else None,
+        "evidence_refs": [str(e) for e in (evidence_refs or [])],
+        "correlation_id": correlation_id,
+        "at": at.isoformat(),
+    }
 
 
 def audit(
@@ -37,34 +64,35 @@ def audit(
     scalar(conn, "SELECT pg_advisory_xact_lock(hashtext(:k))", k=f"audit:{tenant_id}")
     prev = scalar(conn, "SELECT entry_hash FROM audit_log ORDER BY seq DESC LIMIT 1") or GENESIS
     at = scalar(conn, "SELECT clock_timestamp()")
-    body = {
-        "tenant_id": str(tenant_id),
-        "actor_id": str(actor_id) if actor_id else None,
-        "action": action,
-        "object_type": object_type,
-        "object_id": str(object_id) if object_id else None,
-        "decision": decision,
-        "reason": reason,
-        "policy_version": policy_version,
-        "before_hash": sha256_json(before) if before is not None else None,
-        "after_hash": sha256_json(after) if after is not None else None,
-        "evidence_refs": [str(e) for e in (evidence_refs or [])],
-        "correlation_id": correlation_id,
-        "at": at.isoformat(),
-    }
+    body = _body(tenant_id, at, actor_id=actor_id, action=action, object_type=object_type, object_id=object_id, decision=decision,
+                 reason=reason, policy_version=policy_version, before=before, after=after, evidence_refs=evidence_refs,
+                 correlation_id=correlation_id)
     entry_hash = _entry_hash(prev, body)
-    row = one(
-        conn,
-        """INSERT INTO audit_log (tenant_id, actor_id, action, object_type, object_id, decision, reason,
-             policy_version, before_hash, after_hash, evidence_refs, correlation_id, at, prev_hash, entry_hash)
-           VALUES (:tenant_id, :actor_id, :action, :object_type, :object_id, :decision, :reason,
-             :policy_version, :before_hash, :after_hash, CAST(:evidence_refs AS jsonb), :correlation_id,
-             :at_ts, :prev_hash, :entry_hash) RETURNING id""",
-        **{**body, "evidence_refs": jdump(body["evidence_refs"]), "at_ts": at},
-        prev_hash=prev,
-        entry_hash=entry_hash,
-    )
+    row = one(conn, _INSERT + " RETURNING id",
+              **{**body, "evidence_refs": jdump(body["evidence_refs"]), "at_ts": at}, prev_hash=prev, entry_hash=entry_hash)
     return str(row["id"])
+
+
+def audit_many(conn: Connection, tenant_id: str, entries: list[dict[str, Any]]) -> int:
+    """Append one entry per item, in the order given, each chained to the one before it (owner decision D-11).
+
+    The same lock, body and hash as ``audit``; what differs is that the lock is taken and the chain's end read
+    once, and the rows are sent in one round trip. Every entry carries the time the batch was written. Each item
+    holds the keyword arguments of ``audit`` except ``conn`` and ``tenant_id``."""
+    if not entries:
+        return 0
+    scalar(conn, "SELECT pg_advisory_xact_lock(hashtext(:k))", k=f"audit:{tenant_id}")
+    prev = scalar(conn, "SELECT entry_hash FROM audit_log ORDER BY seq DESC LIMIT 1") or GENESIS
+    at = scalar(conn, "SELECT clock_timestamp()")
+    params = []
+    for e in entries:
+        body = _body(tenant_id, at, **e)
+        entry_hash = _entry_hash(prev, body)
+        params.append({**body, "evidence_refs": jdump(body["evidence_refs"]), "at_ts": at, "prev_hash": prev, "entry_hash": entry_hash})
+        prev = entry_hash
+    # One statement per entry, sent in order in one round trip, so the sequence numbers follow the chain.
+    execute_many(conn, _INSERT, params)
+    return len(params)
 
 
 VERIFY_BATCH = 5_000

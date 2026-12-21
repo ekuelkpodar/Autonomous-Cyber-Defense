@@ -683,3 +683,13 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
   lines each), with 64 row-level-security policies and 234 table grants to the application role in both.
 - Done by hand, not by a test: it needs a role that may create databases. Both scratch databases were dropped.
 - Not checked: any downgrade of a database that holds data. A downgrade drops tables, so it would lose that data.
+
+## 48. Owner decisions of 2026-12-21; D-11 built
+
+- The owner answered yes to D-9, D-10, D-11, D-12 and D-13. D-9 asks which of two designs, so it is asked again.
+- D-11: `packages/core/audit.py::audit_many` appends entries in chain order with the lock taken once;
+  `packages/detection/engine.py::_write_finding_batch` writes up to 500 new alerts in one statement.
+  `tests/test_batched_alerts.py`: the alerts and audit entries equal the single path's on a second tenant, the chain
+  verifies across batch boundaries, and suppression, update, a repeated key and an empty batch behave as before.
+- Measured: 4,000 alerts in 0.75 s against 12.7 s (2,000 assets, one run each). The 120,000-asset run was not repeated.
+- Open: D-10, D-12, D-13 approved and not built; D-9 waits for the choice.

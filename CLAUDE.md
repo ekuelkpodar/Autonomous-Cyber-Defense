@@ -28,6 +28,9 @@
   entry with `purl` is matched on the package URL alone; keep undecidable versions as candidates.
 - SBOM hashes: a component hash is a statement, never call it verified (the artifact is not held); a hash
   difference is reported, not blocked. Only the file digest check (`sha256` on import) may be called verified.
+- Finding detection writes alerts in batches (D-11, `_write_finding_batch`): keep one audit entry per alert, written through
+  `audit_many` in the order of the chain, and keep each outcome equal to what `upsert_alert` gives (a test compares them).
+  Do not batch event detection or any other audit writer without an owner decision.
 - `alert_labels` is append-only (SELECT and INSERT grants only). Rule evaluation must always report
   sample size and interval, and must never change a rule or threshold by itself.
 - Retention (`packages/core/retention.py`) deletes nothing without a tenant-set period and nothing from a
