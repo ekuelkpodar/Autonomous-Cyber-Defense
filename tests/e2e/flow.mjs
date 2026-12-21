@@ -246,6 +246,19 @@ try {
   await page.getByLabel("Exported sensor file").setInputFiles({ name: "long_notice.json", mimeType: "application/json", buffer: Buffer.from(long) });
   await page.getByText(/Sensor file import finished: 5003 lines, 0 stored, 2 already stored, 0 quarantined, 0 skipped, 5001 rejected \(line 1: record without note.*Sent in 2 parts of at most 5000 lines/).waitFor();
 
+  step("the candidate destination rule is replayed on the stored sensor records and raises nothing");
+  await nav("Alert triage");
+  const cand = page.getByTestId("candidate-replay");
+  await cand.getByText("candidate, raises no alert").waitFor();
+  await cand.getByLabel(/Internal ranges/).fill("10.20.0.0/16");
+  await cand.getByRole("button", { name: "Replay candidate" }).click();
+  const candRes = page.getByLabel("Candidate replay result");
+  await candRes.getByText(/Read 2 stored sensor record\(s\): 0 candidate alert\(s\)/).waitFor();
+  await candRes.getByText("Could not be decided: no usable pair of addresses").waitFor();
+  await candRes.getByText(/Only sensor alerts and notices are read, not connection logs/).waitFor();
+  await shot("08e-candidate-replay");
+  await nav("Imports");
+
   step("product alias: added, shown with its match against loaded data, removed");
   await page.getByLabel("Inventory product or name").fill("Internal Billing Tool");
   await page.getByLabel("CPE vendor").fill("example");

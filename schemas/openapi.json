@@ -1126,6 +1126,62 @@
     "title": "DestinationIn",
     "type": "object"
    },
+   "DestinationReplay": {
+    "additionalProperties": false,
+    "description": "Input for one replay of the candidate destination rule. Used for that replay only; never stored or applied.",
+    "properties": {
+     "allowed": {
+      "items": {
+       "maxLength": 50,
+       "minLength": 2,
+       "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Allowed",
+      "type": "array"
+     },
+     "internal": {
+      "items": {
+       "maxLength": 50,
+       "minLength": 2,
+       "type": "string"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "title": "Internal",
+      "type": "array"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Since"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Until"
+     }
+    },
+    "required": [
+     "internal"
+    ],
+    "title": "DestinationReplay",
+    "type": "object"
+   },
    "DevLogin": {
     "additionalProperties": false,
     "properties": {
@@ -7492,6 +7548,66 @@
      }
     },
     "summary": "Countermeasures",
+    "tags": [
+     "intelligence"
+    ]
+   }
+  },
+  "/api/v1/detection-candidates": {
+   "get": {
+    "description": "Rules that exist only as a replay. Detection does not run them and they raise no alert.",
+    "operationId": "detection_candidates_api_v1_detection_candidates_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Detection Candidates",
+    "tags": [
+     "intelligence"
+    ]
+   }
+  },
+  "/api/v1/detection-candidates/unlisted-destination/replay": {
+   "post": {
+    "description": "What the candidate destination rule would raise on this tenant's stored sensor records. Read-only: no alert is\nwritten, and the ranges and list in the request are used for this replay and not kept.",
+    "operationId": "detection_candidate_replay_api_v1_detection_candidates_unlisted_destination_replay_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DestinationReplay"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Detection Candidate Replay",
     "tags": [
      "intelligence"
     ]

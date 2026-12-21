@@ -123,6 +123,7 @@ export function Alerts({ me }: P) {
         </>
       )}</Async>
       {isAnalyst(me) && <RuleReplay onRecorded={() => setProposalsKey((k) => k + 1)} />}
+      <CandidateReplay can={isAnalyst(me)} />
       <RuleProposals me={me} key={proposalsKey} />
     </Page>
   );
@@ -163,6 +164,57 @@ function RuleProposals({ me }: { me: Me }) {
         </>
       )}</Async>
     </>
+  );
+}
+
+const GROUPS: [string, string][] = [["candidate", "Would count towards a candidate alert"], ["destination_listed", "Destination on the supplied list"],
+  ["destination_internal", "Destination inside the internal ranges"], ["source_not_internal", "Source outside the internal ranges"],
+  ["no_usable_addresses", "Could not be decided: no usable pair of addresses"]];
+
+/** The candidate destination rule: a replay over stored sensor records. Detection does not run it and it raises no alert. */
+function CandidateReplay({ can }: { can: boolean }) {
+  const q = useFetch("/detection-candidates");
+  const act = useAction();
+  const [res, setRes] = useState<any>(null);
+  const list = (v: FormDataEntryValue | null) => String(v ?? "").split(/[\s,]+/).filter(Boolean);
+  const submit = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget);
+    const body: Record<string, unknown> = { internal: list(fd.get("internal")), allowed: list(fd.get("allowed")) };
+    for (const k of ["since", "until"]) if (fd.get(k)) body[k] = new Date(String(fd.get(k))).toISOString();
+    act.run(async () => { setRes(null); setRes(await api("/detection-candidates/unlisted-destination/replay", { method: "POST", body })); });
+  };
+  return (
+    <section data-testid="candidate-replay">
+      <h2>Candidate rule: replay only</h2>
+      <Async q={q}>{(d) => (<>{d.items.map((c: any) => (
+        <div key={c.id}>
+          <p><strong>{c.title}</strong> <span className="tag">candidate, raises no alert</span></p>
+          <p className="muted small">{c.logic} {d.note}</p>
+        </div>))}</>)}</Async>
+      {can ? <form className="card inline" onSubmit={submit}>
+        <label>Internal ranges (CIDR, separated by spaces)<input name="internal" required placeholder="10.0.0.0/8" /></label>
+        <label>Listed destinations (optional)<input name="allowed" placeholder="198.51.100.0/24" /></label>
+        <label>Records from (optional)<input name="since" type="datetime-local" /></label>
+        <label>Records before (optional)<input name="until" type="datetime-local" /></label>
+        <button disabled={act.busy}>Replay candidate</button>
+      </form> : <p className="muted small">Replaying the candidate needs the analyst role.</p>}
+      {act.status}
+      {res && (
+        <section className="card" aria-label="Candidate replay result">
+          <p><strong>Read {res.events_replayed} stored sensor record(s): {res.candidate.alerts} candidate alert(s) on {res.candidate.assets} asset(s), {res.candidate.destinations} destination(s).</strong> Nothing was written. {res.shipped_note}</p>
+          <KV items={GROUPS.map(([k, t]) => [t, res.records[k]])} />
+          {res.samples.length > 0 && <Table caption="Candidate alerts, most records first" rows={res.samples.map((x: any, i: number) => ({ ...x, id: i }))} cols={[
+            { h: "Asset", r: (x: any) => <a href={`#/assets/${x.asset_id}`}>{short(x.asset_id)}</a> },
+            { h: "Destination address", r: (x: any) => <code>{x.destination}</code> }, { h: "Day (UTC)", r: (x: any) => x.day },
+            { h: "Records", r: (x: any) => x.records }, { h: "Ports named", r: (x: any) => x.destination_ports.join(", ") || "None" },
+            { h: "Sensor file kind", r: (x: any) => x.sources.join(", ") },
+          ]} />}
+          <p className="muted small">{res.judgements.note}</p>
+          <ul className="small">{res.caveats.map((c: string, i: number) => <li key={i}>{c}</li>)}</ul>
+        </section>
+      )}
+    </section>
   );
 }
 

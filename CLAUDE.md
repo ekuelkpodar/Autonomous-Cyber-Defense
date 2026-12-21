@@ -46,6 +46,10 @@
   that proves origin. No anchor is `ok: None`, not a pass.
 - Alias suggestions are read-only and rule-based (`packages/detection/alias_suggest.py`); never create an
   alias without a person, and keep each suggestion explainable by one named rule.
+- Candidate rules (`packages/detection/candidates.py`, D-10): replay only. Never import the module from the detection engine,
+  never add a candidate to `rules.RULES`, never store the ranges or list of a replay, keep every record read in exactly one
+  group ("could not be decided" is not clean), and keep the wording that a sensor record is not a connection log and shows no
+  transfer. Making a candidate a rule needs an owner decision.
 - Rule replay (`packages/detection/replay.py`) is read-only: it must never write an alert, a label or a
   rule parameter, and it compares candidate and shipped rule on the same stored events.
 - A rule-change proposal (`packages/detection/proposals.py`) is a record: the server runs the replay it

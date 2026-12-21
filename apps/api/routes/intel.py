@@ -14,12 +14,12 @@ from packages.connectors.ingest import match_findings
 from packages.core.audit import audit
 from packages.core.db import get_engine, jdump, one, plain, rows, scalar
 from packages.core.outbox import enqueue
-from packages.detection import attack, proposals
+from packages.detection import attack, candidates, proposals
 from packages.detection.evaluation import evaluate_rules
 from packages.detection.replay import MAX_EVENTS as MAX_REPLAY_EVENTS
 from packages.detection.replay import REPLAYABLE, ReplayTooLarge, replay_auth_burst
 from packages.detection.rules import RULES
-from packages.domain.contracts import RuleProposalCreate, RuleProposalReview, RuleReplay, ScenarioCreate
+from packages.domain.contracts import DestinationReplay, RuleProposalCreate, RuleProposalReview, RuleReplay, ScenarioCreate
 from packages.graph import query as gq
 from packages.graph.projection import reconcile
 from packages.graph.store import GraphUnavailable, get_store
@@ -76,6 +76,35 @@ def detection_rule_evaluation(ctx: Ctx = Depends(get_ctx, scope="function")):
     """Rule quality estimated from this tenant's analyst dispositions; see the caveats in the response."""
     ctx.require("tenant.read")
     return evaluate_rules(ctx.conn)
+
+
+@router.get("/detection-candidates")
+def detection_candidates(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Rules that exist only as a replay. Detection does not run them and they raise no alert."""
+    ctx.require("tenant.read")
+    return {"items": list(candidates.CANDIDATES),
+            "note": "A candidate is evaluated on stored events when someone asks. Making one a rule is an owner decision and a code change."}
+
+
+@router.post("/detection-candidates/unlisted-destination/replay")
+def detection_candidate_replay(body: DestinationReplay, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """What the candidate destination rule would raise on this tenant's stored sensor records. Read-only: no alert is
+    written, and the ranges and list in the request are used for this replay and not kept."""
+    ctx.require("rule.replay")
+    if body.since and body.until and body.since >= body.until:
+        raise ApiError(422, "invalid_interval", "'since' must be before 'until'.")
+    try:
+        result = candidates.replay_unlisted_destination(ctx.conn, body.internal, body.allowed, body.since, body.until)
+    except candidates.ReplayTooLarge:
+        raise ApiError(422, "replay_too_large", "Too many events match for one replay; narrow the interval "
+                       "with 'since' and 'until'.", details={"max_events": candidates.MAX_EVENTS}) from None
+    except candidates.CandidateInputError as e:
+        raise ApiError(422, "invalid_candidate", str(e)) from None
+    audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="rule.candidate_replayed", object_type="detection_candidate",
+          object_id="unlisted-destination", reason="read-only replay of stored events",
+          after={"candidate": result["candidate"], "events_replayed": result["events_replayed"], "supplied": result["supplied"]},
+          correlation_id=ctx.request_id)
+    return result
 
 
 @router.post("/detection-rules/{rule_id}/replay")

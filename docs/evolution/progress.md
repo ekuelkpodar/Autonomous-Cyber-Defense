@@ -714,3 +714,16 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
   it; a kept graph that no longer matches its hash fails the job; no other tenant sees a part.
 - Measured on 1,500 assets (see docs/performance.md). Not measured on the 10,000-asset tenant; memory per step is
   still the whole graph.
+
+## 51. D-10 built as a candidate: an unlisted outside destination, replay only (2026-12-21)
+
+- `packages/detection/candidates.py`: `unlisted-destination` reads the stored Suricata and Zeek records, and counts one
+  candidate alert per asset, destination address and day when the source is inside the ranges the requester calls
+  internal and the destination is outside them and outside the supplied list. `GET /detection-candidates`,
+  `POST /detection-candidates/unlisted-destination/replay`; a panel on the alert triage page.
+- It is not a rule: not in `rules.RULES`, not imported by the engine (a test checks), writes no alert.
+- Limits, stated in every result: sensor alerts and notices are not connection logs; no record shows a transfer;
+  the asset is the one the operator's map named; the ranges and list are per replay and not stored.
+- The bundled sensor files hold only inbound records, so the demo replay finds no candidate; the test builds
+  synthetic outbound records.
+- Open for the owner: whether it becomes a rule, and then where the internal ranges and the list are kept.

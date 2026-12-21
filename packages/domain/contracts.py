@@ -247,6 +247,14 @@ class RuleReplay(Strict):
     until: AwareDatetime | None = None
 
 
+class DestinationReplay(Strict):
+    """Input for one replay of the candidate destination rule. Used for that replay only; never stored or applied."""
+    internal: list[Annotated[str, StringConstraints(min_length=2, max_length=50)]] = Field(min_length=1, max_length=50)
+    allowed: list[Annotated[str, StringConstraints(min_length=2, max_length=50)]] = Field(default_factory=list, max_length=50)
+    since: AwareDatetime | None = None
+    until: AwareDatetime | None = None
+
+
 class RuleProposalCreate(RuleReplay):
     """A candidate to put on record. The server replays it; the result is stored with these reasons."""
     rationale: str = Field(min_length=20, max_length=2000)
