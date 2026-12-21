@@ -294,7 +294,7 @@ All twelve are tabs of the AI activity page and can be linked directly (`#/ai/co
 | View | Shows | Does not show |
 |---|---|---|
 | Command center | `GET /ai/overview`: stored states that wait for a person, and counts with totals, each linking to its list | cost, cloud accounts, anything no collector reported; decisions are counted over 7 days up to 10,000 |
-| AI inventory | agents and tools with owner, model, status and approval; filters on the loaded page | provider-side state; filters do not reach past the 50 loaded |
+| AI inventory | agents and tools with owner, model, status and approval; status and approval filters answered by the server for every record, read 50 at a time with "Load more" | provider-side state; search by name or owner; a count of all matches (only whether more exist is known) |
 | Agent activity | runs, their timeline as a list and drawn on one time axis (one row per request, one mark per record), delegation and decisions | cost and token use (not recorded); durations: the strip places records by the time they carry and measures nothing |
 | Identity explorer | delegations as granted, each grant's history, each granted action, tool, record and destination next to the requests that named it here (`GET /ai/delegations/{id}/requests`), and per-agent request counts against their usual range | use: a request is a decision record, an allow answer is not an action, and an agent that does not ask this service leaves nothing to count |
 | Threat references | framework identifiers to browse and filter (ATLAS with kind and tactic), and proposed links from AI rules with a person's review | threat-intelligence feeds for AI; descriptions; local evidence per link (none is attached) |

@@ -656,3 +656,10 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
   `users`, `outbox`, `alembic_version`); every table added since has it.
 - Downgrade to 0027 (68 tables) and upgrade again (71) both ran. The scratch database was dropped afterwards.
 - Not checked: a downgrade below 0027, and an upgrade of a database that holds data.
+
+## 45. Inventory filters answered by the server (2026-12-21)
+
+- The AI inventory view sent no filter and filtered the 50 rows it had loaded. It now passes status and approval to
+  `GET /ai/assets` and a new `status` filter to `GET /ai/tools`, and reads further pages on request.
+- `tests/test_ai_inventory_filters.py`: a match beyond the first page is reached; an unknown value matches nothing.
+- Not built: search by name or owner, and a total count of matches.

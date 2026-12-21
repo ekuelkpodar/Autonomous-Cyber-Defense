@@ -67,9 +67,10 @@ def get_agent(agent_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
 
 
 @router.get("/ai/tools")
-def list_tools(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 100, cursor: str | None = None):
+def list_tools(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 100, cursor: str | None = None,
+               status: str | None = Query(None, max_length=20)):
     ctx.require("tenant.read")
-    return paginate(ctx.conn, "SELECT * FROM ai_tools WHERE true", {}, limit, cursor)
+    return paginate(ctx.conn, "SELECT * FROM ai_tools WHERE (CAST(:s AS text) IS NULL OR status = :s)", {"s": status}, limit, cursor)
 
 
 @router.get("/ai/tools/{external_id}/versions")

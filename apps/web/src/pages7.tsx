@@ -1,5 +1,5 @@
 import type React from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Me } from "./App";
 import { api } from "./api";
 import { Async, KV, Label, Page, State, Table, short, useAction, useFetch, useSession, when } from "./ui";
@@ -588,11 +588,37 @@ function Reviews({ me }: { me: Me }) {
   );
 }
 
+// A filtered list read page by page from the server: the filter is applied to every record, not to the rows already loaded.
+function usePaged(path: string) {
+  const first = useFetch(path);
+  const [more, setMore] = useState<any[]>([]);
+  const [cursor, setCursor] = useState<string | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setMore([]); setCursor(undefined); }, [path]);
+  const next: string | null = cursor === undefined ? first.data?.next_cursor ?? null : cursor;
+  const load = async () => {
+    if (!next) return;
+    setBusy(true);
+    try { const d = await api(`${path}&cursor=${encodeURIComponent(next)}`); setMore((m) => [...m, ...d.items]); setCursor(d.next_cursor ?? null); } finally { setBusy(false); }
+  };
+  return { first, more, next, load, busy };
+}
+
+function More({ p, shown, what }: { p: ReturnType<typeof usePaged>; shown: number; what: string }) {
+  return (
+    <p className="muted small" aria-live="polite" data-testid={`more-${what}`}>
+      {shown} {what} shown{p.next ? "; more match." : "; no more match."} {p.next && <button disabled={p.busy} onClick={p.load}>Load more</button>}
+    </p>
+  );
+}
+
 function Inventory() {
-  const agents = useFetch("/ai/assets?limit=50");
-  const tools = useFetch("/ai/tools?limit=100");
   const [status, setStatus] = useSession("ai.inv.status", "");
   const [approval, setApproval] = useSession("ai.inv.approval", "");
+  const [toolStatus, setToolStatus] = useSession("ai.inv.tool", "");
+  const agents = usePaged(`/ai/assets?limit=50${status ? `&status=${status}` : ""}${approval ? `&approval_state=${approval}` : ""}`);
+  const tools = usePaged(`/ai/tools?limit=50${toolStatus ? `&status=${toolStatus}` : ""}`);
+  const filtered = !!(status || approval);
   return (
     <>
       <h2>Agents</h2>
@@ -601,28 +627,35 @@ function Inventory() {
           <option value="">Any</option><option value="active">active</option><option value="suspended">suspended</option><option value="retired">retired</option></select></label>
         <label>Approval <select data-testid="inv-approval" value={approval} onChange={(e) => setApproval(e.target.value)}>
           <option value="">Any</option><option value="approved">approved</option><option value="pending">pending</option><option value="revoked">revoked</option></select></label>
-        <span className="muted small">Filters apply to the 50 agents loaded.</span>
+        <span className="muted small">Filters are applied to every registered agent, 50 at a time.</span>
       </div>
-      <Async q={agents} empty="No AI agent is registered.">{(d) => (
-        <Table caption="AI agents" rows={d.items.filter((r: any) => (!status || r.status === status) && (!approval || r.approval_state === approval))} cols={[
-          { h: "Agent", r: (r: any) => <>{r.name} <code>{r.external_id}</code> <Label v={r.data_label} /></> },
-          { h: "Owner", r: (r: any) => r.owner ?? "—" },
-          { h: "Runs on", r: (r: any) => <a href={`#/assets/${r.asset_id}`}>{r.asset_name}</a> },
-          { h: "Model", r: (r: any) => [r.model_provider, r.model_name, r.model_version].filter(Boolean).join(" / ") || "—" },
-          { h: "Status", r: (r: any) => <><State v={r.status} /> <State v={r.approval_state} /></> },
-          { h: "Last event", r: (r: any) => r.last_seen_at ? when(r.last_seen_at) : "Never reported" },
-        ]} />
+      <Async q={agents.first} empty={filtered ? "No registered agent matches these filters." : "No AI agent is registered."}>{(d) => (
+        <>
+          <Table caption="AI agents" rows={[...d.items, ...agents.more]} cols={[
+            { h: "Agent", r: (r: any) => <>{r.name} <code>{r.external_id}</code> <Label v={r.data_label} /></> },
+            { h: "Owner", r: (r: any) => r.owner ?? "—" },
+            { h: "Runs on", r: (r: any) => <a href={`#/assets/${r.asset_id}`}>{r.asset_name}</a> },
+            { h: "Model", r: (r: any) => [r.model_provider, r.model_name, r.model_version].filter(Boolean).join(" / ") || "—" },
+            { h: "Status", r: (r: any) => <><State v={r.status} /> <State v={r.approval_state} /></> },
+            { h: "Last event", r: (r: any) => r.last_seen_at ? when(r.last_seen_at) : "Never reported" },
+          ]} />
+          <More p={agents} shown={d.items.length + agents.more.length} what="agents" />
+        </>
       )}</Async>
       <h2>Tools</h2>
       <p className="muted small">A tool version can be used only while it is approved and the manifest digest reported with a request matches the registered one.</p>
-      <Async q={tools} empty="No tool is registered.">{(d) => (
-        <Table caption="AI tools" rows={d.items} cols={[
+      <div className="filters">
+        <label>Tool status <select data-testid="inv-tool-status" value={toolStatus} onChange={(e) => setToolStatus(e.target.value)}>
+          <option value="">Any</option><option value="approved">approved</option><option value="pending">pending</option><option value="suspended">suspended</option></select></label>
+      </div>
+      <Async q={tools.first} empty={toolStatus ? "No registered tool version has this status." : "No tool is registered."}>{(d) => (
+        <><Table caption="AI tools" rows={[...d.items, ...tools.more]} cols={[
           { h: "Tool", r: (r: any) => <>{r.name} <code>{r.external_id}</code></> },
           { h: "Version", r: (r: any) => r.tool_version },
           { h: "Actions", r: (r: any) => r.actions.join(", ") },
           { h: "Manifest", r: (r: any) => <code title={r.manifest_sha256}>{short(r.manifest_sha256, 12)}</code> },
           { h: "Status", r: (r: any) => <State v={r.status} /> },
-        ]} />
+        ]} /><More p={tools} shown={d.items.length + tools.more.length} what="tool versions" /></>
       )}</Async>
     </>
   );

@@ -488,6 +488,12 @@ try {
   await page.reload();
   await page.getByRole("tab", { name: "AI inventory" }).and(page.locator('[aria-selected="true"]')).waitFor();
   await page.getByTestId("inv-approval").waitFor();
+  // The filters are answered by the server for every record: a status no agent has says so instead of showing an empty table.
+  await page.getByTestId("more-agents").getByText(/agents shown; no more match/).waitFor();
+  await page.getByTestId("inv-status").selectOption("retired");
+  await page.getByText("No registered agent matches these filters.").waitFor();
+  await page.getByTestId("inv-status").selectOption("");
+  await page.getByTestId("more-agents").waitFor();
   // Narrow screen: each of the twelve views fits a 390 px wide page; wide tables scroll inside their own frame.
   await page.setViewportSize({ width: 390, height: 844 });
   for (const v of AI_VIEWS) {
