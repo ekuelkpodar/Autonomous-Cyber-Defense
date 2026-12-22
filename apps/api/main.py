@@ -53,6 +53,48 @@ def error_body(request: Request, code: str, message: str, details=None) -> dict:
                       "request_id": getattr(request.state, "request_id", None), "details": details}}
 
 
+class BodyLimit:
+    """Stops reading a request body at the limit, whatever length it declared or did not declare. A body sent in pieces
+    carries no Content-Length, so the check on that header alone let it be read whole."""
+
+    def __init__(self, app, limit: int):
+        self.app, self.limit = app, limit
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        seen, over, started = 0, False, False
+
+        async def limited():
+            nonlocal seen, over
+            message = await receive()
+            if message["type"] == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > self.limit:
+                    over = True
+                    return {"type": "http.disconnect"}       # the handler gets no more of it
+            return message
+
+        async def guarded(message):
+            nonlocal started
+            if over and not started:                         # whatever the handler made of the cut-off body is not sent
+                return
+            started = started or message["type"] == "http.response.start"
+            await send(message)
+
+        try:
+            await self.app(scope, limited, guarded)
+        except Exception:
+            if not over or started:
+                raise
+        if over and not started:
+            body = json.dumps({"error": {"code": "payload_too_large", "message": "Request body is too large.",
+                                         "request_id": scope.get("state", {}).get("request_id"), "details": None}}).encode()
+            await send({"type": "http.response.start", "status": 413,
+                        "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+            await send({"type": "http.response.body", "body": body})
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(title="Autonomous Cybersecurity Intelligence Platform (MVP)", version="0.1.0",
@@ -60,6 +102,7 @@ def create_app() -> FastAPI:
     app.add_middleware(CORSMiddleware, allow_origins=[o for o in settings.cors_origins.split(",") if o],
                        allow_methods=["GET", "POST", "PATCH"], allow_headers=["authorization", "content-type"],
                        allow_credentials=False)
+    app.add_middleware(BodyLimit, limit=settings.max_request_bytes)
     hits: dict[str, deque] = defaultdict(deque)
     lock = threading.Lock()
     swept = [time.monotonic()]

@@ -93,6 +93,8 @@ def list_specialists(ctx: Ctx = Depends(get_ctx, scope="function")):
 def run_specialist(specialist_id: str, body: dict, ctx: Ctx = Depends(get_ctx, scope="function")):
     """Run one read-only specialist with its own typed input. The result is a suggestion and approves nothing."""
     ctx.require("ai.propose")
+    if specialist_id == "independent_verification":
+        ctx.require("audit.read")          # it reports the audit chain's verdict, which GET /audit/verify keeps to this permission
     return _run(specialists.run, ctx.conn, ctx.tenant_id, ctx.user_id, specialist_id[:64], body)
 
 

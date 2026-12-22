@@ -217,3 +217,59 @@ def test_batched_inventory_import_leaves_the_same_records_and_reasons_whatever_t
     again = state(tenant_b)
     assert [(x["external_id"], x["name"]) for x in again["assets"]] == [(x["external_id"], x["name"]) for x in b["assets"]]
     assert again["links"] == b["links"] and again["components"] == b["components"] and again["ids"] == b["ids"]
+
+
+def test_a_worker_that_lost_its_lease_changes_nothing_and_a_message_whose_handler_never_returns_is_closed(tenant_a, engines):
+    import workers.outbox as w
+    _, app = engines
+    ran: list[str] = []
+
+    def state(topic):
+        with tenant_a.conn() as c:
+            return rows(c, "SELECT status, attempts, lease_owner, last_error FROM outbox WHERE topic = :t", t=topic)[0]
+
+    # 1. A message another worker took over (this one's batch ran past the lease) is left to that worker.
+    with tenant_a.conn() as c:
+        enqueue(c, tenant_a.id, "test.taken")
+
+    with app.begin() as conn:
+        claimed = rows(conn, "SELECT * FROM claim_outbox('worker-a', 50, 60)")
+    mine = next(m for m in claimed if m["topic"] == "test.taken")
+    with tenant_a.conn() as c:                                   # the lease ran out and worker-b claimed it
+        c.exec_driver_sql("UPDATE outbox SET lease_owner = 'worker-b' WHERE id = %s", (mine["id"],))
+        c.exec_driver_sql("UPDATE outbox SET status = 'pending', lease_owner = NULL, lease_until = NULL WHERE lease_owner = 'worker-a'")
+    w._record_failure(app, tenant_a.id, mine, RuntimeError("late failure of the worker that lost it"), "worker-a")
+    assert (state("test.taken")["status"], state("test.taken")["lease_owner"], state("test.taken")["last_error"]) == ("processing", "worker-b", None)
+    with tenant_a.conn() as c:                                   # worker-b finished it; a late failure of worker-a must not reopen it
+        c.exec_driver_sql("UPDATE outbox SET status = 'done', lease_owner = NULL WHERE id = %s", (mine["id"],))
+    w._record_failure(app, tenant_a.id, mine, RuntimeError("later still"), "worker-a")
+    assert state("test.taken")["status"] == "done"
+
+    # 2. A message claimed again and again because its handler never came back is closed, not run for ever.
+    with tenant_a.conn() as c:
+        enqueue(c, tenant_a.id, "test.never-returns")
+        c.exec_driver_sql("UPDATE outbox SET attempts = %s WHERE topic = 'test.never-returns'", (MAX_ATTEMPTS,))
+    run_once(app, handlers={**HANDLERS, "test.never-returns": lambda c, t, p: ran.append("ran")})
+    assert ran == [] and state("test.never-returns")["status"] == "dead"
+    assert "never returned" in state("test.never-returns")["last_error"]
+
+    # 3. A database error is stored by its class only: its text would carry the statement's values.
+    def breaks(conn, tenant_id, payload):
+        conn.exec_driver_sql("SELECT 1 / (CASE WHEN %s = 'secret-value-in-a-parameter' THEN 0 ELSE 1 END)", ("secret-value-in-a-parameter",))
+
+    with tenant_a.conn() as c:
+        enqueue(c, tenant_a.id, "test.db-error")
+    run_once(app, handlers={**HANDLERS, "test.db-error": breaks})
+    err = state("test.db-error")["last_error"]
+    assert err in ("DataError", "DBAPIError", "OperationalError") and "secret" not in err
+
+    # 4. A long handler's lease is taken afresh when its turn comes, for as long as that kind of work may take.
+    seen = {}
+
+    def long(conn, tenant_id, payload):
+        seen["left"] = scalar(conn, "SELECT extract(epoch FROM lease_until - now()) FROM outbox WHERE topic = 'semantic.validate' AND status = 'processing'")
+
+    with tenant_a.conn() as c:
+        enqueue(c, tenant_a.id, "semantic.validate", {"validation_id": "00000000-0000-0000-0000-000000000000"})
+    run_once(app, handlers={**HANDLERS, "semantic.validate": long})
+    assert seen["left"] > w.LEASE_SECONDS * 5

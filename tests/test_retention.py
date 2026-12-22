@@ -238,3 +238,38 @@ def test_worker_schedules_retention_once_a_day_per_tenant(tenant_a, tenant_b, en
     assert pending(tenant_a) == 0
     assert schedule_retention(engines[1], interval_seconds=0) >= 1 and pending(tenant_a) == 1      # the interval has passed
     assert get_settings().retention_schedule == "off"                                      # the worker schedules nothing unless told to
+
+
+def test_a_legal_hold_waits_for_a_run_that_is_deleting_and_the_next_run_sees_it(tenant_a):
+    """Without the lock a hold was confirmed ("the job deletes nothing") while a run that had started went on deleting."""
+    import threading
+
+    from packages.core.db import tenant_conn
+    from packages.core.retention import set_legal_hold
+    tenant_a.seed()
+    with tenant_a.conn() as c:
+        set_settings(c, tenant_a.id, None, {"events_days": 30})
+    _age(tenant_a, 400)
+    placed = threading.Event()
+
+    def hold():
+        with tenant_conn(tenant_a.app, tenant_a.id) as c:
+            set_legal_hold(c, tenant_a.id, None, True, "litigation hold placed during a run (test)")
+        placed.set()
+
+    t = threading.Thread(target=hold)
+    with tenant_conn(tenant_a.app, tenant_a.id) as c:
+        report = run_retention(c, tenant_a.id, apply=True)                   # the run's transaction is still open
+        assert report["applied"] and report["kinds"]["events"]["deleted"] > 0
+        t.start()
+        assert not placed.wait(1.0)                                         # the hold is not confirmed while the run goes on
+    t.join(10)
+    assert placed.is_set()
+    with tenant_a.conn() as c:                                              # and the next run deletes nothing
+        again = run_retention(c, tenant_a.id, apply=True)
+    assert again["legal_hold"] is True and again["applied"] is False
+    # A dry run takes no lock: a preview never makes a hold wait.
+    with tenant_conn(tenant_a.app, tenant_a.id) as c:
+        run_retention(c, tenant_a.id, apply=False)
+        with tenant_conn(tenant_a.app, tenant_a.id) as c2:
+            set_legal_hold(c2, tenant_a.id, None, False, "released while a preview was open (test)")

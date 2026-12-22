@@ -286,6 +286,19 @@ def test_an_answer_shows_the_facts_that_were_checked(tenant_a):
         assert {f["record"] for f in claim["checked_facts"]} == set(claim["citations"])
 
 
+def test_the_same_rule_or_advisory_on_another_asset_is_not_a_conflicting_record():
+    from packages.agents import gateway
+    a = {"id": "alert:1", "kind": "alert", "data": {"rule_id": "kev-finding", "asset": "demo-web-01", "status": "open"}}
+    b = {"id": "alert:2", "kind": "alert", "data": {"rule_id": "kev-finding", "asset": "demo-db-01", "status": "closed"}}
+    same = {"id": "alert:3", "kind": "alert", "data": {"rule_id": "kev-finding", "asset": "demo-web-01", "status": "closed"}}
+    digest = gateway.evidence_view(a["id"], a["kind"], a["data"])["digest"]
+    out = AgentOutput(summary="s", output_schema_version=OUTPUT_SCHEMA_VERSION, claims=[{
+        "text": "The kev-finding alert on demo-web-01 is open.", "evidence_ids": ["alert:1"],
+        "assertions": [{"evidence_id": "alert:1", "field": "status", "value": "open", "record_digest": digest}]}])
+    assert retrieval.conflicts_of(out, [a, b]) == []
+    assert [c["other_record"] for c in retrieval.conflicts_of(out, [a, b, same])] == ["alert:3"]
+
+
 def test_retrieved_records_that_disagree_with_a_stated_fact_are_flagged_not_resolved():
     from packages.agents import gateway
     a = {"id": "finding:1", "kind": "finding", "data": {"vulnerability": "CVE-2099-00001", "status": "open"}}

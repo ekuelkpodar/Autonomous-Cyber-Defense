@@ -31,7 +31,7 @@ export); database credentials; shared reference data integrity.
 | Stale privilege after role change or revocation (E) | Role read from DB each request; token version bump on role change or revoke | `test_t19_role_change_and_token_revocation` |
 | Privilege escalation across roles (E) | `authorize(role, permission)` default deny on every route; denials audited | `test_roles_are_enforced_and_denials_audited` |
 | Object enumeration across tenants (I) | RLS makes other tenants' rows invisible; uniform 404 | `test_t04_tenant_b_cannot_read_tenant_a_objects` |
-| Oversized or abusive requests (D) | Body size limit, per-credential rate limit, bounded page sizes and batch sizes | Partly: limits exist; no load test |
+| Oversized or abusive requests (D) | Body size limit counted as the body is read (also without a declared length), a rate limit per minute, bounded page sizes and batch sizes | Partly. The rate limit is keyed on the end of the `Authorization` header as sent, before it is checked (by address on the signed intake and when there is no header): a caller that sends a new header value each time is not limited by it. It protects against one client's runaway loop, not against a deliberate flood; that needs a limit in front of the service. No load test |
 | Development login reachable in production (S) | Startup refusal and 404 in production mode | `test_production_refuses_dev_defaults` |
 | XSS via imported text (T/I) | React escapes all rendered values; no `dangerouslySetInnerHTML`; `nosniff` header | Not verified by a dedicated test; no CSP header yet |
 

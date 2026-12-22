@@ -26,7 +26,7 @@ from packages.core.db import rows
 from packages.network_science import snapshot
 
 RETRIEVAL_VERSION = "lexical-1"
-CLAIM_CHECK_VERSION = "structured-1"   # field-level check of stated facts, on top of the lexical one
+CLAIM_CHECK_VERSION = "structured-2"   # field-level check of stated facts, on top of the lexical one
 MAX_TERMS = 12
 PER_SOURCE = 50          # candidates read per record kind, newest first
 MAX_PASSAGES = 8
@@ -134,6 +134,9 @@ KIND_ORDER = {k: i for i, k in enumerate(("incident", "alert", "finding", "asset
                                           "evidence", "event"))}
 OWN_ID = {"asset": "external_id", "alert": "rule_id", "finding": "vulnerability", "control": "control_ref",
           "obligation": "obligation_ref"}   # the field that names the record itself
+# An alert is one rule on one asset and a finding one advisory on one asset: two of them on different assets are not
+# records of the same thing, and their differing status is not a conflict (since claim check structured-2).
+ALSO_NAMES = {"alert": "asset", "finding": "asset"}
 
 
 def select(found: list[dict[str, Any]], limit: int = MAX_PASSAGES) -> list[dict[str, Any]]:
@@ -203,7 +206,9 @@ def retrieve(conn: Connection, question: str) -> dict[str, Any]:
     terms = terms_of(question)
     if not terms:
         return {"terms": [], "unmatched_terms": [], "passages": [], "candidates_limited": []}
-    patterns = [f"%{t}%" for t in terms]
+    # "_" is one of the characters a term may hold and is LIKE's any-character sign: escape it, or "web_01" also matches
+    # "web-01" and "webx01" and fills the candidate limit with them.
+    patterns = ["%" + t.replace("_", "\\_") + "%" for t in terms]
     found: list[dict[str, Any]] = []
     limited: list[str] = []
     seen: set[tuple[str, Any]] = set()
@@ -319,7 +324,12 @@ def conflicts_of(output: AgentOutput, passages: list[dict[str, Any]]) -> list[di
             own = OWN_ID.get(mine["kind"]) if mine else None
             if not own or a.field == own or own not in mine["data"]:
                 continue
+            also = ALSO_NAMES.get(mine["kind"])
+            if a.field == also:
+                continue
             for other in passages:
+                if also and also in mine["data"] and also in other["data"] and other["data"][also] != mine["data"][also]:
+                    continue
                 if (other["id"] != mine["id"] and other["kind"] == mine["kind"] and other["data"].get(own) == mine["data"][own]
                         and a.field in other["data"] and str(other["data"][a.field]) != str(a.value)):
                     out.append({"claim": i, "field": a.field, "stated": a.value, "cited": mine["id"], "other_record": other["id"],

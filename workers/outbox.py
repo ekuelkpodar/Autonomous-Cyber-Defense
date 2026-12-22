@@ -13,7 +13,7 @@ from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy import Connection, Engine
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from packages.connectors.ingest import match_findings
 from packages.core import telemetry
@@ -29,6 +29,9 @@ from packages.semantic import jobs as semantic_jobs
 log = logging.getLogger("acip.worker")
 MAX_ATTEMPTS = 5
 LEASE_SECONDS = 60
+# A handler that is meant to run long gets a lease to match when its turn comes, so a second worker does not start
+# the same message while the first is still on it. Everything else keeps the short lease.
+LONG_LEASE_SECONDS = {"semantic.validate": 600, "graph.project": 1800, "retention.run": 600, "findings.match": 600}
 
 def rematch(conn: Connection, tenant_id: str) -> None:
     """Reference data changed outside a request (offline import): re-match, then refresh what depends on it."""
@@ -84,15 +87,21 @@ HANDLERS: dict[str, Handler] = {
 
 _FAIL_SQL = """UPDATE outbox SET status = :st, last_error = :err, lease_owner = NULL, lease_until = NULL,
                  updated_at = now(), processed_at = CASE WHEN :st = 'done' THEN now() ELSE processed_at END,
-                 available_at = now() + make_interval(secs => :backoff) WHERE id = :i"""
+                 available_at = now() + make_interval(secs => :backoff)
+               WHERE id = :i AND status = 'processing' AND lease_owner = :w"""
+# Only the worker that holds the message may record its failure: one that lost its lease must not put a message another
+# worker has finished back in the queue, or mark it dead.
+_RENEW_SQL = """UPDATE outbox SET lease_until = now() + make_interval(secs => :s), updated_at = now()
+                WHERE id = :i AND status = 'processing' AND lease_owner = :w RETURNING id"""
 
 
-def _record_failure(engine: Engine, tenant_id: str, msg: dict[str, Any], error: Exception) -> None:
+def _record_failure(engine: Engine, tenant_id: str, msg: dict[str, Any], error: Exception, worker_id: str) -> None:
     """Back to pending with backoff, or dead after the last attempt. If the same work was queued
     again while this message was being processed, that newer message will do it: this one is
     closed as superseded instead of colliding with it (one pending message per dedup key)."""
-    err = f"{type(error).__name__}: {error}"[:450]
-    params = {"err": err, "backoff": min(2 ** msg["attempts"], 300), "i": msg["id"]}
+    # A database error's text carries the statement and its values: keep the class only, as logs and traces do.
+    err = type(error).__name__ if isinstance(error, SQLAlchemyError) else f"{type(error).__name__}: {error}"[:450]
+    params = {"err": err, "backoff": min(2 ** msg["attempts"], 300), "i": msg["id"], "w": worker_id}
     if msg["attempts"] >= MAX_ATTEMPTS:
         with tenant_conn(engine, tenant_id) as conn:
             execute(conn, _FAIL_SQL, st="dead", **params)
@@ -121,6 +130,17 @@ def run_once(engine: Engine, worker_id: str | None = None, limit: int = 20,
         # A topic nobody handles is reported under one label, so a bad message cannot create series.
         label = topic if topic in handlers else "unknown"
         try:
+            # Its turn has come: take the lease again from now. If it is no longer this worker's (the batch before it ran
+            # past the lease and another worker took the message), leave it to that worker.
+            with tenant_conn(engine, tenant_id) as conn:
+                mine = scalar(conn, _RENEW_SQL, s=LONG_LEASE_SECONDS.get(topic, LEASE_SECONDS), i=msg["id"], w=worker_id)
+            if mine is None:
+                telemetry.count("acip.outbox.messages", topic=label, outcome="lease_lost")
+                continue
+            if msg["attempts"] > MAX_ATTEMPTS:
+                # Claimed more often than it may be tried: its handler never came back (the process died or was killed
+                # each time). Close it instead of letting it take a place in every batch for ever.
+                raise RuntimeError("claimed more often than it may be tried; the handler never returned")
             # Continues the trace of whatever queued the message, when that was recorded.
             with telemetry.span(f"outbox {label}", kind="consumer", traceparent=msg.get("trace_context"), topic=label, **{
                     "acip.tenant_id": tenant_id, "acip.outbox.message_id": str(msg["id"]),
@@ -144,7 +164,7 @@ def run_once(engine: Engine, worker_id: str | None = None, limit: int = 20,
         except Exception as e:  # noqa: BLE001 - failure is recorded and retried with backoff
             log.warning("outbox message %s failed (attempt %s): %s", msg["id"], msg["attempts"], type(e).__name__)
             telemetry.count("acip.outbox.messages", topic=label, outcome="dead" if msg["attempts"] >= MAX_ATTEMPTS else "retry")
-            _record_failure(engine, tenant_id, msg, e)
+            _record_failure(engine, tenant_id, msg, e, worker_id)
         telemetry.record("acip.outbox.handler.duration", (time.perf_counter() - started) * 1000, topic=label)
     return done
 

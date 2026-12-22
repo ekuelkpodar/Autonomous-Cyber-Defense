@@ -34,7 +34,9 @@ def test_every_available_specialist_runs_its_handler_and_writes_nothing_but_one_
     inputs = {"incident_timelines": {"alert_id": alert_id}, "simulation": {"scenario": {"kind": "paused_agent", "ref": agent_ref}}}
     ran = 0
     for sid in EXPECTED:
-        r = tenant_a.post(f"/ai/specialists/{sid}/run", inputs.get(sid, {}), role="analyst")
+        # The audit chain's verdict is kept to those who may read the audit log, here as on GET /audit/verify.
+        role = "tenant_admin" if sid == "independent_verification" else "analyst"
+        r = tenant_a.post(f"/ai/specialists/{sid}/run", inputs.get(sid, {}), role=role)
         if sid in UNAVAILABLE:
             assert r.status_code == 409 and r.json()["error"]["code"] == "specialist_unavailable", sid
             continue
@@ -58,6 +60,7 @@ def test_every_available_specialist_runs_its_handler_and_writes_nothing_but_one_
 def test_scope_roles_and_inputs_are_bounded(tenant_a):
     tenant_a.seed()
     assert tenant_a.post("/ai/specialists/governance_checks/run", {}, role="viewer").status_code == 403
+    assert tenant_a.post("/ai/specialists/independent_verification/run", {}, role="analyst").status_code == 403
     assert tenant_a.post("/ai/specialists/no_such/run", {}, role="analyst").status_code == 404
     for sid, body in (("governance_checks", {"tenant_id": "x"}), ("ai_event_analysis", {"hours": 100000}),
                       ("incident_timelines", {"alert_id": "1; DROP TABLE alerts"}), ("vulnerability_prioritization", {"top": 5000}),

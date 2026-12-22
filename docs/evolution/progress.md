@@ -866,3 +866,41 @@ Known and left:
 - Imports: `/imports/assets` and `/imports/sbom` do their database work on the event loop and the inventory sections
   have no item limit; the body limit trusts `Content-Length` except on the signed intake; an evidence file is written
   before its row.
+
+## 60. Independent reviews of sign-in and isolation, the worker and detection, retrieval and specialists (2026-12-22)
+
+Found sound: no path across tenants, no query built from input or model output, tokens re-checked on every request,
+every policy has both USING and WITH CHECK, self-approval is refused by user id in every flow, R3/R4 always denied,
+182 handlers scanned and the six without a permission check are intentionally so.
+
+Fixed, each with a test:
+- Worker: a batch of 20 shared one 60-second lease, so a slow first message let a second worker run the rest at the
+  same time, and a worker that had lost its lease could put a finished message back in the queue or mark it dead.
+  The lease is now taken afresh when a message's turn comes (longer for work that is meant to run long: validation
+  steps, projections, retention, re-matching), a message taken over is left alone, and only the holder records a failure.
+- Worker: a message whose handler never returns (the process dies each time) was claimed for ever and sat in every
+  batch. It is closed after the allowed attempts.
+- Worker: a database error was stored with its statement's values; now by class only.
+- Request bodies are counted as they are read, so a body sent in pieces without a length is cut off at the limit on
+  every route (before: only where the length was declared, and on the signed intake).
+- Retrieval: two alerts of one rule, or two findings of one advisory, on different assets were flagged as conflicting
+  records. They are not the same thing (claim check `structured-2`). `_` in a search term was a LIKE wildcard.
+- The verification specialist gave the audit chain's verdict to a role that may not read the audit log.
+- Events of one import are evaluated in the order observed, so which event an alert shows no longer depends on row order.
+- A legal hold placed during a deleting run: test added for the fix of entry 59.
+
+Known and left (each is a design choice, or cannot be shown here):
+- Sign-in: there is only the development sign-in; a deployment that does not set `ACIP_ENV=production` accepts it.
+  In production nothing issues a token until OIDC exists. The rate limit can be sidestepped (threat model updated).
+- Plans: a wrong digest sent with an approval moves the plan to INVALID for good; the author's role is not looked at
+  again at approval; one tenant's reference-data sync refreshes shared rows but re-matches only that tenant.
+- Worker: an enqueue that coincides with a pending message being claimed before the enqueuer commits is not seen
+  until the next change; retention scheduling can skip a day after a crash between two steps.
+- Detection: an alert update writes no audit entry; a later, lower-severity event of the same control and day lowers
+  the alert; a burst longer than a day has its alert rewritten from the last day's events; two workers on one asset's
+  events can raise two alerts until a later import merges them.
+- Retrieval: a claim's sentence is not bound by its checked facts beyond naming one value of the record, and
+  `uncertainties` are passed on unchecked; safe only while the mock provider writes them. A record's own identifier
+  is put into the sentence as it is. Terms beyond twelve are dropped without saying so. Incidents, controls,
+  obligations and evidence are word-matched without a window. Eight assets with long identifiers exceed the token budget.
+- Specialists: the time budget is measured, not enforced.

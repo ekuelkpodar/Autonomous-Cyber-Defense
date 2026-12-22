@@ -97,7 +97,9 @@ def detect_events(conn: Connection, tenant_id: str, import_job_id: str) -> dict[
     """Evaluate event rules for what one import job touched. Episodes are recomputed from the
     database, so late-arriving events are included and never silently dropped."""
     out = {"created": 0, "updated": 0, "unchanged": 0, "suppressed": 0}
-    evs = rows(conn, "SELECT * FROM events WHERE import_job_id = :j", j=import_job_id)
+    # In the order they were observed: when two events of one import update the same alert, the later one is what the
+    # alert shows, whatever order the rows come back in.
+    evs = rows(conn, "SELECT * FROM events WHERE import_job_id = :j ORDER BY observed_at, id", j=import_job_id)
     touched: dict[str, list[Any]] = {}
     changed: set[str] = set()
     for e in evs:
