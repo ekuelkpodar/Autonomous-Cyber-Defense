@@ -324,9 +324,13 @@ def _alert(conn: Connection, tenant_id: str, agent: dict[str, Any], p: ProposalI
 
 
 def evaluate(conn: Connection, tenant_id: str, actor_id: str | None, mode: str, p: ProposalIn,
-             now: datetime | None = None) -> dict[str, Any]:
+             now: datetime | None = None, machine_id: str | None = None, signature_sha256: str | None = None) -> dict[str, Any]:
     """Decide one proposed action and record the decision. In LOCAL_ENFORCE an ALLOW also runs the fixture tool,
-    once per request, in the same transaction as the decision and its audit entry."""
+    once per request, in the same transaction as the decision and its audit entry.
+
+    ``machine_id`` and ``signature_sha256`` name the machine credential whose key signed the request, when no person
+    sent it (``packages/aigov/machine.py``). They are recorded; the decision itself does not read them."""
+    requester = actor_id or machine_id
     if mode not in ("SHADOW", "LOCAL_ENFORCE"):
         raise AiError(409, "gateway_observe_only", "The AI gateway is in OBSERVE mode: proposals are not evaluated. "
                       "Set ACIP_AI_GATEWAY_MODE to SHADOW or LOCAL_ENFORCE to evaluate them.")
@@ -357,23 +361,27 @@ def evaluate(conn: Connection, tenant_id: str, actor_id: str | None, mode: str, 
     execute(conn, """
         INSERT INTO ai_decisions (id, tenant_id, request_id, request_digest, run_ref, agent_id, agent_ref, tool_ref, tool_version, action,
             resource_ref, destination_ref, delegation_ref, task_ref, outcome, reason_codes, facts, obligations, policy_version,
-            mode, decided_at, expires_at, review_id, requested_by, alert_id)
+            mode, decided_at, expires_at, review_id, requested_by, alert_id, machine_credential_id, request_signature_sha256)
         VALUES (:id, :t, :rid, :dg, :run, :aid, :ar, :tool, :tv, :act, :res, :dest, :dl, :task, :o, CAST(:rc AS jsonb), CAST(:f AS jsonb),
-            CAST(:ob AS jsonb), :pv, :m, :now, :exp, :rev, :by, :al)""",
+            CAST(:ob AS jsonb), :pv, :m, :now, :exp, :rev, :by, :al, :mc, :sig)""",
+        mc=machine_id, sig=signature_sha256 if machine_id else None,
         id=decision_id, al=alert_id, t=tenant_id, rid=p.request_id, dg=ctx["digest"], run=p.run_id,
         aid=agent["id"] if agent else None, ar=p.agent_ref,
         tool=p.tool_ref, tv=p.tool_version, act=p.action, res=p.resource_ref, dest=p.destination_ref, dl=p.delegation_ref,
         task=p.task_ref, o=outcome, rc=jdump(codes), f=jdump(out.effective), ob=jdump(list(out.obligations)),
         pv=D.AI_POLICY_VERSION, m=mode, now=now, exp=now + DECISION_TTL, rev=ctx["review_id"], by=actor_id)
-    audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.decision", object_type="ai_decision", object_id=decision_id,
-          decision="allow" if outcome == "ALLOW" else "deny", reason=f"{outcome} {','.join(codes)} ({mode})",
+    audit(conn, tenant_id=tenant_id, actor_id=requester, action="ai.decision", object_type="ai_decision", object_id=decision_id,
+          decision="allow" if outcome == "ALLOW" else "deny",
+          reason=f"{outcome} {','.join(codes)} ({mode})" + ("; request signed with a registered machine key" if machine_id else ""),
           policy_version=D.AI_POLICY_VERSION, evidence_refs=list(p.evidence_refs))
     telemetry.count("acip.policy.decisions", kind="ai_action", outcome=outcome.lower(), rule=codes[0])
     review = None
-    if outcome == "REQUIRE_REVIEW" and actor_id:
+    # A review asked for by a machine carries the credential's id as its requester. No person has that id, so any
+    # reviewer may decide it; a person's own request still cannot be decided by that person.
+    if outcome == "REQUIRE_REVIEW" and requester:
         review = one(conn, """INSERT INTO ai_reviews (tenant_id, decision_id, request_digest, policy_version, requested_by, expires_at)
                               VALUES (:t, :d, :dg, :pv, :by, :x) RETURNING id, status, expires_at, version""",
-                     t=tenant_id, d=decision_id, dg=ctx["digest"], pv=D.AI_POLICY_VERSION, by=actor_id, x=now + REVIEW_TTL)
+                     t=tenant_id, d=decision_id, dg=ctx["digest"], pv=D.AI_POLICY_VERSION, by=requester, x=now + REVIEW_TTL)
     if mode == "LOCAL_ENFORCE" and outcome == "ALLOW" and done is None:
         kind, summary = FIXTURE_TOOLS.get(p.action, ("no_fixture_tool", "No demo tool exists for this action; nothing was done."))
         effect = one(conn, """INSERT INTO ai_fixture_effects (tenant_id, decision_id, request_id, kind, summary, observed_at)

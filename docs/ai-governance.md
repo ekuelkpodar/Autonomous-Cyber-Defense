@@ -120,6 +120,7 @@ signs the batch with a registered machine key (owner decision D-13, see "Machine
 | `POST /ai/inventory`, `POST /ai/delegations/{id}/revoke` | `ai.inventory.write` | analyst, tenant_admin |
 | `POST /ai/events/batches` | `events.import` | analyst, tenant_admin |
 | `POST /ai/events/signed-batches` | `ai.events.import_signed` | no person; only a registered machine key, role `machine_collector` |
+| `POST /ai/decisions/signed` | `ai.propose_signed` | no person; only a registered agent runtime key, role `machine_agent_runtime` |
 | `GET /machine-credentials`, `GET /ai/events/signed-batches` | `tenant.read` | all |
 | `POST /machine-credentials`, `POST /machine-credentials/{id}/revoke` | `machine_credential.manage` | tenant_admin |
 | `POST /ai/decisions` | `ai.propose` | analyst, tenant_admin |
@@ -183,9 +184,37 @@ Owner decision D-13 (2026-12-21): a collector has its own credential and role, a
   forgets a key; that is older than this feature and not changed here.
 - These points came from an independent review of the feature on 2026-12-22, which found no way around the
   signature, no effect across tenants and no replay that stores anything.
-- Not built: a machine credential for `POST /ai/decisions` (an agent runtime still asks as a platform user), key
-  rotation other than revoking and registering a new key, an expiry date on a key, a rate limit per credential, and
-  refusing unsigned batches for a tenant. Each needs an owner decision. The clock window is my default.
+- Not built: key rotation other than revoking and registering a new key, an expiry date on a key, a rate limit per
+  credential, and refusing unsigned batches for a tenant. Each needs an owner decision. The clock window is my default.
+
+### Machine credentials for agent runtimes
+
+Owner decision of 2026-12-22: an agent runtime can ask for a decision with its own key instead of a person's sign-in.
+
+- A tenant administrator registers the runtime's Ed25519 public key with kind `agent_runtime` and the reference of
+  the one agent it is for. The agent must be in the inventory. Role `machine_agent_runtime`, which holds one
+  permission (`ai.propose_signed`) and which no person can hold.
+- The runtime sends `POST /api/v1/ai/decisions/signed` with the same JSON body as `POST /ai/decisions` and the same
+  four headers as a signed batch. The signed text starts with `acip-ai-decision-v1`, so a signature made for a batch
+  does not verify for a decision request and the other way round. `scripts/sign_batch.py sign --decision` prints the
+  headers.
+- Checks, in order: headers and stated time (5 minutes either way), signature over the exact bytes, revocation and
+  role, whether this signed request was already decided, the body, and the agent the credential is bound to. Every
+  failure up to the signature has one 401 answer and writes nothing. A valid key used when revoked, by a collector, or
+  for another agent is refused and recorded once an hour per credential.
+- The request is then evaluated exactly as a person's: same facts, same rules, same modes, same request-id handling.
+  The decision records the credential and the digest of the signature; the audit entry names the credential as actor.
+- One signed request is decided once. Sending the same bytes and headers again answers 409. To ask again (for example
+  after a review was approved) the runtime signs the request again with the current time.
+- The answer is the decision only: outcome, reason codes, obligations, validity, the local effect and, for a review,
+  its id and state. The stored facts and any alert are not sent to a machine.
+- A review asked for by a runtime has the credential as its requester, so any reviewer may decide it.
+
+What this does not give. A signature shows that the request was signed with the registered key. It does not show that
+the runtime is the agent it names, that it reported its model version or manifest truthfully, or that it will respect
+the decision. A runtime that does not ask is still neither seen nor constrained. A stolen key asks until it is revoked.
+`POST /ai/decisions` by a signed-in person stays as it was. Choices that are mine and open to change: one agent per
+credential, the reduced answer, and the same 5-minute window as for batches.
 
 ## Rules (read-only evaluation)
 
@@ -445,6 +474,7 @@ the test happens to have them open.
 | Two-person review bound to the request digest, used once | fixture-only | `test_review_releases_one_identical_request_once_*` |
 | Tool version pinning and version diff | fixture-only | `test_revocation_and_a_changed_manifest_*` |
 | Machine credential for collectors; Ed25519-signed event batches | fixture-only | `tests/test_machine_credentials.py` (4) |
+| Machine credential for agent runtimes; signed decision requests bound to one agent | fixture-only | `tests/test_machine_credentials.py` (`test_an_agent_runtime_*`, `test_a_signed_decision_request_is_refused_*`) |
 | Run timeline with stated gaps; collector coverage | fixture-only | `test_run_view_separates_requested_decided_and_observed_*`, `test_the_decision_does_not_depend_on_the_content_flag` |
 | Alert from a denial, incident, pause what-if, second-person review | fixture-only | `test_denied_proposal_becomes_an_incident_*`, browser test |
 | Document access checked before retrieval and before rendering | fixture-only | `test_document_access_is_checked_before_retrieval_and_again_before_rendering` |

@@ -613,7 +613,7 @@ try {
   // The key pair is made here, as it would be on a collector; only the public half goes into the console.
   const pair = crypto.generateKeyPairSync("ed25519");
   const pub = pair.publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("base64");
-  await mc.getByLabel("Collector name").fill("e2e collector (synthetic)");
+  await mc.getByLabel("Name", { exact: true }).fill("e2e collector (synthetic)");
   await mc.getByLabel(/Ed25519 public key/).fill(pub);
   await mc.getByRole("button", { name: "Register public key" }).click();
   await mc.getByText(/Public key registered/).waitFor();

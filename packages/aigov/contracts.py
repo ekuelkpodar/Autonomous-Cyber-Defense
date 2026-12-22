@@ -142,9 +142,12 @@ class AiEventBatch(Strict):
 
 
 class MachineCredentialIn(Strict):
-    """A collector's Ed25519 public key (32 raw bytes, base64). The private key is never sent here."""
+    """A collector's or an agent runtime's Ed25519 public key (32 raw bytes, base64). The private key is never sent here.
+    An agent runtime credential names the one agent it may ask decisions for."""
     name: str = Field(min_length=1, max_length=120)
     public_key: str = Field(min_length=44, max_length=44)
+    kind: Literal["collector", "agent_runtime"] = "collector"
+    agent_ref: Annotated[str, StringConstraints(min_length=1, max_length=200)] | None = None
 
 
 class ProposalIn(Strict):

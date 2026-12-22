@@ -4,6 +4,9 @@
                              (the base64 text to register under AI governance, Cloud and collectors)
   sign --key FILE --tenant ID --credential ID BATCH.json
                              print the four request headers for the exact bytes of BATCH.json, as JSON
+  sign --decision --key FILE --tenant ID --credential ID REQUEST.json
+                             the same for one decision request of an agent runtime (POST /api/v1/ai/decisions/signed);
+                             a signature made for a batch is not valid for a decision request, and the other way round
 
 Keep the private key on the collector. Never commit it and never paste it into the console: only the public key is
 registered. Send the batch yourself, with the file's bytes unchanged, for example:
@@ -42,12 +45,13 @@ def keygen(out: Path) -> int:
     return 0
 
 
-def sign(key_file: Path, tenant: str, credential: str, batch: Path) -> int:
+def sign(key_file: Path, tenant: str, credential: str, batch: Path, decision: bool = False) -> int:
     key = serialization.load_pem_private_key(key_file.read_bytes(), password=None)
     if not isinstance(key, Ed25519PrivateKey):
         print("refused: the key file does not hold an Ed25519 private key", file=sys.stderr)
         return 2
-    print(json.dumps(machine.sign(key, tenant, credential, datetime.now(UTC).isoformat(), batch.read_bytes()), indent=2))
+    version = machine.DECISION_MESSAGE_VERSION if decision else machine.MESSAGE_VERSION
+    print(json.dumps(machine.sign(key, tenant, credential, datetime.now(UTC).isoformat(), batch.read_bytes(), version), indent=2))
     return 0
 
 
@@ -60,9 +64,10 @@ def main() -> int:
     s.add_argument("--key", type=Path, required=True)
     s.add_argument("--tenant", required=True)
     s.add_argument("--credential", required=True)
+    s.add_argument("--decision", action="store_true", help="sign a decision request instead of an event batch")
     s.add_argument("batch", type=Path)
     a = p.parse_args()
-    return keygen(a.out) if a.cmd == "keygen" else sign(a.key, a.tenant, a.credential, a.batch)
+    return keygen(a.out) if a.cmd == "keygen" else sign(a.key, a.tenant, a.credential, a.batch, a.decision)
 
 
 if __name__ == "__main__":

@@ -1106,3 +1106,31 @@ Known and left:
 - Address translation in front of the sensor hides the real source; such records fall in "source not internal".
 - The same record can raise this alert and a relayed sensor alert; they are two alerts.
 - Rule replay (`replay.py`) and proposals still cover only the burst rule.
+
+## 67. Machine credential for agent runtimes, by owner decision (2026-12-22)
+
+The owner approved, in a dialog: agent runtimes sign their decision requests with a registered Ed25519 key instead of
+signing in as a platform user. Not approved in the same dialog and left as they are: AI-01 to alerting, refusing
+unsigned batches, batching AI event intake, the audit lock, an AI export history.
+
+Built:
+- Migration 0033: `machine_credentials.kind` gains `agent_runtime` with `agent_ref`; `ai_decisions` gains
+  `machine_credential_id` and `request_signature_sha256` (unique together).
+- `machine.accept_decision` and `POST /ai/decisions/signed`: same headers and order of checks as the signed batch
+  intake, its own message version, one decision per signed request, bound to one agent, reduced answer.
+- Role `machine_agent_runtime` with the one permission `ai.propose_signed`; no person holds it.
+- `service.evaluate` records the credential; `decide()` is unchanged and does not read it.
+- Console: kind and agent on the credential form and list. `scripts/sign_batch.py sign --decision`.
+- Tests: two in `tests/test_machine_credentials.py`, and the role test extended.
+
+Choices made here, open to change: one agent per credential; the agent must exist at registration; the answer leaves
+out the stored facts and the alert; a review asked for by a runtime can be decided by any reviewer; the 5-minute
+window; a wrong-agent use is recorded once an hour per credential.
+
+Known and left:
+- A credential stays bound to an agent reference after that agent is removed from the inventory; requests then end
+  in the usual deny for an unknown agent.
+- A captured signed request cannot be sent again once decided, but a request that ended in an error before a decision
+  was stored (OBSERVE mode, a reused request id) can be sent again within the window and gets the same error.
+- Downgrading 0033 keeps runtime credentials as rows nothing can use; upgrading again then needs them removed first.
+- No rate limit per credential; the general limit keys these routes on the caller's address.

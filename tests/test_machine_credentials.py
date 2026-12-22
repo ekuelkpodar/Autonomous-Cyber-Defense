@@ -40,6 +40,12 @@ def send(t, key, cred, body, *, at=None, tenant=None, sent_body=None, **over):
 
 def test_the_machine_role_can_do_one_thing_and_no_person_can_hold_it():
     assert [p for p, (_c, roles) in PERMISSIONS.items() if "machine_collector" in roles] == ["ai.events.import_signed"]
+    # The agent runtime's role likewise: one permission, held by no person, and neither machine role holds the other's.
+    assert [p for p, (_c, roles) in PERMISSIONS.items() if "machine_agent_runtime" in roles] == ["ai.propose_signed"]
+    assert PERMISSIONS["ai.propose_signed"][1] == frozenset({"machine_agent_runtime"})
+    assert not authorize("tenant_admin", "ai.propose_signed").allow and not authorize("machine_collector", "ai.propose_signed").allow
+    assert not authorize("machine_agent_runtime", "ai.events.import_signed").allow and not authorize("machine_agent_runtime", "tenant.read").allow
+    assert not authorize("machine_agent_runtime", "ai.propose").allow
     assert PERMISSIONS["ai.events.import_signed"][1] == frozenset({"machine_collector"})
     assert not authorize("tenant_admin", "ai.events.import_signed").allow
     assert not authorize("machine_collector", "tenant.read").allow and not authorize("machine_collector", "events.import").allow
@@ -206,3 +212,146 @@ def test_registration_and_revocation_are_an_administrators_and_a_revoked_key_is_
                     "DELETE FROM machine_credentials", "UPDATE ai_event_batches SET accepted = 0", "DELETE FROM ai_event_batches"):
             with pytest.raises(Exception, match="permission denied"), c.begin_nested():
                 scalar(c, sql)
+
+
+# ---- agent runtimes: signed decision requests (owner decision of 2026-12-22) ---------------------------------------
+DECIDE = "/api/v1/ai/decisions/signed"
+AGENT = "dispatch-assistant"
+
+
+class gateway:
+    def __init__(self, tenant, value):
+        self.app, self.value = tenant.client.app, value
+
+    def __enter__(self):
+        s = get_settings().model_copy(update={"ai_gateway_mode": self.value})
+        self.app.dependency_overrides[get_settings] = lambda: s
+
+    def __exit__(self, *a):
+        self.app.dependency_overrides.pop(get_settings, None)
+
+
+def runtime(t, key, agent=AGENT, name="runtime-1 (synthetic)"):
+    r = t.post("/machine-credentials", {"name": name, "public_key": public(key), "kind": "agent_runtime", "agent_ref": agent}, role="tenant_admin")
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def ask(case: str, request_id: str, **over) -> bytes:
+    return json.dumps({**next(b for _, b, _ in demo.proposals() if b["request_id"] == case), "request_id": request_id, **over}).encode()
+
+
+def decide(t, key, cred, body, *, at=None, version=machine.DECISION_MESSAGE_VERSION, sent_body=None, **over):
+    at = at or datetime.now(UTC).isoformat()
+    h = {**machine.sign(key, t.id, cred, at, body, version), "Content-Type": "application/json", **over}
+    return t.client.post(DECIDE, content=body if sent_body is None else sent_body, headers=h)
+
+
+@pytest.mark.security
+def test_an_agent_runtime_gets_a_decision_for_its_own_agent_from_a_signed_request(tenant_a):
+    with tenant_a.conn() as c:
+        demo.seed_freight(c, tenant_a.id, tenant_a.users["analyst"], "LOCAL_ENFORCE")
+    key = Ed25519PrivateKey.generate()
+    # A runtime credential names an agent in the inventory; a collector names none.
+    for bad in ({"kind": "agent_runtime"}, {"kind": "agent_runtime", "agent_ref": "no-such-agent"}, {"kind": "collector", "agent_ref": AGENT}):
+        r = tenant_a.post("/machine-credentials", {"name": "x", "public_key": public(key), **bad}, role="tenant_admin")
+        assert r.status_code == 422, (bad, r.text)
+    cred = runtime(tenant_a, key)
+    with gateway(tenant_a, "LOCAL_ENFORCE"):
+        body = ask("req-1", "req-signed-1")
+        at = datetime.now(UTC).isoformat()
+        r = decide(tenant_a, key, cred, body, at=at)
+        assert r.status_code == 200, r.text
+        out = r.json()
+        # The answer is the decision only: no stored facts, no alert, nothing else of the tenant.
+        assert set(out) == {*machine.DECISION_ANSWER, "signed", "review"} and "trusted_facts" not in out and "alert_id" not in out
+        assert out["outcome"] == "ALLOW" and out["signed"] is True and out["what_happened"] == "allowed locally"
+        assert out["external_effect"].startswith("none")
+        with tenant_a.conn() as c:
+            row = rows(c, "SELECT requested_by, machine_credential_id::text AS m, request_signature_sha256 AS s FROM ai_decisions WHERE id = :i",
+                       i=out["decision_id"])[0]
+            assert row["requested_by"] is None and row["m"] == cred and len(row["s"]) == 64
+            entry = rows(c, "SELECT actor_id::text AS a, reason FROM audit_log WHERE action = 'ai.decision' AND object_id = :i", i=out["decision_id"])[0]
+            assert entry["a"] == cred and entry["reason"].endswith("request signed with a registered machine key")
+        # The same signed request again is refused; signed again with a new time it is a retry and nothing runs twice.
+        again = decide(tenant_a, key, cred, body, at=at)
+        assert (again.status_code, again.json()["error"]["code"]) == (409, "request_already_received")
+        retry = decide(tenant_a, key, cred, body, at=(datetime.now(UTC) + timedelta(seconds=1)).isoformat())
+        assert retry.status_code == 200 and "already_performed" in retry.json()["reason_codes"]
+        with tenant_a.conn() as c:
+            assert scalar(c, "SELECT count(*) FROM ai_fixture_effects WHERE request_id = 'req-signed-1'") == 1
+        # A deny is a deny, with its reason, and a review can be decided by a person.
+        deny = decide(tenant_a, key, cred, ask("req-7", "req-signed-7")).json()
+        assert deny["outcome"] == "DENY" and deny["reason_codes"] == ["restricted_data_to_unapproved_destination"] and deny["local_effect"] is None
+        held = decide(tenant_a, key, cred, ask("req-3", "req-signed-3")).json()
+        assert held["outcome"] == "REQUIRE_REVIEW" and held["review"]["status"] == "pending"
+        with tenant_a.conn() as c:
+            assert scalar(c, "SELECT requested_by::text FROM ai_reviews WHERE id = :i", i=held["review"]["id"]) == cred
+        # A person's request is as before and is not marked as signed.
+        byhand = tenant_a.post("/ai/decisions", json.loads(ask("req-1", "req-byhand-1")))
+        assert byhand.status_code == 200 and "trusted_facts" in byhand.json()
+        with tenant_a.conn() as c:
+            assert scalar(c, "SELECT machine_credential_id FROM ai_decisions WHERE id = :i", i=byhand.json()["decision_id"]) is None
+    listed = {c["id"]: c for c in tenant_a.get("/machine-credentials").json()["items"]}[cred]
+    assert (listed["kind"], listed["role"], listed["agent_ref"], listed["decisions"]) == ("agent_runtime", "machine_agent_runtime", AGENT, 4)
+    # In OBSERVE nothing is evaluated, for a machine as for a person.
+    r = decide(tenant_a, key, cred, ask("req-1", "req-signed-observe"))
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "gateway_observe_only")
+
+
+@pytest.mark.security
+def test_a_signed_decision_request_is_refused_for_another_agent_another_kind_of_key_or_a_bad_signature(tenant_a, tenant_b, monkeypatch):
+    monkeypatch.setattr(machine, "_revoked_noted", {})
+    with tenant_a.conn() as c:
+        demo.seed_freight(c, tenant_a.id, tenant_a.users["analyst"], "LOCAL_ENFORCE")
+        other_agent = scalar(c, "SELECT external_id FROM ai_agents WHERE external_id <> :a ORDER BY external_id LIMIT 1", a=AGENT)
+    key, stranger, collector_key = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+    cred, collector = runtime(tenant_a, key), register(tenant_a, collector_key, "collector-2 (synthetic)")
+    body = ask("req-1", "req-refused-1")
+    now = datetime.now(UTC)
+    with gateway(tenant_a, "LOCAL_ENFORCE"):
+        with tenant_a.conn() as c:
+            before = (scalar(c, "SELECT count(*) FROM audit_log"), scalar(c, "SELECT count(*) FROM ai_decisions"))
+        unsigned = [
+            decide(tenant_a, stranger, cred, body),                                                    # another key
+            decide(tenant_a, key, cred, body, sent_body=body.replace(b"req-refused-1", b"req-refused-2")),  # body changed after signing
+            decide(tenant_a, key, cred, body, version=machine.MESSAGE_VERSION),                        # signed as a batch, sent as a decision request
+            decide(tenant_a, key, cred, body, at=(now - timedelta(minutes=6)).isoformat()),            # too old
+            decide(tenant_a, key, cred, body, **{"X-ACIP-Tenant": tenant_b.id}),                       # sent to another tenant
+            tenant_a.client.post(DECIDE, content=body, headers={**tenant_a.h("tenant_admin"), "Content-Type": "application/json"}),  # a person's token
+        ]
+        for r in unsigned:
+            assert (r.status_code, r.json()["error"]["code"]) == (401, "unauthenticated"), r.text
+        assert len({r.json()["error"]["message"] for r in unsigned}) == 1
+        # A decision signature is not a batch signature either.
+        h = {**machine.sign(key, tenant_a.id, cred, now.isoformat(), body, machine.DECISION_MESSAGE_VERSION), "Content-Type": "application/json"}
+        assert tenant_a.client.post(URL, content=body, headers=h).status_code == 401
+        with tenant_a.conn() as c:
+            assert before == (scalar(c, "SELECT count(*) FROM audit_log"), scalar(c, "SELECT count(*) FROM ai_decisions"))
+
+        # A valid key used for an agent it is not registered for: refused, recorded once, nothing decided.
+        for i in range(3):
+            r = decide(tenant_a, key, cred, ask("req-1", f"req-other-{i}", agent_ref=other_agent or "someone-else"))
+            assert (r.status_code, r.json()["error"]["code"]) == (403, "agent_not_bound")
+        # A collector's key holds no permission to ask for a decision: one answer, recorded once.
+        for _ in range(2):
+            r = decide(tenant_a, collector_key, collector, body)
+            assert (r.status_code, r.json()["error"]["code"]) == (401, "unauthenticated")
+        # And a runtime's key cannot send events.
+        events = batch(tenant_a, "from-runtime", 1)
+        h = {**machine.sign(key, tenant_a.id, cred, datetime.now(UTC).isoformat(), events), "Content-Type": "application/json"}
+        assert tenant_a.client.post(URL, content=events, headers=h).status_code == 401
+        # A body that is not a decision request.
+        r = decide(tenant_a, key, cred, b'{"events": []}')
+        assert (r.status_code, r.json()["error"]["code"]) == (422, "invalid_request")
+        # Revoked: one answer, recorded once however often it is tried.
+        assert tenant_a.post(f"/machine-credentials/{cred}/revoke", {}, role="tenant_admin").status_code == 200
+        for i in range(3):
+            assert decide(tenant_a, key, cred, ask("req-1", f"req-revoked-{i}")).status_code == 401
+        with tenant_a.conn() as c:
+            denies = rows(c, "SELECT actor_id::text AS a, reason FROM audit_log WHERE action = 'ai.propose_signed' AND decision = 'deny' ORDER BY seq")
+            assert [(d["a"], d["reason"].split(";")[0]) for d in denies] == [
+                (cred, "request names an agent this credential is not registered for"),
+                (collector, denies[1]["reason"].split(";")[0]), (cred, "credential revoked")]
+            assert scalar(c, "SELECT count(*) FROM ai_decisions") == before[1]
+            assert scalar(c, "SELECT count(*) FROM ai_events WHERE event_id LIKE 'from-runtime%'") == 0

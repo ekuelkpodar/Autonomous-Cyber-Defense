@@ -52,6 +52,10 @@
   audit entry for every failure before the signature is valid, check headers and time before the body is read or a connection
   taken, keep the revoked-key audit entry throttled (`_note_revoked`) and the small-order key refusal, verify over the exact bytes received, and word a
   signature as "signed with the registered key", never as proof the events are true. `ai_event_batches` is append-only.
+  Agent runtimes (owner decision of 2026-12-22): kind `agent_runtime`, role `machine_agent_runtime` with the one permission
+  `ai.propose_signed`, bound to one agent. Keep the separate message version (a batch signature must never verify as a decision
+  request), the same order of checks and single 401, one decision per signed request, and the reduced answer (`DECISION_ANSWER`:
+  never the stored facts or an alert). `decide()` must not read the credential; never word a signature as proof of which agent asked.
 - Destination rule (D-10; a shipped rule since the owner decision of 2026-12-22): `rules.UNLISTED_DESTINATION` uses only the
   tenant's stored settings (`packages/detection/destinations.py`, `destination_rule_settings`): never default, infer or suggest
   a range or a list, and with no internal range raise nothing and say "not configured", never "clean". Rule and replay judge a

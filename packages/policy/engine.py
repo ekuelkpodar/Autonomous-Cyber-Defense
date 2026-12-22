@@ -23,6 +23,8 @@ PERMISSIONS: dict[str, tuple[str, frozenset[str]]] = {
     "events.import": ("R2", frozenset({"analyst", "tenant_admin"})),
     # D-13: the only thing a machine credential may do. No person holds this role and it is in no other entry.
     "ai.events.import_signed": ("R2", frozenset({"machine_collector"})),
+    # Owner decision of 2026-12-22: the only thing an agent runtime's credential may do. No person holds this role.
+    "ai.propose_signed": ("R2", frozenset({"machine_agent_runtime"})),
     "machine_credential.manage": ("R2", frozenset({"tenant_admin"})),
     "alert.triage": ("R2", frozenset({"analyst", "tenant_admin"})),
     "incident.write": ("R2", frozenset({"analyst", "tenant_admin"})),

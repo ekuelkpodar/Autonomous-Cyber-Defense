@@ -7,10 +7,11 @@ It answers with counts only: a machine credential reads nothing.
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
 
 from apps.api.deps import ApiError, Ctx, get_ctx
 from apps.api.settings import Settings, get_settings
-from packages.aigov import machine
+from packages.aigov import machine, service
 from packages.aigov.contracts import MachineCredentialIn
 from packages.core.db import get_engine, plain, tenant_conn
 
@@ -33,7 +34,7 @@ def register_credential(body: MachineCredentialIn, ctx: Ctx = Depends(get_ctx, s
     """Register a collector's Ed25519 public key. The key pair is made by the operator; the private key is never sent here."""
     ctx.require("machine_credential.manage")
     try:
-        return plain(machine.register(ctx.conn, ctx.tenant_id, ctx.user_id, body.name, body.public_key))
+        return plain(machine.register(ctx.conn, ctx.tenant_id, ctx.user_id, body.name, body.public_key, body.kind, body.agent_ref))
     except machine.MachineError as e:
         raise _fail(e) from None
 
@@ -89,3 +90,37 @@ def import_signed_batch(signed: machine.Signed = Depends(signed_headers), body: 
     if "refused" in result:
         raise _fail(result["refused"])
     return result
+
+
+def signed_decision_headers(request: Request) -> machine.Signed:
+    try:
+        return machine.parse_headers(request.headers, kind="ai_signed_decision")
+    except machine.MachineError as e:
+        raise _fail(e) from None
+
+
+async def raw_decision_body(request: Request, _checked: machine.Signed = Depends(signed_decision_headers),
+                            settings: Settings = Depends(get_settings)) -> bytes:
+    return await raw_body(request, _checked, settings)
+
+
+@router.post("/ai/decisions/signed")
+def decide_signed_proposal(signed: machine.Signed = Depends(signed_decision_headers), body: bytes = Depends(raw_decision_body),
+                           settings: Settings = Depends(get_settings)):
+    """Decide one request an agent runtime signed with its registered machine key. Same four headers as the signed
+    batch intake; the body is the same JSON as POST /ai/decisions. The credential is bound to one agent. The answer is
+    the decision only. A decision permits nothing outside this application."""
+    try:
+        with tenant_conn(get_engine(settings.database_url), signed.tenant_id) as conn:
+            result = machine.accept_decision(conn, signed, body, settings.ai_gateway_mode)
+    except machine.MachineError as e:
+        raise _fail(e) from None
+    except service.AiError as e:
+        raise ApiError(e.status, e.code, e.message) from None
+    except service.AiUnavailable:
+        # Not a deny: nothing was evaluated, and the caller must not treat this as permission.
+        return JSONResponse({"outcome": "UNAVAILABLE", "reason_codes": ["facts_unavailable"], "local_effect": None,
+                             "what_happened": "not evaluated; nothing ran"}, status_code=503)
+    if "refused" in result:
+        raise _fail(result["refused"])
+    return plain(result)

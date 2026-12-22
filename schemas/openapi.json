@@ -1648,8 +1648,30 @@
    },
    "MachineCredentialIn": {
     "additionalProperties": false,
-    "description": "A collector's Ed25519 public key (32 raw bytes, base64). The private key is never sent here.",
+    "description": "A collector's or an agent runtime's Ed25519 public key (32 raw bytes, base64). The private key is never sent here.\nAn agent runtime credential names the one agent it may ask decisions for.",
     "properties": {
+     "agent_ref": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Agent Ref"
+     },
+     "kind": {
+      "default": "collector",
+      "enum": [
+       "collector",
+       "agent_runtime"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
      "name": {
       "maxLength": 120,
       "minLength": 1,
@@ -4206,6 +4228,26 @@
     "summary": "Decide Proposal",
     "tags": [
      "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/decisions/signed": {
+   "post": {
+    "description": "Decide one request an agent runtime signed with its registered machine key. Same four headers as the signed\nbatch intake; the body is the same JSON as POST /ai/decisions. The credential is bound to one agent. The answer is\nthe decision only. A decision permits nothing outside this application.",
+    "operationId": "decide_signed_proposal_api_v1_ai_decisions_signed_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Decide Signed Proposal",
+    "tags": [
+     "machine-credentials"
     ]
    }
   },

@@ -27,7 +27,7 @@ from workers.outbox import run_forever
 
 log = logging.getLogger("acip.api")
 API_PREFIX = "/api/v1"
-SIGNED_INTAKE = "/ai/events/signed-batches"
+SIGNED_INTAKE = ("/ai/events/signed-batches", "/ai/decisions/signed")
 SPA_ROUTE = "/{path:path}"
 WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 

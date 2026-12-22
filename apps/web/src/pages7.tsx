@@ -751,26 +751,33 @@ function MachineCredentials({ admin }: { admin: boolean }) {
   const act = useAction();
   const [name, setName] = useState("");
   const [key, setKey] = useState("");
+  const [kind, setKind] = useState("collector");
+  const [agent, setAgent] = useState("");
   const register = () => act.run(async () => {
     if (!name.trim() || key.trim().length !== 44) throw { code: "missing", message: "Give a name and the 44-character public key that scripts/sign_batch.py keygen printed." };
-    await api("/machine-credentials", { method: "POST", body: { name: name.trim(), public_key: key.trim() } });
-    setName(""); setKey(""); q.reload();
-    return "Public key registered. Batches signed with its private key are accepted from now on.";
+    if (kind === "agent_runtime" && !agent.trim()) throw { code: "missing", message: "An agent runtime credential names the one agent it is for. Give the agent's reference from the inventory." };
+    await api("/machine-credentials", { method: "POST", body: { name: name.trim(), public_key: key.trim(), kind, ...(kind === "agent_runtime" ? { agent_ref: agent.trim() } : {}) } });
+    setName(""); setKey(""); setAgent(""); q.reload();
+    return kind === "agent_runtime" ? "Public key registered. Decision requests for that agent signed with its private key are evaluated from now on."
+      : "Public key registered. Batches signed with its private key are accepted from now on.";
   });
   const revoke = (id: string) => act.run(async () => { await api(`/machine-credentials/${id}/revoke`, { method: "POST", body: {} }); q.reload(); return "Credential revoked. Batches already stored are kept."; });
   return (
     <section className="card" data-testid="machine-credentials">
-      <h3>Machine credentials for collectors</h3>
+      <h3>Machine credentials for collectors and agent runtimes</h3>
       <Async q={q}>{(d) => (
         <>
-          <p className="muted small">{d.note} A machine credential can send AI events and read nothing. A signature is valid for {Math.round(d.window_seconds / 60)} minutes around its stated time.</p>
+          <p className="muted small">{d.note} A collector credential can send AI events and read nothing. An agent runtime credential can ask decisions for the one agent it names, and is told the decision only. A signature is valid for {Math.round(d.window_seconds / 60)} minutes around its stated time.</p>
           {d.items.length === 0 ? <p className="state">No public key is registered, so every stored event was imported by a signed-in person and none is signed.</p> : (
-            <Table caption="Registered collector public keys" rows={d.items} cols={[
+            <Table caption="Registered public keys" rows={d.items} cols={[
               { h: "Name", r: (c: any) => c.name },
+              { h: "Kind", r: (c: any) => c.kind === "agent_runtime" ? <>Agent runtime<div className="small">for agent <code>{c.agent_ref}</code></div></> : "Collector" },
               { h: "Credential id", r: (c: any) => <code>{c.id}</code>, w: "26%" },
               { h: "Key digest (SHA-256)", r: (c: any) => <code title={c.key_sha256}>{c.key_sha256.slice(0, 16)}…</code> },
               { h: "State", r: (c: any) => c.state === "revoked" ? `Revoked ${when(c.revoked_at)}` : "Active" },
-              { h: "Signed batches stored", r: (c: any) => c.batches === 0 ? "None" : <>{c.batches}<div className="small">last {when(c.last_batch_at)}</div></> },
+              { h: "Signed requests stored", r: (c: any) => c.kind === "agent_runtime"
+                ? (c.decisions === 0 ? "No decision" : <>{c.decisions} decision(s)<div className="small">last {when(c.last_decision_at)}</div></>)
+                : (c.batches === 0 ? "No batch" : <>{c.batches} batch(es)<div className="small">last {when(c.last_batch_at)}</div></>) },
               { h: "Registered", r: (c: any) => when(c.created_at) },
               ...(admin ? [{ h: "Action", r: (c: any) => c.state === "active" ? <button disabled={act.busy} onClick={() => revoke(c.id)}>Revoke</button> : "None" }] : []),
             ]} />
@@ -778,11 +785,13 @@ function MachineCredentials({ admin }: { admin: boolean }) {
         </>
       )}</Async>
       {admin ? <div className="filters">
-        <label>Collector name<input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} /></label>
+        <label>Kind<select value={kind} onChange={(e) => setKind(e.target.value)}><option value="collector">Collector (sends events)</option><option value="agent_runtime">Agent runtime (asks decisions)</option></select></label>
+        <label>Name<input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} /></label>
+        {kind === "agent_runtime" && <label>Agent reference (from the inventory)<input value={agent} onChange={(e) => setAgent(e.target.value)} maxLength={200} /></label>}
         <label>Ed25519 public key (base64)<input value={key} onChange={(e) => setKey(e.target.value)} maxLength={44} size={46} /></label>
         <button disabled={act.busy} onClick={register}>Register public key</button>
-      </div> : <p className="muted small">Registering or revoking a key needs the tenant administrator role. The private key is made and kept on the collector and is never entered here.</p>}
-      {admin && <p className="muted small">Make the key pair on the collector with <code>scripts/sign_batch.py keygen</code>. Only the public key is entered here; never paste a private key.</p>}
+      </div> : <p className="muted small">Registering or revoking a key needs the tenant administrator role. The private key is made and kept on the collector or agent runtime and is never entered here.</p>}
+      {admin && <p className="muted small">Make the key pair on the collector or agent runtime with <code>scripts/sign_batch.py keygen</code>. Only the public key is entered here; never paste a private key.</p>}
       {act.status}
       <Async q={b}>{(d) => d.items.length === 0 ? <p className="muted">No signed batch has been stored.</p> : (
         <Table caption={`Newest signed batches (up to ${d.limit})`} rows={d.items} cols={[
