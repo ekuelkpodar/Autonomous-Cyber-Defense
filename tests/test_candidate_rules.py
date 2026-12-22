@@ -22,6 +22,7 @@ LINES = [
     _eve(5, "10.20.0.12", "10.20.0.11"),                                                      # inside to inside
     _eve(6, "198.51.100.7", "10.20.0.11"),                                                    # from outside
     _eve(7, "10.20.0.12", "2001:db8::5"),                                                     # another address family, not listed
+    _eve(8, "10.20.0.12", "224.0.0.251", port=5353),                                          # multicast: not a destination outside
 ]
 NOTICE = json.dumps({"ts": "2026-11-10T09:10:23.000000Z", "note": "Synthetic::Fixture_Notice", "msg": "SYNTHETIC notice, one address",
                      "src": "10.20.0.12"})
@@ -46,9 +47,9 @@ def test_the_candidate_is_replayed_on_stored_records_accounts_for_each_and_write
     out = r.json()
     assert out["changes_rule"] is False and out["writes_alerts"] is False and out["shipped"] is None
     # Every record read is in exactly one group, and one that cannot be decided is not counted as clean.
-    assert out["events_replayed"] == 8 == sum(out["records"].values())
+    assert out["events_replayed"] == 9 == sum(out["records"].values())
     assert out["records"] == {"candidate": 4, "no_usable_addresses": 1, "source_not_internal": 1, "destination_internal": 1,
-                              "destination_listed": 1}
+                              "destination_listed": 1, "destination_not_routable": 1}
     assert out["candidate"] == {"alerts": 3, "assets": 2, "destinations": 2}
     top = out["samples"][0]
     assert (top["destination"], top["day"], top["records"], top["destination_ports"]) == ("203.0.113.9", "2026-11-10", 2, [443])
@@ -80,3 +81,13 @@ def test_detection_does_not_run_the_candidate():
     assert "detection.candidates" not in source and "import candidates" not in source and "unlisted" not in source
     from packages.detection import candidates, rules
     assert candidates.UNLISTED_DESTINATION["id"] not in {r.id for r in rules.RULES}
+
+
+def test_an_ipv4_address_written_inside_ipv6_is_that_address_and_non_routable_destinations_are_their_own_group():
+    from packages.detection import candidates as C
+    assert str(C._address("::ffff:10.0.0.5")) == "10.0.0.5" and C._in(C._address("::ffff:10.0.0.5"), C._networks(["10.0.0.0/8"], "internal", True))
+    assert C._address("not an address") is None and str(C._address("2001:db8::5")) == "2001:db8::5"
+    for a in ("224.0.0.251", "ff02::1", "255.255.255.255", "127.0.0.1", "169.254.1.1", "fe80::1", "0.0.0.0", "::"):
+        assert C._not_routable(C._address(a)), a
+    for a in ("203.0.113.9", "8.8.8.8", "10.0.0.5", "2001:db8::5"):
+        assert not C._not_routable(C._address(a)), a

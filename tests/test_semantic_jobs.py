@@ -173,3 +173,17 @@ def test_the_node_list_is_looked_up_as_a_set_and_answers_as_the_list_would():
     finally:
         validator.Validator.make_executor = original
     assert seen == [sem._FocusNodes]
+
+
+def test_a_name_with_a_line_separator_survives_the_text_form_a_job_keeps_between_steps():
+    """U+2028 and a form feed are not line ends in N-Triples; cutting a statement there made every later step fail."""
+    from rdflib import Graph, Literal, URIRef
+
+    from packages.semantic import export as sem
+    g = Graph()
+    for i, odd in enumerate(("line\u2028separator", "paragraph\u2029separator", "form\x0cfeed", "next\u0085line", "new\nline", "plain")):
+        g.add((URIRef(f"https://example.invalid/a{i}"), URIRef("https://example.invalid/name"), Literal(odd)))
+    text = sem.ntriples(g)
+    back = Graph()
+    back.parse(data=text, format="nt")
+    assert set(back) == set(g) and len(text.rstrip("\n").split("\n")) == len(g) and sem.ntriples(back) == text

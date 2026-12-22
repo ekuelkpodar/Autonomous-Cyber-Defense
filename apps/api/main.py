@@ -61,6 +61,8 @@ def create_app() -> FastAPI:
                        allow_credentials=False)
     hits: dict[str, deque] = defaultdict(deque)
     lock = threading.Lock()
+    swept = [time.monotonic()]
+    app.state.rate_hits = hits
 
     @app.middleware("http")
     async def envelope(request: Request, call_next):
@@ -100,6 +102,10 @@ def create_app() -> FastAPI:
         key = f"machine:{host}" if machine else request.headers.get("authorization", "")[-24:] or host
         now = time.monotonic()
         with lock:
+            if now - swept[0] > 60:   # forget callers that sent nothing for a minute, so the table cannot grow for ever
+                swept[0] = now
+                for old in [k for k, v in hits.items() if not v or now - v[-1] > 60]:
+                    del hits[old]
             q = hits[key]
             while q and now - q[0] > 60:
                 q.popleft()

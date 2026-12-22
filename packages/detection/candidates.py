@@ -67,9 +67,16 @@ def _networks(items: list[str], what: str, required: bool) -> list[Any]:
 
 def _address(value: Any) -> Any:
     try:
-        return ipaddress.ip_address(str(value).strip())
+        addr = ipaddress.ip_address(str(value).strip())
     except ValueError:
         return None
+    # An IPv4 address written inside IPv6 (::ffff:10.0.0.5) is that IPv4 address.
+    return getattr(addr, "ipv4_mapped", None) or addr
+
+
+def _not_routable(addr: Any) -> bool:
+    """Multicast, loopback, link-local, unspecified and reserved (which holds broadcast): not a destination outside."""
+    return addr.is_multicast or addr.is_loopback or addr.is_link_local or addr.is_unspecified or addr.is_reserved
 
 
 def _in(addr: Any, nets: list[Any]) -> bool:
@@ -88,7 +95,8 @@ def replay_unlisted_destination(conn: Connection, internal: list[str], allowed: 
                         ORDER BY observed_at, id LIMIT :n""", src=list(SOURCES), s=since, u=until, n=max_events + 1)
     if len(evs) > max_events:
         raise ReplayTooLarge(f"more than {max_events} events match; narrow the interval")
-    groups = {"candidate": 0, "no_usable_addresses": 0, "source_not_internal": 0, "destination_internal": 0, "destination_listed": 0}
+    groups = {"candidate": 0, "no_usable_addresses": 0, "source_not_internal": 0, "destination_internal": 0, "destination_listed": 0,
+              "destination_not_routable": 0}
     found: dict[tuple[str, str, str], dict[str, Any]] = {}
     for e in evs:
         attrs = e["attributes"] or {}
@@ -102,6 +110,8 @@ def replay_unlisted_destination(conn: Connection, internal: list[str], allowed: 
             groups["destination_internal"] += 1
         elif _in(dst, listed):
             groups["destination_listed"] += 1
+        elif _not_routable(dst):
+            groups["destination_not_routable"] += 1
         else:
             groups["candidate"] += 1
             day = e["observed_at"].astimezone(UTC).date().isoformat()

@@ -793,3 +793,32 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Left and documented: a timing difference for an existing credential id; the general rate limiter's keying.
 - New test: an approver and an administrator decide one held request at the same moment: one decision, one audit entry.
 - Coverage measured: 96% of 9,796 statements (was recorded as 95% of 2,886 long ago).
+
+## 58. Independent reviews of D-9, D-10, D-11 and D-12; fixes and what is left (2026-12-22)
+
+Four read-only reviews, one per decision. No serious defect in D-11 or D-12.
+
+Fixed, each with a test:
+- D-9: the text form of the graph was split with `splitlines()`, which also cuts at U+2028, U+2029, U+0085 and form
+  feed. One such character in any name made every step after the first fail, so that tenant never got a verdict
+  (it failed closed, never a wrong pass); the N-Triples export had the same fault. Now split on the line feed only.
+- D-9: two people asking for a validation in the same moment gave one of them a server error; both now get the one job.
+- D-10: an IPv4 address written inside IPv6 (`::ffff:10.0.0.5`) is read as that IPv4 address; destinations that are
+  multicast, loopback, link-local or reserved and not on the list are their own group (`destination_not_routable`)
+  instead of candidates.
+- D-11: the batched-against-single comparison now also covers each alert's finding, its key and its window.
+- D-12: a counter in the refused-group test was shared by threads without a lock (a rare false failure).
+- The rate limiter forgets callers idle for a minute; tests for the limit itself (there were none).
+
+Known and left, because the fix is a design choice or cannot be shown here:
+- D-9: a step may run longer than the worker's message lease (both 60 s). With two workers and the first one killed
+  mid-step, the job stays `running` until a person asks again; nothing recovers it automatically, and a job whose
+  step always dies (for example out of memory) cannot be cancelled. Needs a choice: shorter steps, a longer lease
+  for this message, or an expiry.
+- D-9: pyshacl applies the node filter to nested shapes too; a future shape using `sh:node` or
+  `sh:qualifiedValueShape` across batches could pass wrongly. No shape does today.
+- D-10: a replay without an interval reads all the tenant's sensor records up to the limit before refusing.
+- D-11: with three or more candidates on one key and differing evidence in one batch, the batch and the single path
+  would differ. Not reachable with the one finding rule that exists; matters if a second rule is routed through it.
+- D-12: every Neo4j error, not only a lock refusal, sends a group to the second pass, so a persistent fault is
+  reported late; workers have no stop flag; the returned statistics are not recorded by the worker.

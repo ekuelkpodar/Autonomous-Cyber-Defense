@@ -169,6 +169,7 @@ function RuleProposals({ me }: { me: Me }) {
 
 const GROUPS: [string, string][] = [["candidate", "Would count towards a candidate alert"], ["destination_listed", "Destination on the supplied list"],
   ["destination_internal", "Destination inside the internal ranges"], ["source_not_internal", "Source outside the internal ranges"],
+  ["destination_not_routable", "Destination is multicast, loopback, link-local or reserved, and not on the list"],
   ["no_usable_addresses", "Could not be decided: no usable pair of addresses"]];
 
 /** The candidate destination rule: a replay over stored sensor records. Detection does not run it and it raises no alert. */

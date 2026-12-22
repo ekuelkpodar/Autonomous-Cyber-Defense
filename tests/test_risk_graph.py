@@ -574,7 +574,7 @@ def test_large_projection_over_several_sessions_gives_the_same_graph_and_a_stop_
     # A group Neo4j refuses in its session is written again afterwards in one session; nothing is lost.
     class Refuses(gs.GraphStore):
         def __init__(self, inner):
-            self.driver, self.refused = inner.driver, 0
+            self.driver, self.refused, self.lock = inner.driver, 0, __import__("threading").Lock()
 
         def write_each(self, tenant_id, statements):
             return super().write_each(tenant_id, statements)
@@ -598,9 +598,12 @@ def test_large_projection_over_several_sessions_gives_the_same_graph_and_a_stop_
 
         def execute_write(self, fn):
             import threading
-            if threading.current_thread().name.startswith("graph-write") and refusing.refused < 2:
-                refusing.refused += 1
-                raise TransientError("lock wait (test)")
+            if threading.current_thread().name.startswith("graph-write"):
+                with refusing.lock:
+                    refuse = refusing.refused < 2
+                    refusing.refused += refuse
+                if refuse:
+                    raise TransientError("lock wait (test)")
             return self.s.execute_write(fn)
 
     clear_tenant(tenant_a.id)

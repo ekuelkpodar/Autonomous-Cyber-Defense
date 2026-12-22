@@ -88,7 +88,8 @@ def build_graph(conn: Connection, tenant: dict[str, Any], now: datetime | None =
 
 
 def ntriples(g: Graph) -> str:
-    lines = sorted(ln for ln in g.serialize(format="nt").splitlines() if ln.strip())
+    # Split on the line feed only: a name may hold U+2028 or a form feed, which splitlines() would cut a statement at.
+    lines = sorted(ln for ln in g.serialize(format="nt").split("\n") if ln.strip())
     return "\n".join(lines) + ("\n" if lines else "")
 
 

@@ -9,8 +9,13 @@ INV = {"assets": [{"external_id": f"b{i}", "name": f"b{i}", "asset_type": "serve
                   for i in range(7)],
        "components": [{"asset": f"b{i}", "name": "httpd", "vendor": "apache", "product": "http_server", "version": "2.4.49"} for i in range(7)]}
 ALERTS = """SELECT a.external_id AS asset, l.rule_id, l.rule_version, l.severity, l.title, l.reasons, l.evidence, l.priority,
-                   l.priority_detail, l.kev_escalation, l.provenance, l.status
-            FROM alerts l JOIN assets a ON a.id = l.asset_id ORDER BY a.external_id, l.title"""
+                   l.priority_detail, l.kev_escalation, l.provenance, l.status, l.window_start, l.window_end,
+                   v.external_id AS advisory, f.asset_id = l.asset_id AS finding_is_the_assets,
+                   l.dedup_key = encode(sha256(convert_to(concat_ws('|', l.tenant_id, l.rule_id || '@' || l.rule_version, l.asset_id, '-', v.external_id), 'UTF8')), 'hex')
+                     AS dedup_key_is_the_rules
+            FROM alerts l JOIN assets a ON a.id = l.asset_id
+            LEFT JOIN vulnerability_findings f ON f.id = l.finding_id LEFT JOIN vulnerabilities v ON v.id = f.vulnerability_id
+            ORDER BY a.external_id, l.title"""
 
 
 def _detect(tenant):
@@ -29,6 +34,7 @@ def test_batched_detection_writes_the_alerts_and_audit_entries_the_single_path_w
     monkeypatch.setattr(engine, "_write_finding_batch", lambda conn, t, cands: [engine.upsert_alert(conn, t, c) for c in cands])
     single, single_audit = _detect(tenant_b)
     assert len(batched) >= 7 and batched == single
+    assert all(r["advisory"] and r["finding_is_the_assets"] and r["dedup_key_is_the_rules"] for r in batched)   # each alert points at its own asset's finding
     assert [(e["action"], e["decision"], e["reason"]) for e in batched_audit] == [(e["action"], e["decision"], e["reason"]) for e in single_audit]
     with tenant_a.conn() as c:
         # One audit entry per alert, naming it, and the chain holds across batch boundaries.

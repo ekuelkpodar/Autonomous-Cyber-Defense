@@ -38,7 +38,10 @@ def request(conn: Connection, tenant_id: str, user_id: str) -> tuple[dict[str, A
     created = row is None
     if created:
         row = one(conn, f"""INSERT INTO semantic_validations (tenant_id, requested_by) VALUES (:t, :u)
-                            RETURNING {COLUMNS}""", t=tenant_id, u=user_id)  # noqa: S608
+                            ON CONFLICT DO NOTHING RETURNING {COLUMNS}""", t=tenant_id, u=user_id)  # noqa: S608
+        if row is None:   # someone asked in the same moment: theirs is the tenant's job
+            created = False
+            row = one(conn, f"SELECT {COLUMNS} FROM semantic_validations WHERE status IN ('queued', 'running')")  # noqa: S608
     assert row is not None
     _next(conn, tenant_id, row)
     return row, created
