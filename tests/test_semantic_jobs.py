@@ -146,3 +146,30 @@ def test_a_job_runs_in_bounded_steps_over_one_kept_graph_and_gives_the_verdict_o
     assert failed["status"] == "failed" and failed["failure"] == "KeptGraphChanged" and failed["conforms"] is None
     with tenant_a.conn() as c:
         assert scalar(c, "SELECT count(*) FROM semantic_validation_graphs") == 0
+
+
+def test_the_node_list_is_looked_up_as_a_set_and_answers_as_the_list_would():
+    """The checker asks `target in focus_nodes` for every target; a plain list made that the largest cost of a step."""
+    from pyshacl import validator
+    from rdflib import Literal, URIRef
+    assert sem.FAST_FOCUS_LOOKUP is True and validator.Validator.make_executor._acip_focus is True
+    items = [URIRef("urn:x:1"), URIRef("urn:x:2")]
+    fast = sem._FocusNodes(items)
+    assert list(fast) == items and len(fast) == 2
+    for probe in (URIRef("urn:x:1"), URIRef("urn:x:3"), Literal("urn:x:1"), "urn:x:2"):
+        assert (probe in fast) == (probe in items), probe
+    # The executor the checker builds holds the fast list, so a batch is filtered through it.
+    seen = []
+    original = validator.Validator.make_executor
+
+    def spy(self):
+        ex = original(self)
+        seen.append(type(ex.focus_nodes))
+        return ex
+    validator.Validator.make_executor = spy
+    try:
+        g = sem.with_ontology(sem.Graph())
+        assert sem.check_nodes(g, [URIRef("urn:x:1")], has_ontology=True) == (True, [])
+    finally:
+        validator.Validator.make_executor = original
+    assert seen == [sem._FocusNodes]

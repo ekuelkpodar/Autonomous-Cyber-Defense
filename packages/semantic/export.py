@@ -115,11 +115,63 @@ def _result_key(r: dict[str, Any]) -> tuple[str, str, str, str]:
     return (r["focus"], r["_shape"], r["path_iri"], r["message"])
 
 
-def check_nodes(g: Graph, focus_nodes: list[Any] | None = None) -> tuple[bool, list[dict[str, Any]]]:
+class _FocusNodes(list):
+    """The node list handed to the checker, with membership answered from a set.
+
+    pyshacl asks ``target in focus_nodes`` once for every target of every shape. With a plain list that compares each
+    target with each listed node: measured on a 10,000-asset tenant, about 45 ms per listed node, four times the cost of
+    checking the node. The answers are the same; only the lookup differs."""
+
+    def __init__(self, items: Any = ()) -> None:
+        super().__init__(items)
+        self._members = frozenset(self)
+
+    def __contains__(self, item: object) -> bool:
+        return item in self._members
+
+
+def _fast_focus_lookup() -> bool:
+    """Make the checker keep its node list as ``_FocusNodes``. It copies the list it is given, so this wraps the method
+    that hands the copy to the executor. If that method is not there (another pyshacl version) nothing is changed and
+    the check is only slower. Returns whether the wrapper is in place."""
+    from pyshacl import validator as v
+    original = getattr(v.Validator, "make_executor", None)
+    if original is None:
+        return False
+    if getattr(original, "_acip_focus", False):
+        return True
+
+    def make_executor(self: Any) -> Any:
+        executor = original(self)
+        nodes = getattr(executor, "focus_nodes", None)
+        if type(nodes) is list:
+            executor.focus_nodes = _FocusNodes(nodes)
+        return executor
+
+    make_executor._acip_focus = True  # type: ignore[attr-defined]
+    v.Validator.make_executor = make_executor  # type: ignore[method-assign]
+    return True
+
+
+FAST_FOCUS_LOOKUP = _fast_focus_lookup()
+
+
+def with_ontology(g: Graph) -> Graph:
+    """Add the ontology's statements to a data graph, in place, as the checker would do on a copy for every call.
+    For a caller that checks one graph many times: pass the result to ``check_nodes`` with ``has_ontology=True``."""
+    for triple in ontology_graph():
+        g.add(triple)
+    return g
+
+
+def check_nodes(g: Graph, focus_nodes: list[Any] | None = None, has_ontology: bool = False) -> tuple[bool, list[dict[str, Any]]]:
     """Check a data graph, or only the given nodes of it, against every shipped shape. Returns whether it conforms
-    and every result, in a fixed order. Checking a graph node batch by node batch gives the results of checking it whole."""
-    extra = {"focus_nodes": focus_nodes} if focus_nodes is not None else {}
-    conforms, report, _ = shacl_validate(g, shacl_graph=shapes_graph(), ont_graph=ontology_graph(), inference="none",
+    and every result, in a fixed order. Checking a graph node batch by node batch gives the results of checking it whole.
+    With ``has_ontology`` the graph already holds the ontology (see ``with_ontology``) and is not copied."""
+    extra: dict[str, Any] = {"focus_nodes": focus_nodes} if focus_nodes is not None else {}
+    if not has_ontology:
+        extra["ont_graph"] = ontology_graph()
+    conforms, report, _ = shacl_validate(g, shacl_graph=shapes_graph(), inference="none",
                                          advanced=False, meta_shacl=False, allow_warnings=False, **extra)
     results = []
     for r in report.subjects(RDF.type, URIRef(SH + "ValidationResult")):

@@ -174,9 +174,34 @@ hands over to the next message, so no transaction lasts as long as the job. Chec
 results of checking the graph whole (a test compares them). Measured on this machine, one run each, on a
 1,500-asset tenant (51,004 triples, 4,509 nodes): whole in one call 1.2 s to build and 42.6 s to check; the job
 52.7 s in one step with the 60 s budget, and 61.2 s in three steps (34, 21 and 6 s) with a 20 s budget. Each step
-after the first reads the kept graph again and the checker copies it per batch, which is the extra time. The
-10,000-asset tenant of the table below was not measured again: how long one step takes there, and its peak
-memory (every step still holds the whole graph), are not known. The figures below are from before this change.
+after the first reads the kept graph again and the checker copies it per batch, which is the extra time.
+
+**Measured on a 10,000-asset tenant on 2026-12-22, and a defect found and fixed.** New tenant from
+`scripts/perf_baseline.py` (489,484 triples, 43,324 nodes), one run each, nothing else running.
+
+| | Time | Steps | Longest step | Result |
+|---|---|---|---|---|
+| Job as shipped on 2026-12-21 | stopped after 35.7 min at 26,500 of 43,324 nodes (about 58 min projected) | 26 so far | about 80 s | none |
+| Whole graph in one call, for comparison | 656 s | 1 | 656 s | conforms |
+| The same graph in 500-node batches, after the fix, without storing or reading it | 546 s (87 batches, longest 15.3 s) | n/a | n/a | conforms, same results |
+| Job after the fix | 834 s | 13 | 69.4 s | conforms |
+
+- The defect: given a list of nodes, the SHACL library (pyshacl 0.40.2) asks for every target of every shape
+  whether it is in that list, and the list is searched from the start each time. Profiled: 77 million comparisons
+  for one 500-node batch, about 45 ms per listed node, where checking a node costs about 12 ms. On the 1,500-asset
+  tenant this was hidden; at 10,000 assets it made the job about six times slower than checking the graph whole.
+- The fix (`packages/semantic/export.py`): the list the library holds is replaced by one that answers membership
+  from a set (`_FocusNodes`), and the ontology is added to the graph once per step instead of on a copy for every
+  batch. The results are the same: a test compares a stepwise job with the whole check, and the 87 batches above
+  gave the whole check's verdict and count. The wrapper relies on one method of the pinned library version; if it
+  is missing after an upgrade nothing breaks, the job is only slow again, and a test fails to say so.
+- What a step costs now: about 66 s, of which the larger part is reading the kept graph back (the first step, which
+  builds instead of reading, checked 2,500 nodes; later ones 1,500 to 5,000). Peak memory of the process: 1,374 MB.
+  Every step still holds the whole graph. A longer step budget would mean fewer re-reads; 60 s is my default.
+- Not measured: a tenant above 10,000 assets, a graph with violations at this size, two jobs of different
+  tenants at once.
+
+The figures below are from before owner decision D-9.
 
 Measured once on 2026-12-08 with `scripts/perf_baseline.py --validate` on a new 10,000-asset, 100,000-event
 synthetic tenant (11,000 components, 504 findings, 601 alerts). Other tests were using the same machine and

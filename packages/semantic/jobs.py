@@ -109,8 +109,10 @@ def run(conn: Connection, tenant_id: str, payload: dict[str, Any]) -> None:
             nodes, state, done = _nodes(g), dict(job["report"]["partial"]), job["nodes_done"]
             if len(nodes) != job["nodes_total"]:
                 raise KeptGraphChanged
+        # The node list is taken from the records' own graph; the ontology is added once for the step, not once per batch.
+        sem.with_ontology(g)
         while done < len(nodes):
-            conforms, results = sem.check_nodes(g, nodes[done:done + NODE_BATCH])
+            conforms, results = sem.check_nodes(g, nodes[done:done + NODE_BATCH], has_ontology=True)
             state["conforms"] = state["conforms"] and conforms
             state["result_count"] += len(results)
             state["by_shape"] = sem.count_by_shape(results, state["by_shape"])

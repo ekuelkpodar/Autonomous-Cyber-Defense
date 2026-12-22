@@ -752,3 +752,14 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
   batches of 2,000. The signature check cannot be told apart from the noise. Figures in `docs/ai-governance.md`.
 - Found: five statements per new event; no single slow statement. Sending them in sets was not tried (needs a decision).
 - Not measured: several clients, a network hop, duplicates, a large tenant. One 8.7 s batch is unexplained.
+
+## 54. Background validation measured at 10,000 assets: a slow lookup found and fixed (2026-12-22)
+
+- The stepwise job of D-9 was never measured above 1,500 assets. At 10,000 assets (489,484 triples) it was heading for
+  about an hour, six times the whole-graph check.
+- Cause: pyshacl searches the given node list from the start for every target of every shape. Fix in
+  `packages/semantic/export.py`: membership from a set (`_FocusNodes`), ontology added once per step
+  (`with_ontology`). Same results; one more test.
+- After: 834 s in 13 steps, longest 69 s, 1,374 MB peak. Whole graph in one call the same day: 656 s.
+- No decision was needed: the design the owner chose (keep the graph between steps) is unchanged.
+- Open: the 60 s step budget is my default; most of a step is re-reading the kept graph.

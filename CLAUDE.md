@@ -97,7 +97,8 @@
   SPARQL supplied by a caller, and add no SPARQL endpoint. Every relationship carries one assertion kind:
   never emit an inferred or declared statement as `Observed`. "Not validated" is `conforms: None`, not a
   pass; the same holds for a background job (`packages/semantic/jobs.py`) that is queued, failed or too large,
-  and a job stores the class name of a failure, never its message. The modules are drafts with a placeholder namespace and claim no alignment with a published
+  and a job stores the class name of a failure, never its message. A node batch is checked through `_FocusNodes` and a graph
+  that already holds the ontology (`with_ontology`): keep both, or a large tenant's job takes an hour; after a pyshacl upgrade make sure `FAST_FOCUS_LOOKUP` is still true. The modules are drafts with a placeholder namespace and claim no alignment with a published
   ontology; changing a mapping needs a new `MAPPING_VERSION`. `make ontology-validate` after any change.
 - Telemetry parsers (`packages/connectors/telemetry.py`) read operator-exported files only: no fetch, no
   sensor connection. Keep the field allow-list (never store payloads, raw log lines or user names), never
