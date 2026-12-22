@@ -17,7 +17,7 @@ export function Alerts({ me }: P) {
   const quality = useFetch("/detection-rules/evaluation");
   const act = useAction();
   const triage = (a: any, body: object) => act.run(async () => { await api(`/alerts/${a.id}`, { method: "PATCH", body: { ...body, expected_version: a.version } }); q.reload(); detail.reload(); quality.reload(); return "Alert updated."; });
-  const share = (r: any) => r.true_positive_share === null ? "—" : `${Math.round(r.true_positive_share * 100)}% (95% interval ${Math.round(r.true_positive_share_interval_95[0] * 100)}–${Math.round(r.true_positive_share_interval_95[1] * 100)}%)`;
+  const share = (r: any) => r.true_positive_share === null ? "—" : `${Math.round(r.true_positive_share * 100)}% (95% interval ${Math.round(r.true_positive_share_interval_95[0] * 100)}–${Math.round(r.true_positive_share_interval_95[1] * 100)}%)${r.sufficient === false ? " — too few judged to act on" : ""}`;
   const open = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
     const fd = new FormData(ev.currentTarget);

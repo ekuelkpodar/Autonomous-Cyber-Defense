@@ -10,7 +10,7 @@ from typing import Any
 from sqlalchemy import Connection
 
 from packages.aigov import service
-from packages.core.db import one, rows
+from packages.core.db import one, rows, scalar
 
 OVERVIEW_VERSION = "ai-overview-1.0"
 WINDOW = timedelta(days=7)
@@ -33,8 +33,11 @@ def overview(conn: Connection, mode: str, now: datetime | None = None) -> dict[s
                           FROM ai_delegations""", now=now) or {}
     decided = rows(conn, """SELECT outcome, mode, count(*) AS n FROM (
                               SELECT outcome, mode FROM ai_decisions WHERE created_at >= :s ORDER BY created_at DESC, id DESC LIMIT :cap
-                            ) d GROUP BY outcome, mode ORDER BY outcome, mode""", s=since, cap=DECISION_CAP + 1)
+                            ) d GROUP BY outcome, mode ORDER BY outcome, mode""", s=since, cap=DECISION_CAP)
     counted = sum(d["n"] for d in decided)
+    # Whether one more exists is asked separately, so the groups add up to the number counted.
+    beyond = bool(scalar(conn, "SELECT 1 FROM ai_decisions WHERE created_at >= :s ORDER BY created_at DESC, id DESC OFFSET :cap LIMIT 1",
+                         s=since, cap=DECISION_CAP))
     reviews = one(conn, """SELECT count(*) FILTER (WHERE status = 'pending' AND expires_at > :now) AS pending,
                              count(*) FILTER (WHERE status = 'pending' AND expires_at <= :now) AS expired, count(*) AS total
                            FROM ai_reviews""", now=now) or {}
@@ -64,9 +67,12 @@ def overview(conn: Connection, mode: str, now: datetime | None = None) -> dict[s
         "counts": {
             "agents": {"usable": agents.get("usable", 0), "of": agents.get("total", 0), "never_reported": agents.get("never_reported", 0),
                        "synthetic": agents.get("synthetic", 0), "view": "inventory"},
-            "delegations": {"in_force": grants.get("in_force", 0), "of": grants.get("total", 0), "revoked": grants.get("revoked", 0),
+            # "in force" here is by the delegation's own dates and revocation; one whose parent is revoked or expired is
+            # still counted, although a decision would refuse it.
+            "delegations": {"in_force": grants.get("in_force", 0), "in_force_means": "not revoked and inside its own dates",
+                            "of": grants.get("total", 0), "revoked": grants.get("revoked", 0),
                             "expired": grants.get("expired", 0), "view": "identity"},
-            "decisions": {"window_days": WINDOW.days, "counted": min(counted, DECISION_CAP), "cap_reached": counted > DECISION_CAP,
+            "decisions": {"window_days": WINDOW.days, "counted": counted, "cap_reached": beyond,
                           "by_outcome": [{"outcome": d["outcome"], "mode": d["mode"], "count": d["n"],
                                           "wording": WORDING.get((d["outcome"], d["mode"]), "decided")} for d in decided],
                           "view": "queue"},
@@ -76,8 +82,8 @@ def overview(conn: Connection, mode: str, now: datetime | None = None) -> dict[s
         },
         "sources": cov["sources"], "heartbeat_stale_after_minutes": cov["heartbeat_stale_after_minutes"],
         "needs_attention": attention,
-        "not_shown": ["Cost and token use: no collector field for them is stored.",
-                      "Cloud accounts: no cloud inventory is imported, so account boundaries are unknown.",
+        "not_shown": ["Cost: no cost field is stored. Tokens a collector reports are summed in the rules view only; no limit exists.",
+                      "Cloud accounts: listings an operator imported are under Listings and are not counted here.",
                       "Activity outside the configured collectors."],
         "note": "Counts of stored records. A decision here is this service's answer to a proposed action; outside the local demo "
                 "tool it prevents nothing. 'Would' wording is SHADOW mode; 'locally' is the demo tool only."

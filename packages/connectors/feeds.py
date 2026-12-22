@@ -143,6 +143,10 @@ class SyntheticAdvisoryConnector:
         ext = str(record.get("external_id", ""))
         if not ext.startswith("FIXTURE-ADV-"):
             raise RecordRejected("synthetic advisories must use the FIXTURE-ADV- prefix")
+        for field, top in (("cvss_score", 10), ("epss", 1)):
+            v = record.get(field)
+            if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= top):
+                raise RecordRejected(f"{field} is not a number between 0 and {top}")
         return {"external_id": ext, "namespace": "synthetic", "title": record.get("title"),
                 "description": record.get("description"), "vendor": None, "product": None,
                 "kev_listed": bool(record.get("kev_listed")), "kev_date_added": _date(record.get("kev_date_added")),

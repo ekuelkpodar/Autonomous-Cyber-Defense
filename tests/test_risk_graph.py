@@ -794,3 +794,14 @@ def test_only_a_transient_refusal_is_written_again_and_any_other_error_stops_eve
     with pytest.raises(ClientError):
         store.write_groups("t", groups, 4)
     assert len(ran) < 200                                      # the other sessions stopped instead of draining the queue
+
+
+def test_a_value_that_is_not_a_number_is_a_missing_input_and_criticality_stays_in_range():
+    from packages.risk.scoring import RiskInputs, score
+    full = score(RiskInputs(cvss_score=9.8, epss=0.5, criticality=3, internet_exposed=True, control_gap=0.5))
+    nan = score(RiskInputs(cvss_score=float("nan"), epss=0.5, criticality=3, internet_exposed=True, control_gap=0.5))
+    assert "severity" in nan["missing_inputs"] and nan["score"] is not None and nan["score"] == nan["score"]
+    assert nan["coverage"] < full["coverage"]
+    low = score(RiskInputs(cvss_score=5.0, epss=0.5, criticality=0, internet_exposed=True, control_gap=0.5))
+    high = score(RiskInputs(cvss_score=5.0, epss=0.5, criticality=9, internet_exposed=True, control_gap=0.5))
+    assert 0 <= low["score"] <= high["score"] <= 100

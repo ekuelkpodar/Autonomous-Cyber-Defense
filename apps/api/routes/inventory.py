@@ -40,7 +40,9 @@ def get_asset(asset_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
     a = get_or_404(ctx.conn, "assets", asset_id, "Asset")
     a["components"] = rows(ctx.conn, "SELECT id, name, vendor, product, component_version, purl, cpe, hashes, provenance FROM software_components WHERE asset_id = :a AND removed_at IS NULL ORDER BY name", a=a["id"])
-    a["risk"] = rows(ctx.conn, "SELECT * FROM risk_assessments WHERE asset_id = :a ORDER BY score DESC NULLS LAST", a=a["id"])
+    a["risk"] = rows(ctx.conn, """SELECT r.* FROM risk_assessments r JOIN vulnerability_findings f ON f.id = r.finding_id
+                                    WHERE r.asset_id = :a AND f.status IN ('open', 'candidate')
+                                    ORDER BY r.score DESC NULLS LAST, r.id""", a=a["id"])   # a closed finding's last score is not current
     return a
 
 

@@ -990,3 +990,37 @@ Known and left:
   the next page (import jobs, quarantine, incidents, plans, evidence, assessments, the audit list, the AI lists);
   three numbers in text equal backend constants but come from no response field; exports are called
   "signed" for an HMAC.
+
+## 63. Independent reviews of risk scoring, rule quality, and the AI rules, baselines and overview (2026-12-22)
+
+Fixed, each with a test unless it is wording:
+- Risk: the last score of a finding that has since closed was shown as current on the asset page and ranked by the
+  priorities specialist, which also put findings without a score first. Both now read open and candidate findings
+  only; the specialist lists scored ones. Reading the assessments list queued a whole-tenant recomputation on every
+  call once a closed finding's control gap had expired; only findings still scored are asked about now.
+- Risk: a CVSS, EPSS or control-gap value that is not a number is a missing input (it reached the score as NaN and
+  would have stopped the tenant's recomputation); criticality is kept in range; the synthetic feed refuses such
+  values. A score whose control gap comes from a confirmed drift alert says so and no longer names reviewed controls.
+- AI rules (`ai-rules-2026.12.4`; AI-05, AI-06, AI-08 revision 2): a restricted request that names no run, a model
+  version reported for an unregistered workload or one with no registered version, and a retrieval that names no
+  workload are `insufficient_evidence` (before: `no_finding`, and for the last a finding about "None"). When the
+  window holds more records than are read, no rule says `no_finding`.
+- AI overview: the decision groups now add up to the number counted at the cap; two fixed sentences that were not
+  true (tokens "not stored", "no cloud inventory is imported") are corrected; "in force" says what it means.
+- Rule quality view: a share from fewer judged alerts than the minimum is marked as too few, in both tables.
+
+Known and left:
+- Risk: a shared feed sync recomputes only the tenant that ran it; expiry by time alone is noticed only when the
+  assessments list is read; a stale EPSS is not flagged; a score can be produced from criticality, exposure and
+  control gap alone (coverage 0.5, uncertainty high); the explanation rounds inputs to two decimals; rows of closed
+  findings stay stored.
+- Rule quality: the latest label is chosen by transaction start time; a merged burst's closed duplicate still
+  counts; the threshold comparison stops after twelve steps without saying so.
+- AI rules: the cap drops the newest part of the window; AI-10's decision lookup has limits of its own that can
+  produce a false "no decision"; AI-07 and the record queries are cut without entering `complete`.
+- AI baselines: with more than half the history days at zero the usual range collapses to a small constant, so an
+  agent that runs on some days only is marked above range on each of them; a day without events and a day without a
+  collector are both zero; the reads are capped without a flag. Nothing reads a baseline, so this misleads a reader
+  only. It needs a rule for sparse histories, which is a design choice.
+- Related records: each join keeps the oldest 100 without a flag; a run name shared by two collectors joins as exact.
+- Unbounded reads: collector coverage and first-seen dates scan all AI events; several lookups compare ids as text.

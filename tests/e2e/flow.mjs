@@ -385,7 +385,7 @@ try {
   // The command center is the default view: stored counts with denominators, and what waits for a person.
   await page.getByTestId("ai-command").getByText(/prevents nothing/).waitFor();
   await page.getByTestId("ai-attention").getByRole("link", { name: /Requests waiting for a second person: 1/ }).waitFor();
-  await page.getByTestId("ai-command").getByText(/Cost and token use/).waitFor();
+  await page.getByTestId("ai-command").getByText(/Cost: no cost field is stored/).waitFor();
   await shot("14-ai-command-center");
   await page.getByRole("tab", { name: "Agent activity" }).click();
   await page.getByRole("row", { name: /run-42/ }).click();

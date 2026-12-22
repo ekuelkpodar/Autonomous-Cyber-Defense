@@ -16,7 +16,7 @@ from sqlalchemy import Connection
 from packages.aigov.service import HEARTBEAT_STALE
 from packages.core.db import rows, scalar
 
-RULES_VERSION = "ai-rules-2026.12.3"
+RULES_VERSION = "ai-rules-2026.12.4"   # .4: undecidable cases of AI-05, AI-06 and AI-08, and a cut-off window, are not "no finding"
 MAX_WINDOW = timedelta(days=7)
 MAX_ROWS = 2000                       # per source query; above it the rule reports that it was cut
 LAG_ALLOWANCE = timedelta(minutes=10)  # an observed result may arrive before its decision is recorded
@@ -69,11 +69,11 @@ RULES: tuple[Rule, ...] = (
        ("ai_events document.retrieved", "ai_events tool.requested", "ai_resources"), "run, document", "low",
        "Correlation in time within one run. It does not show that the document caused the request.",
        "Any run that reads outside documents and also works with restricted records by design.",
-       "Read the run's timeline. Ask the workload's owner whether the request belongs to the task."),
+       "Read the run's timeline. Ask the workload's owner whether the request belongs to the task.", revision=2),
     _r("AI-06", "Unapproved manifest, model or tool revision", "shadow", ("ai_decisions", "ai_events", "ai_agents"), "agent, kind, reported value",
        "medium", "Approved change windows are not recorded on this platform, so none is checked; each finding says so.",
        "A planned upgrade registered after it went live.",
-       "Compare with the change record held elsewhere. Register and approve the new version, or stop the workload's owner using it."),
+       "Compare with the change record held elsewhere. Register and approve the new version, or stop the workload's owner using it.", revision=2),
     _r("AI-07", "Memory revision without trusted provenance", "shadow", ("ai_memory_revisions", "ai_documents"), "memory entry, revision", "medium",
        "Only approved revisions count: a proposal or a rejected revision is not a committed change.",
        "A fact a person confirmed out of band but recorded as an agent's inference.",
@@ -83,7 +83,7 @@ RULES: tuple[Rule, ...] = (
        "A withheld check with no reported retrieval is a blocked read, not a finding. Insufficient evidence when the document is not on "
        "record or its access record changed after the event (document history is not kept).",
        "A document re-shared after the event; a collector that reports attempts as retrievals.",
-       "Confirm with the document's owner whether the agent should have had access at the time."),
+       "Confirm with the document's owner whether the agent should have had access at the time.", revision=2),
     _r("AI-09", "Call limit exceeded", "shadow", ("ai_decisions", "ai_events usage.recorded"), "delegation", "low",
        "A budget denial is a refused request, not billed usage. Token and cost limits do not exist here; reported tokens are shown only.",
        "A legitimate burst on a budget set too low.",
@@ -242,6 +242,11 @@ def evaluate(conn: Connection, hours: int = 24, now: datetime | None = None) -> 
                                              decision_id=str(ds[0]["id"]) if ds else None))
         elif t == "document.retrieved" and b.get("trust_label") == "untrusted" and e["run_ref"]:
             retrieved.setdefault(e["run_ref"], []).append(e)
+        elif t == "tool.requested" and b.get("resource_ref") in restricted and not e["run_ref"]:
+            # AI-05 compares within one run. A request for a restricted record that names no run cannot be compared.
+            unsure["AI-05"].append(_f(f"AI-05:norun:{e['agent_ref']}:{b['resource_ref']}",
+                                      f"A request for restricted record {b['resource_ref']} names no run, so what was retrieved before it "
+                                      "in the same run is not known.", e["occurred_at"], "reported", "none", event=e["event_id"]))
         elif t == "tool.requested" and e["run_ref"] in retrieved and b.get("resource_ref") in restricted:
             # AI-05: the earliest untrusted retrieval before this request, in the same run.
             doc = retrieved[e["run_ref"]][0]
@@ -253,11 +258,21 @@ def evaluate(conn: Connection, hours: int = 24, now: datetime | None = None) -> 
         elif t in ("run.started", "model.invoked") and b.get("model_version") and e["agent_ref"] in agents:
             examined["AI-06"] += 1
             reg = agents[e["agent_ref"]]["model_version"]
-            if reg and b["model_version"] != reg:
+            if not reg:
+                unsure["AI-06"].append(_f(f"AI-06:{e['agent_ref']}:model:none-registered",
+                                          f"A collector reported model version {b['model_version']} for {e['agent_ref']}; no model version is "
+                                          "registered for it, so the two cannot be compared.", e["occurred_at"], "reported", "none",
+                                          event=e["event_id"]))
+            elif b["model_version"] != reg:
                 found["AI-06"].append(_f(f"AI-06:{e['agent_ref']}:model:{b['model_version']}",
                                          f"A collector reported model version {b['model_version']} for {e['agent_ref']}; {reg} is registered. "
                                          "No change-window record exists here to check against.",
                                          e["occurred_at"], "reported", "medium", event=e["event_id"], run=e["run_ref"]))
+        elif t in ("run.started", "model.invoked") and b.get("model_version"):
+            # AI-06: a model version was reported for a workload that is not registered, so there is nothing to compare with.
+            unsure["AI-06"].append(_f(f"AI-06:{e['agent_ref']}:model:unregistered",
+                                      f"A collector reported model version {b['model_version']} for {e['agent_ref'] or 'an unnamed workload'}, "
+                                      "which is not in the inventory.", e["occurred_at"], "reported", "none", event=e["event_id"]))
         elif t == "usage.recorded":
             tokens += int(b.get("tokens") or 0)
         if t == "tool.requested":
@@ -286,7 +301,11 @@ def evaluate(conn: Connection, hours: int = 24, now: datetime | None = None) -> 
             examined["AI-08"] += 1
             key = f"AI-08:{e['agent_ref']}:{b['document_ref']}"
             d = docs.get(b["document_ref"])
-            if d is None:
+            if not e["agent_ref"]:
+                unsure["AI-08"].append(_f(key, f"A retrieval of {b['document_ref']} was reported without naming the workload, so it cannot be "
+                                               "compared with the document's access record.", e["occurred_at"], "reported", "none",
+                                          event=e["event_id"]))
+            elif d is None:
                 unsure["AI-08"].append(_f(key, f"Document {b['document_ref']} is not on record, so its access rules are not known.",
                                           e["occurred_at"], "reported", "none", event=e["event_id"]))
             elif d["updated_at"] > e["occurred_at"]:
@@ -337,7 +356,12 @@ def evaluate(conn: Connection, hours: int = 24, now: datetime | None = None) -> 
             m = merged.setdefault(f["dedup_key"], {**f, "count": 0})
             m["count"] += 1
         state = "findings" if merged else "insufficient_evidence" if unsure[r.id] else "nothing_examined" if examined[r.id] == 0 else "no_finding"
-        out.append({"id": r.id, "title": r.title, "status": r.status, "state": state, "severity": r.severity, "guard": r.guard,
+        partial = None
+        if cut and state == "no_finding":
+            # The window holds more records than were read, and the ones left out are its newest. Nothing found in the part
+            # read says nothing about the rest.
+            state, partial = "insufficient_evidence", f"Only the first {MAX_ROWS:,} decisions and events of the window were read."
+        out.append({"id": r.id, "title": r.title, "status": r.status, "state": state, "severity": r.severity, "guard": r.guard, "partial": partial,
                     "findings": list(merged.values())[:100], "insufficient": unsure[r.id][:100], "examined": examined[r.id]})
     return {"rules_version": RULES_VERSION, "window": {"from": start, "to": now, "hours": int((now - start).total_seconds() // 3600)},
             "complete": not cut, "rules": out, "reported_tokens_in_window": tokens,

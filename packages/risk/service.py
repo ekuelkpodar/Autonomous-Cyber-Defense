@@ -34,6 +34,8 @@ def recompute(conn: Connection, tenant_id: str, asset_ids: list[str] | None = No
             control_gap=gap, kev_listed=bool(f["kev_listed"]))
         r = score(inputs)
         explanation = r["explanation"]
+        if confirmed_drift:
+            explanation += " Control gap is 1.00 because a reported control drift on this asset was confirmed by an analyst."
         if gap is not None and not confirmed_drift:
             explanation += (f" Control gap: {g['unmet_controls']} of {g['assessed_controls']} assessed control(s) "
                             f"on this asset are not met.")
@@ -47,7 +49,9 @@ def recompute(conn: Connection, tenant_id: str, asset_ids: list[str] | None = No
             "control_gap": inputs.control_gap,
             "control_gap_source": ("confirmed_drift_alert" if confirmed_drift
                                    else "reviewed_controls" if gap is not None else None),
-            "control_gap_rule": g.get("rule"), "control_gap_controls": g.get("controls", []),
+            # The reviewed controls are named only when they are what the value came from.
+            "control_gap_rule": None if confirmed_drift else g.get("rule"),
+            "control_gap_controls": [] if confirmed_drift else g.get("controls", []),
             "control_gap_valid_until": None if confirmed_drift or gap is None else g.get("valid_until"),
             "kev_listed": inputs.kev_listed,
             "finding_status": f["status"], "vulnerability_updated_at": f["vuln_updated"],

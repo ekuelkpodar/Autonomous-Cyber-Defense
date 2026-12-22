@@ -72,8 +72,9 @@ def _priorities(conn: Connection, i: TopIn, now: datetime) -> dict[str, Any]:
                                  v.external_id AS vulnerability, f.status AS finding_status, r.finding_id
                           FROM risk_assessments r JOIN assets a ON a.id = r.asset_id
                           JOIN vulnerability_findings f ON f.id = r.finding_id JOIN vulnerabilities v ON v.id = f.vulnerability_id
+                          WHERE f.status IN ('open', 'candidate') AND r.score IS NOT NULL
                           ORDER BY r.score DESC, r.id LIMIT :n""", n=i.top)
-    return {"items": items, "order": "stored heuristic priority, highest first",
+    return {"items": items, "order": "stored heuristic priority, highest first; open and candidate findings that have a score",
             "disclaimer": "A heuristic for ordering review work. Not a probability and not a financial estimate."}
 
 

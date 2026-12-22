@@ -1,5 +1,6 @@
 """Explainable priority score. A heuristic for ordering review work: not a probability and not
 a financial estimate. Deterministic for a given input and model version."""
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,14 +20,19 @@ class RiskInputs:
     kev_listed: bool = False
 
 
+def _known(v: float | None) -> bool:
+    """A value that is not a number (NaN, infinity) is a missing input, not a severity."""
+    return v is not None and math.isfinite(v)
+
+
 def normalize(i: RiskInputs) -> dict[str, float | None]:
     return {
-        "severity": None if i.cvss_score is None else min(max(i.cvss_score / 10.0, 0.0), 1.0),
-        "exploitability": None if i.epss is None else min(max(i.epss, 0.0), 1.0),
-        "asset_criticality": None if i.criticality is None else (i.criticality - 1) / 4.0,
+        "severity": None if not _known(i.cvss_score) else min(max(i.cvss_score / 10.0, 0.0), 1.0),
+        "exploitability": None if not _known(i.epss) else min(max(i.epss, 0.0), 1.0),
+        "asset_criticality": None if i.criticality is None else min(max((i.criticality - 1) / 4.0, 0.0), 1.0),
         # Unknown exposure is not confirmed exposure and not confirmed absence.
         "exposure": None if i.internet_exposed is None else (1.0 if i.internet_exposed else 0.2),
-        "control_gap": None if i.control_gap is None else min(max(i.control_gap, 0.0), 1.0),
+        "control_gap": None if not _known(i.control_gap) else min(max(i.control_gap, 0.0), 1.0),
     }
 
 

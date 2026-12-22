@@ -193,3 +193,27 @@ def test_related_records_keep_exact_and_inferred_joins_apart_and_add_nothing_to_
         other = scalar(c, "SELECT id FROM alerts WHERE rule_id NOT LIKE 'ai-%' LIMIT 1")
     assert tenant_b.get(f"/ai/alerts/{alert}/related").status_code == 404
     assert tenant_a.get("/ai/alerts/not-an-id/related").status_code == 404 and other is None
+
+
+def test_what_cannot_be_compared_is_insufficient_evidence_and_a_cut_off_window_is_never_no_finding(tenant_a, monkeypatch):
+    seed(tenant_a)
+    with tenant_a.conn() as c:
+        restricted = scalar(c, "SELECT external_id FROM ai_resources WHERE classification = 'restricted' LIMIT 1")
+        doc = scalar(c, "SELECT external_id FROM ai_documents LIMIT 1")
+        norun = {k: v for k, v in demo._event(90, "tool.requested", later(0), resource_ref=restricted).items() if k not in ("run_id", "trace_id")}
+        unknown = {**demo._event(91, "model.invoked", later(0), model_version="m-9"), "agent_ref": "not-registered"}
+        unnamed = {k: v for k, v in demo._event(92, "document.retrieved", later(0), document_ref=doc).items() if k != "agent_ref"}
+        out = service.import_events(c, tenant_a.id, None, [norun, unknown, unnamed])
+        assert out["accepted"] == 3, out
+        got = by_id(rules.evaluate(c, 1, now=later(1)))
+        assert any(i["dedup_key"].startswith("AI-05:norun:") for i in got["AI-05"]["insufficient"])
+        assert any(i["dedup_key"] == "AI-06:not-registered:model:unregistered" for i in got["AI-06"]["insufficient"])
+        assert any("without naming the workload" in i["text"] for i in got["AI-08"]["insufficient"])
+        assert not any("None retrieved" in f["text"] for f in got["AI-08"]["findings"])
+        # A window with more records than are read: no rule may say "no finding" for it.
+        whole = rules.evaluate(c, 1, now=later(1))
+        assert whole["complete"] is True
+        monkeypatch.setattr(rules, "MAX_ROWS", 3)
+        cut = rules.evaluate(c, 1, now=later(1))
+        assert cut["complete"] is False and not any(r["state"] == "no_finding" for r in cut["rules"])
+        assert any(r["partial"] and "Only the first 3" in r["partial"] for r in cut["rules"])
