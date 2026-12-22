@@ -380,3 +380,26 @@ def test_an_id_written_in_upper_case_is_the_same_id(tenant_a):
     r = tenant_a.post("/plans", body.model_dump(mode="json"), role="analyst")
     assert r.status_code == 201, r.text
     assert r.json()["target_asset_ids"] == [a] and r.json()["state"] not in ("DENIED", "INVALID")
+
+
+def test_the_export_check_script_exits_two_without_a_key_and_treats_an_empty_key_as_none(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    from packages.core.cases import sign_manifest
+    from packages.core.hashing import sha256_bytes
+    body = b'{"synthetic": true}'
+    manifest = json.dumps({"tenant_id": "t", "files": {"a.json": {"sha256": sha256_bytes(body)}}}).encode()
+    bundle = tmp_path / "bundle.zip"
+    with zipfile.ZipFile(bundle, "w") as z:
+        z.writestr("a.json", body)
+        z.writestr("manifest.json", manifest)
+        z.writestr("manifest.sig", sign_manifest(manifest, ""))          # made by someone who holds no key at all
+    env = {k: v for k, v in os.environ.items() if k != "ACIP_EXPORT_SIGNING_KEY"}
+
+    def run(*args, **extra):
+        return subprocess.run([sys.executable, "scripts/verify_export.py", str(bundle), *args], env={**env, **extra},
+                              capture_output=True, text=True, check=False).returncode
+    assert run() == 2 and run("--key", "") == 2 and run(ACIP_EXPORT_SIGNING_KEY="") == 2
+    assert run("--key", "some-key") == 1 and run(ACIP_EXPORT_SIGNING_KEY="some-key") == 1

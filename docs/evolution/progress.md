@@ -1058,7 +1058,7 @@ Fixed in the scripts, each with a test unless noted:
   anchor file is ahead of the log (the log is shorter than what was anchored); a database with no tenant exits 2.
   The last two are not covered by a test.
 - `verify_export.py`: the key can come from `ACIP_EXPORT_SIGNING_KEY`; an empty key is no key (before: an HMAC with an
-  empty key could pass). Not covered by a test.
+  empty key could pass).
 - `retention.py`: when removing files fails after the deletion has committed, the report of what was deleted is kept
   and the file error added to it (before: the report was replaced by the error). Not covered by a test.
 - Incident timeline entries with the same time have one order; an alert in several incidents names the same one each time.
