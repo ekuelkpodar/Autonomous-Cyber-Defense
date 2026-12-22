@@ -78,11 +78,13 @@ def main() -> None:
     client = TestClient(app)
 
     def token(role: str) -> dict:
-        return {"Authorization": "Bearer " + client.post("/api/v1/auth/dev-login", json={"tenant": slug, "email": f"{role}@{slug}.example"}).json()["token"]}
+        r = client.post("/api/v1/auth/dev-login", json={"tenant": slug, "email": f"{role}@{slug}.example"})
+        return {"Authorization": "Bearer " + r.json()["token"]}
 
     key = Ed25519PrivateKey.generate()
     pub = base64.b64encode(key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
-    cred = client.post("/api/v1/machine-credentials", headers=token("tenant_admin"), json={"name": "perf (synthetic)", "public_key": pub}).json()["id"]
+    cred = client.post("/api/v1/machine-credentials", headers=token("tenant_admin"),
+                       json={"name": "perf (synthetic)", "public_key": pub}).json()["id"]
     analyst = {**token("analyst"), "Content-Type": "application/json"}
 
     def by_person(body: bytes) -> dict:
@@ -107,8 +109,8 @@ def main() -> None:
                   f"min={row['min_ms']} max={row['max_ms']} events/s={row['events_per_s_at_median']}")
     with tenant_conn(appdb, tid) as c:
         result["rows_stored"] = {t: scalar(c, f"SELECT count(*) FROM {t}") for t in ("ai_events", "ai_event_batches", "audit_log")}  # noqa: S608
-    result["not_measured"] = ["several clients at once", "a network hop or TLS", "duplicate or conflicting events", "a tenant that already holds many events",
-                              "refused requests (bad signature)"]
+    result["not_measured"] = ["several clients at once", "a network hop or TLS", "duplicate or conflicting events",
+                              "a tenant that already holds many events", "refused requests (bad signature)"]
     print(json.dumps(result["rows_stored"]))
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
