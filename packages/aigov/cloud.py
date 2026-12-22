@@ -29,6 +29,7 @@ from sqlalchemy import Connection
 from packages.core import storable
 from packages.core.audit import audit
 from packages.core.db import execute_many, jdump, one, rows
+from packages.core.outbox import enqueue_projection
 
 READER_VERSION = "cloud-export-reader-1.0"
 NAMES_READ = "2026-12-20"
@@ -229,6 +230,8 @@ def import_export(conn: Connection, tenant_id: str, actor_id: str | None, *, fmt
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.cloud.import", object_type="ai_cloud_import", object_id=str(imp["id"]),
           after={"provider": out["provider"], "format": fmt, "recorded": len(resources), "rejected": out["rejected_count"],
                  "file_sha256": digest})
+    if resources and one(conn, "SELECT 1 AS x FROM ai_cloud_links WHERE withdrawn_at IS NULL LIMIT 1"):
+        enqueue_projection(conn, tenant_id)     # a linked resource's type, region or listing date may have changed
     return {"import_id": str(imp["id"]), "file_sha256": digest, "recorded": len(resources), "accounts": accounts[:500],
             "exported_at": exported_at, "data_label": data_label, "owner_tag": owner_tag, **out}
 
@@ -241,7 +244,8 @@ class CloudLinkError(Exception):
 
 LINK_NOTE = ("Each link is a statement a named person recorded here: that the agent runs on, or uses, the listed resource. Nothing "
              "derived it from a name, tag or type, nothing observed it, and it was not checked against the cloud account. A link "
-             "is not evidence that the agent used the resource, and no decision, rule or score reads it.")
+             "is not evidence that the agent used the resource, and no decision, rule or score reads it. The graph shows a standing "
+             "link as a declared edge.")
 
 _LINKS = """
     SELECT l.id, l.created_at AS declared_at, l.declared_by, l.relation, l.withdrawn_at, l.withdrawn_by,
@@ -278,6 +282,7 @@ def declare_link(conn: Connection, tenant_id: str, actor_id: str | None, *, reso
                        VALUES (:t, :r, :a, :k, :u) RETURNING id""", t=tenant_id, r=resource_id, a=agent_id, k=relation, u=actor_id) or {}
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.cloud.link.declare", object_type="ai_cloud_link", object_id=str(row["id"]),
           after={"resource_id": resource_id, "agent_id": agent_id, "relation": relation})
+    enqueue_projection(conn, tenant_id)         # the graph shows a resource only while a link to an agent stands
     return {"id": str(row["id"]), "state": "standing", "assertion": "declared", "note": LINK_NOTE}
 
 
@@ -291,6 +296,7 @@ def withdraw_link(conn: Connection, tenant_id: str, actor_id: str | None, link_i
     one(conn, "UPDATE ai_cloud_links SET withdrawn_at = now(), withdrawn_by = :u WHERE id = :i AND withdrawn_at IS NULL RETURNING id",
         u=actor_id, i=link_id)
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.cloud.link.withdraw", object_type="ai_cloud_link", object_id=link_id)
+    enqueue_projection(conn, tenant_id)
     return {"id": link_id, "state": "withdrawn"}
 
 

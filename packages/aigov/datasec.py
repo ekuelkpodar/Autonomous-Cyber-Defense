@@ -16,6 +16,7 @@ from packages.aigov.contracts import DocumentImport, MemoryProposalIn, MemoryRol
 from packages.aigov.service import AiError
 from packages.core.audit import audit
 from packages.core.db import execute, jdump, one, rows, scalar
+from packages.core.outbox import enqueue_projection
 
 DATA_POLICY_VERSION = "ai-data-2026.12.1"
 NOT_AVAILABLE = "not_available"            # the only reason a caller ever sees
@@ -41,6 +42,8 @@ def import_documents(conn: Connection, tenant_id: str, actor_id: str | None, dat
         _document_revision(conn, tenant_id, d.external_id, actor_id)
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.documents.import", object_type="ai_document",
           reason=f"{len(data.documents)} document versions")
+    if data.documents:
+        enqueue_projection(conn, tenant_id)
     return {"documents": len(data.documents)}
 
 
@@ -50,6 +53,8 @@ def revoke_document(conn: Connection, tenant_id: str, actor_id: str | None, exte
     _document_revision(conn, tenant_id, external_id, actor_id)
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.document.revoke", object_type="ai_document", object_id=external_id,
           reason=f"{n} version(s) revoked; takes effect on the next check, including a render of an earlier retrieval")
+    if n:
+        enqueue_projection(conn, tenant_id)
     return {"external_id": external_id, "revoked_versions": n}
 
 

@@ -7,7 +7,7 @@
 @prefix ai: <urn:acip:ont:ai#> .
 @prefix shp: <urn:acip:ont:shapes#> .
 
-shp:TenantScopeShape sh:targetClass ai:Agent , ai:Tool , ai:Destination , ai:Delegation .
+shp:TenantScopeShape sh:targetClass ai:Agent , ai:Tool , ai:Destination , ai:Delegation , ai:Component , ai:Document , ai:CloudResource .
 
 shp:AiAgentShape a sh:NodeShape ;
     sh:targetClass ai:Agent ;
@@ -15,7 +15,33 @@ shp:AiAgentShape a sh:NodeShape ;
     sh:property [ sh:path ai:agentStatus ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
     sh:property [ sh:path ai:approvalState ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
     sh:property [ sh:path ai:runsOn ; sh:maxCount 1 ; sh:class asset:Asset ; sh:message "An agent runs on an asset, and on one only." ] ;
-    sh:property [ sh:path ai:actsAs ; sh:maxCount 1 ; sh:class idn:Identity ; sh:message "An agent acts as an inventory identity." ] .
+    sh:property [ sh:path ai:actsAs ; sh:maxCount 1 ; sh:class idn:Identity ; sh:message "An agent acts as an inventory identity." ] ;
+    sh:property [ sh:path ai:usesComponent ; sh:class ai:Component ; sh:message "An agent uses components only." ] ;
+    sh:property [ sh:path ai:mayRetrieve ; sh:class ai:Document ; sh:message "An agent may retrieve document records only." ] ;
+    sh:property [ sh:path ai:requestedTool ; sh:class ai:Tool ; sh:message "A requested tool is a tool version of the inventory." ] ;
+    sh:property [ sh:path ai:requestedDestination ; sh:class ai:Destination ; sh:message "A requested destination is a destination of the inventory." ] .
+
+shp:AiComponentShape a sh:NodeShape ;
+    sh:targetClass ai:Component ;
+    sh:property [ sh:path core:externalIdentifier ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ai:componentVersion ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+                  sh:message "A component record describes exactly one version." ] ;
+    sh:property [ sh:path ai:componentApprovalState ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] .
+
+shp:AiDocumentShape a sh:NodeShape ;
+    sh:targetClass ai:Document ;
+    sh:property [ sh:path core:externalIdentifier ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ai:documentVersion ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ai:documentClassification ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+                  sh:message "A document record has exactly one classification." ] ;
+    sh:property [ sh:path ai:documentStatus ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] .
+
+shp:AiCloudResourceShape a sh:NodeShape ;
+    sh:targetClass ai:CloudResource ;
+    sh:property [ sh:path ai:cloudProvider ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ai:lastListedAt ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime ;
+                  sh:message "A listed resource carries the date of the listing that named it." ] ;
+    sh:property [ sh:path ai:statedLinkTo ; sh:class ai:Agent ; sh:message "A stated link goes to an agent." ] .
 
 shp:AiToolShape a sh:NodeShape ;
     sh:targetClass ai:Tool ;
@@ -44,11 +70,13 @@ shp:AiDelegationShape a sh:NodeShape ;
                   sh:message "A delegation always has an end." ] ;
     sh:property [ sh:path ai:revokedAt ; sh:maxCount 1 ; sh:datatype xsd:dateTime ] .
 
-# The AI inventory is declared by the tenant. Nothing in it is an observation of an agent doing something.
+# The AI inventory is declared by the tenant. The two requested links are derived from stored decision records.
+# Nothing in either group is an observation of an agent doing something.
 shp:AiLinkIsDeclaredShape a sh:NodeShape ;
     sh:targetClass core:Assertion ;
-    sh:sparql [ sh:message "An AI inventory link is declared; it is never observed or verified behaviour." ;
+    sh:sparql [ sh:message "An AI inventory link is declared, and a requested link is inferred; neither is ever observed or verified behaviour." ;
         sh:select """SELECT $this WHERE { $this <http://www.w3.org/1999/02/22-rdf-syntax-ns#predicate> ?p ;
                                                 <urn:acip:ont:core#assertionKind> ?k .
                      FILTER (STRSTARTS(STR(?p), "urn:acip:ont:ai#"))
-                     FILTER (?k != <urn:acip:ont:core#Declared>) }""" ] .
+                     BIND (?p IN (<urn:acip:ont:ai#requestedTool>, <urn:acip:ont:ai#requestedDestination>) AS ?derived)
+                     FILTER ( (?derived && ?k != <urn:acip:ont:core#Inferred>) || (!?derived && ?k != <urn:acip:ont:core#Declared>) ) }""" ] .

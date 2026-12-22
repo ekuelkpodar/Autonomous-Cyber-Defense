@@ -14,6 +14,7 @@ from packages.aigov.contracts import ComponentApproval, ComponentImport
 from packages.aigov.service import AiError
 from packages.core.audit import audit
 from packages.core.db import execute, jdump, one, rows
+from packages.core.outbox import enqueue_projection
 
 EVALUATION_STALE = timedelta(days=180)
 
@@ -37,6 +38,8 @@ def import_components(conn: Connection, tenant_id: str, actor_id: str | None, da
                 b=c.sbom_bom_ref, by=actor_id, l=data.data_label)
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.components.import", object_type="ai_component",
           reason=f"{len(data.components)} component versions")
+    if data.components:
+        enqueue_projection(conn, tenant_id)     # components belong to the tenant as a whole: whole-tenant run
     return {"components": len(data.components), "linked_to_sbom_components": linked}
 
 
@@ -57,6 +60,7 @@ def decide_approval(conn: Connection, tenant_id: str, actor_id: str, component_i
         raise AiError(409, "conflict", "The component changed since it was read.")
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action=f"ai.component.{b.decision}", object_type="ai_component", object_id=str(c["id"]),
           reason=f"{c['external_id']} {c['comp_version']} pinned to the stated digest" if b.decision == "approve" else "approval revoked")
+    enqueue_projection(conn, tenant_id)         # the graph carries the approval state
     return done
 
 

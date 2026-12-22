@@ -1134,3 +1134,31 @@ Known and left:
   was stored (OBSERVE mode, a reused request id) can be sent again within the window and gets the same error.
 - Downgrading 0033 keeps runtime credentials as rows nothing can use; upgrading again then needs them removed first.
 - No rate limit per credential; the general limit keys these routes on the caller's address.
+
+## 68. The AI part of the graph widened, by owner decision (2026-12-22)
+
+The owner approved widening the graph and chose all four kinds offered: model components, documents, cloud resources,
+and requested-tool edges.
+
+Built:
+- Projection `projection-3.5`: nodes `AiComponent`, `AiDocument`, `AiCloudResource`; declared edges `USES_COMPONENT`,
+  `MAY_RETRIEVE`, `STATED_LINK`; derived edges `REQUESTED_TOOL`, `REQUESTED_DESTINATION` (asserted false).
+- Migration 0034: two indexes on `ai_decisions` so a requested edge is one probe per agent and tool or destination.
+- A projection is queued when components or documents are imported, a component is approved or revoked, a document is
+  revoked, a cloud link is declared or withdrawn, a listing is imported while a link stands, and when a decision is
+  the first for its agent and tool version or destination.
+- RDF: `ai` module 1.1.0 (three classes, twelve properties), three shapes and a changed link-kind shape,
+  `semantic-mapping-1.4` (three entities, five relationships), five invalid cases, CQ-19 changed, CQ-20 and CQ-21 new.
+- Tests: `tests/test_ai_graph.py` (4), `tests/test_semantic.py` updated.
+
+Choices made here, open to change:
+- A cloud resource is in the graph only while a person's link to an agent stands, not the whole listing.
+- A requested edge counts every decision asked for, denied ones too, has no count and keeps the first time only.
+- A request for a tool version or destination that is not in the inventory gives no edge (there is no node for it).
+- Component-to-component dependencies (`depends_on`) are not projected.
+- The dependency view, snapshots and what-if were not widened.
+
+Known and left:
+- A projection after a first request is a whole-tenant run; a tenant whose agents keep asking about new pairs queues
+  one each time.
+- The example file `ontologies/examples/valid.ttl` was extended by hand for the new kinds.

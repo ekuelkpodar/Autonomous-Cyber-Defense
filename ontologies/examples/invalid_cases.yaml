@@ -165,6 +165,26 @@ cases:
     why: A delegation that names a tool is a permission on record; nobody observed the tool being called.
     update: "DELETE { ?s core:assertionKind ?k } INSERT { ?s core:assertionKind core:Observed } WHERE { ?s rdf:predicate ai:permitsTool ; core:assertionKind ?k }"
     shape: shp:AiLinkIsDeclaredShape
+  - id: component-without-a-version
+    why: A component record describes one version; an approval is tied to that version.
+    update: "DELETE { ?c ai:componentVersion ?v } WHERE { ?c a ai:Component ; ai:componentVersion ?v }"
+    shape: shp:AiComponentShape
+  - id: document-with-two-classifications
+    why: A document record has one classification; two would let the lower one decide.
+    update: "INSERT { ?d ai:documentClassification \"public\" } WHERE { ?d a ai:Document }"
+    shape: shp:AiDocumentShape
+  - id: cloud-resource-without-a-listing-date
+    why: A listed resource is only as current as the listing that named it; without the date its age cannot be stated.
+    update: "DELETE { ?r ai:lastListedAt ?t } WHERE { ?r a ai:CloudResource ; ai:lastListedAt ?t }"
+    shape: shp:AiCloudResourceShape
+  - id: request-stated-as-observed-use
+    why: A decision was asked for; nobody observed the tool being called.
+    update: "DELETE { ?s core:assertionKind ?k } INSERT { ?s core:assertionKind core:Observed } WHERE { ?s rdf:predicate ai:requestedTool ; core:assertionKind ?k }"
+    shape: shp:AiLinkIsDeclaredShape
+  - id: request-stated-as-a-declaration
+    why: Nobody declared that the agent would ask; the link is derived from stored decisions and must say so.
+    update: "DELETE { ?s core:assertionKind ?k } INSERT { ?s core:assertionKind core:Declared } WHERE { ?s rdf:predicate ai:requestedDestination ; core:assertionKind ?k }"
+    shape: shp:AiLinkIsDeclaredShape
   - id: agent-without-a-tenant
     why: An agent belongs to exactly one tenant.
     update: "DELETE { ?a core:inTenant ?t } WHERE { ?a a ai:Agent ; core:inTenant ?t }"

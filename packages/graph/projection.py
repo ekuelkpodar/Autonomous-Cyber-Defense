@@ -32,7 +32,7 @@ from packages.graph.store import (
     safe_name,
 )
 
-PROJECTION_VERSION = "projection-3.4"
+PROJECTION_VERSION = "projection-3.5"
 # Above this many assets a scoped projection is not worth it: project the whole tenant.
 MAX_SCOPED_ASSETS = 500
 # Reference nodes shared by many assets. They exist only while something points at them.
@@ -93,6 +93,20 @@ NODE_QUERIES: dict[str, str] = {
                 'classification_ceiling', classification_ceiling, 'starts_at', starts_at, 'expires_at', expires_at,
                 'revoked', revoked_at IS NOT NULL, 'max_depth', max_depth, 'source', 'ai-inventory') AS props,
                 NULL::uuid AS owner FROM ai_delegations""",
+    # Added by owner decision of 2026-12-22. Identifiers, versions, states and labels only: no digest, no supplier or
+    # provenance text, no source reference, no owner tag, no document body.
+    "AiComponent": """SELECT id, name || ' ' || comp_version AS name, data_label, jsonb_build_object('external_id', external_id,
+                'comp_version', comp_version, 'kind', kind, 'approval_state', approval_state, 'source', 'ai-components') AS props,
+                NULL::uuid AS owner FROM ai_components""",
+    "AiDocument": """SELECT id, external_id || ' ' || doc_version AS name, data_label, jsonb_build_object('external_id', external_id,
+                'doc_version', doc_version, 'classification', classification, 'trust_label', trust_label, 'status', status,
+                'source', 'ai-documents') AS props, NULL::uuid AS owner FROM ai_documents""",
+    # Only a listed resource that a person linked to an agent, while that link stands. The whole listing stays in
+    # PostgreSQL; a resource nobody linked would be a node with no edge.
+    "AiCloudResource": """SELECT r.id, r.resource_id AS name, r.data_label, jsonb_build_object('provider', r.provider,
+                'resource_type', r.resource_type, 'region', r.region, 'last_exported_at', r.last_exported_at,
+                'source', 'cloud-listing') AS props, NULL::uuid AS owner FROM ai_cloud_resources r
+                WHERE r.id IN (SELECT l.resource_id FROM ai_cloud_links l WHERE l.withdrawn_at IS NULL)""",
 }
 
 # (rel, src_label, dst_label, sql returning src, dst, confidence, asserted, observed_at, rule)
@@ -158,6 +172,31 @@ EDGE_QUERIES: list[tuple[str, str, str, str]] = [
      "SELECT d.id AS src, t.id AS dst, 1.0 AS confidence, true AS asserted, d.created_at AS observed_at, NULL AS rule, NULL::uuid AS owner FROM ai_delegations d JOIN ai_tools t ON jsonb_exists(d.allowed_tools, t.external_id)"),
     ("PERMITS_DESTINATION", "AiDelegation", "AiDestination",
      "SELECT d.id AS src, x.id AS dst, 1.0 AS confidence, true AS asserted, d.created_at AS observed_at, NULL AS rule, NULL::uuid AS owner FROM ai_delegations d JOIN ai_destinations x ON jsonb_exists(d.destination_refs, x.external_id)"),
+    # What an imported component document or document record names for an agent: declared, not seen.
+    ("USES_COMPONENT", "AiAgent", "AiComponent",
+     "SELECT a.id AS src, c.id AS dst, 1.0 AS confidence, true AS asserted, c.created_at AS observed_at, NULL AS rule, NULL::uuid AS owner "
+     "FROM ai_components c JOIN ai_agents a ON jsonb_exists(c.used_by_agents, a.external_id)"),
+    ("MAY_RETRIEVE", "AiAgent", "AiDocument",
+     "SELECT a.id AS src, d.id AS dst, 1.0 AS confidence, true AS asserted, d.created_at AS observed_at, NULL AS rule, NULL::uuid AS owner "
+     "FROM ai_documents d JOIN ai_agents a ON jsonb_exists(d.allowed_agents, a.external_id)"),
+    # One person's statement that the agent runs on, or uses, the listed resource. Not observed, not checked.
+    ("STATED_LINK", "AiCloudResource", "AiAgent",
+     "SELECT resource_id AS src, agent_id AS dst, 1.0 AS confidence, true AS asserted, min(created_at) AS observed_at, NULL AS rule, "
+     "NULL::uuid AS owner FROM ai_cloud_links WHERE withdrawn_at IS NULL GROUP BY resource_id, agent_id"),
+    # The only AI edges that are not declarations: derived from stored decisions (asserted = false). An edge says the
+    # agent asked this service for a decision about the tool version or destination at least once, whatever the
+    # answer was. It does not say the tool was called or that anything was sent. No decision is a node, and the edge
+    # carries no count: it changes only when a pair is requested for the first time.
+    ("REQUESTED_TOOL", "AiAgent", "AiTool",
+     "SELECT a.id AS src, t.id AS dst, 1.0 AS confidence, false AS asserted, "
+     "(SELECT min(d.decided_at) FROM ai_decisions d WHERE d.agent_id = a.id AND d.tool_ref = t.external_id AND d.tool_version = t.tool_version) "
+     "AS observed_at, 'ai-decisions-requested' AS rule, NULL::uuid AS owner FROM ai_agents a JOIN ai_tools t ON EXISTS "
+     "(SELECT 1 FROM ai_decisions d WHERE d.agent_id = a.id AND d.tool_ref = t.external_id AND d.tool_version = t.tool_version)"),
+    ("REQUESTED_DESTINATION", "AiAgent", "AiDestination",
+     "SELECT a.id AS src, x.id AS dst, 1.0 AS confidence, false AS asserted, "
+     "(SELECT min(d.decided_at) FROM ai_decisions d WHERE d.agent_id = a.id AND d.destination_ref = x.external_id) AS observed_at, "
+     "'ai-decisions-requested' AS rule, NULL::uuid AS owner FROM ai_agents a JOIN ai_destinations x ON EXISTS "
+     "(SELECT 1 FROM ai_decisions d WHERE d.agent_id = a.id AND d.destination_ref = x.external_id)"),
 ]
 
 

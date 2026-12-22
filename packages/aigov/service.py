@@ -323,6 +323,16 @@ def _alert(conn: Connection, tenant_id: str, agent: dict[str, Any], p: ProposalI
     return str(alert_id)
 
 
+def _first_request(conn: Connection, agent_id: Any, p: ProposalIn, decision_id: str) -> bool:
+    """Whether the decision just stored is the first for its agent and tool version, or for its agent and destination."""
+    if not scalar(conn, """SELECT 1 FROM ai_decisions WHERE agent_id = :a AND tool_ref = :t AND tool_version = :v AND id <> :i LIMIT 1""",
+                  a=agent_id, t=p.tool_ref, v=p.tool_version, i=decision_id):
+        return True
+    return bool(p.destination_ref) and not scalar(
+        conn, "SELECT 1 FROM ai_decisions WHERE agent_id = :a AND destination_ref = :d AND id <> :i LIMIT 1",
+        a=agent_id, d=p.destination_ref, i=decision_id)
+
+
 def evaluate(conn: Connection, tenant_id: str, actor_id: str | None, mode: str, p: ProposalIn,
              now: datetime | None = None, machine_id: str | None = None, signature_sha256: str | None = None) -> dict[str, Any]:
     """Decide one proposed action and record the decision. In LOCAL_ENFORCE an ALLOW also runs the fixture tool,
@@ -375,6 +385,10 @@ def evaluate(conn: Connection, tenant_id: str, actor_id: str | None, mode: str, 
           reason=f"{outcome} {','.join(codes)} ({mode})" + ("; request signed with a registered machine key" if machine_id else ""),
           policy_version=D.AI_POLICY_VERSION, evidence_refs=list(p.evidence_refs))
     telemetry.count("acip.policy.decisions", kind="ai_action", outcome=outcome.lower(), rule=codes[0])
+    if agent and _first_request(conn, agent["id"], p, decision_id):
+        # The graph holds one "requested" edge per agent and tool version or destination. It changes only now, when a
+        # pair is asked about for the first time; the decision above did not read the graph and does not wait for it.
+        enqueue_projection(conn, tenant_id)
     review = None
     # A review asked for by a machine carries the credential's id as its requester. No person has that id, so any
     # reviewer may decide it; a person's own request still cannot be decided by that person.

@@ -41,6 +41,10 @@ Status vocabulary (from the specification): `planned` · `fixture-only` · `inte
 - Added on 2026-12-22 by owner decision: a machine credential for agent runtimes. A runtime signs its decision request
   with a registered Ed25519 key bound to one agent (`POST /ai/decisions/signed`, migration 0033) and is told the decision
   only. A signature shows which key signed, not that the runtime is the agent or respects the decision. Fixture-only.
+- Changed on 2026-12-22 by owner decision: the AI part of the graph and the RDF view also hold components, document
+  records, cloud resources a person linked to an agent, and two "requested" edges derived from stored decisions
+  (agent to tool version or destination; "a decision was asked for", never "used"). `projection-3.5`,
+  `semantic-mapping-1.4`, `ai` module 1.1.0, migration 0034 (two indexes). Fixture-only.
 - Not production-ready. Synthetic testing only; no real tenant data, no deployment, no security review.
 
 ## 2. Test results (actual, this environment)
@@ -51,8 +55,8 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **510 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **105 passed** (405 deselected) |
+| Python tests | `make test` | **511 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **105 passed** (406 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **96%** overall (9,796 statements, 401 missed; measured 2026-12-22). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |

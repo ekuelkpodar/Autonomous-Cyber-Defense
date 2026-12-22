@@ -607,8 +607,10 @@ tests does not establish production readiness.
 
 ## AI inventory in the graph and the RDF view
 
-Agents, tools, destinations and delegations are projected into the graph (`projection-3.4`) and mapped to the
-draft `ai` ontology module (`semantic-mapping-1.3`, `ontologies/ai/ai.ttl`).
+Agents, tools, destinations and delegations are projected into the graph and mapped to the draft `ai` ontology
+module (`ontologies/ai/ai.ttl`). By owner decision of 2026-12-22 the graph (`projection-3.5`) and the RDF view
+(`semantic-mapping-1.4`, module version 1.1.0) also hold components, document records, linked cloud resources and
+the "requested" edges described below.
 
 | Edge | From, to | Meaning |
 |---|---|---|
@@ -619,10 +621,30 @@ draft `ai` ontology module (`semantic-mapping-1.3`, `ontologies/ai/ai.ttl`).
 | `NARROWS` | delegation, delegation | the delegation it was derived from |
 | `PERMITS_TOOL`, `PERMITS_DESTINATION` | delegation, tool or destination | what the delegation names |
 
-Every one is a declaration (`asserted`, `core:Declared`), never an observation: a permitted tool was not thereby
-called, and nothing was thereby sent. Nodes carry identifiers, states and limits only: no purpose, task, prompt,
-manifest digest or model field. Runs, events and decisions are not projected. A decision never reads the graph;
-it reads PostgreSQL, so a late projection cannot grant anything. Inventory changes queue a whole-tenant projection.
+| `USES_COMPONENT` | agent, component | an imported component document names the agent as using the component |
+| `MAY_RETRIEVE` | agent, document record | the document record names the agent as allowed to retrieve it |
+| `STATED_LINK` | cloud resource, agent | a person stated that the agent runs on, or uses, the listed resource |
+| `REQUESTED_TOOL`, `REQUESTED_DESTINATION` | agent, tool version or destination | at least one decision was asked from this service for the pair |
+
+Every edge except the last two is a declaration (`asserted`, `core:Declared`), never an observation: a permitted
+tool was not thereby called, a listed component was not thereby loaded, and nothing was thereby sent.
+
+The two "requested" edges are the only AI edges derived from behaviour the platform recorded. Each is derived from
+stored decisions (`asserted` false, `core:Inferred`, rule `ai-decisions-requested`) and says one thing: the agent
+asked this service for a decision about that tool version or destination at least once, whatever the answer was. A
+denied request gives the edge too. It does not say the tool was called or that anything was sent, and an agent that
+does not ask leaves no edge, so a missing edge is not "unused". The edge carries the time of the first request and
+no count, so it changes only when a pair is requested for the first time; that first request queues a projection.
+
+Nodes carry identifiers, versions, states, labels and limits only: no purpose, task, prompt, manifest or component
+digest, supplier, license, provenance text, source reference, account, owner tag or model field, and no document
+content. A cloud resource is a node only while a person's link to an agent stands; the rest of a listing stays in
+the inventory view. Runs, events, decisions, retrieval checks and memory are not nodes. A decision never reads the
+graph; it reads PostgreSQL, so a late projection cannot grant anything. Changes to these records queue a
+whole-tenant projection.
+
+Left as it was: the dependency view, snapshots and what-if (`ai-snapshot`, `ai-whatif`) still read the four declared
+kinds only, and no rule, score or decision reads the new nodes or edges.
 
 ## Snapshots, as-of views and what-if
 

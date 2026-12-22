@@ -62,7 +62,7 @@ def test_every_module_is_versioned_described_and_refers_only_to_defined_terms():
     assert [m["id"] for m in registry.catalog()] == MODULES
     assert selfcheck.structure_problems() == []
     for s in registry.summary():
-        assert s["version"] == ("1.1.0" if s["id"] == "control" else "1.0.0") and s["iri"] == f"urn:acip:ont:{s['id']}" and s["status"] == "draft"
+        assert s["version"] == ("1.1.0" if s["id"] in ("control", "ai") else "1.0.0") and s["iri"] == f"urn:acip:ont:{s['id']}" and s["status"] == "draft"
         assert s["classes"] >= 1 and s["properties"] >= 4 and s["shapes"] >= 1 and re.fullmatch(r"[0-9a-f]{64}", s["sha256"])
     core = registry.describe("core")
     kinds = {c["curie"] for c in core["concepts"] if c["scheme"] == "core:AssertionKindScheme"}
@@ -89,14 +89,17 @@ def test_shapes_accept_the_example_reject_every_invalid_case_and_the_competency_
 
 def test_mapping_keeps_claim_kinds_apart_and_gives_stable_identifiers():
     d = mp.describe()
-    assert d["version"] == "semantic-mapping-1.3"
+    assert d["version"] == "semantic-mapping-1.4"
     kinds = {r["name"]: r["assertion_kind"] for r in d["relationships"]}
     assert kinds == {"hosts": "core:ImportedClaim", "supports": "core:Declared", "depends_on": "core:Declared",
                      "applies_to": "core:Declared", "evidence_supports": "core:Declared", "evidence_contradicts": "core:Declared",
                      "requires": "core:Declared", "authorized_for": "core:Declared", "groups": "core:Declared",
                      "resembles": "core:Inferred",
                      **{k: "core:Declared" for k in ("ai_runs_on", "ai_acts_as", "ai_delegates_to", "ai_delegated_by", "ai_narrows",
-                                                     "ai_permits_tool", "ai_permits_destination")}}
+                                                     "ai_permits_tool", "ai_permits_destination", "ai_uses_component",
+                                                     "ai_may_retrieve", "ai_stated_link")},
+                     # Derived from stored decision records: "a decision was asked for", never a declaration or an observation.
+                     "ai_requested_tool": "core:Inferred", "ai_requested_destination": "core:Inferred"}
     assert not any(k in ("core:Observed", "core:Verified") for k in kinds.values())       # nothing here is observed or verified
     assert next(e for e in d["entities"] if e["kind"] == "finding")["assertion_kind"] == "core:Inferred"
     # Every class and property the mapping names exists in the ontology.

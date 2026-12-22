@@ -71,7 +71,7 @@ questions:
     question: How many relationships of each kind of claim does the export contain?
     sparql: |
       SELECT ?kind (COUNT(?x) AS ?n) WHERE { ?x a core:Assertion ; core:assertionKind ?kind } GROUP BY ?kind ORDER BY ?kind
-    expect: [["urn:acip:ont:core#Declared", "18"], ["urn:acip:ont:core#ImportedClaim", "1"], ["urn:acip:ont:core#Inferred", "1"]]
+    expect: [["urn:acip:ont:core#Declared", "21"], ["urn:acip:ont:core#ImportedClaim", "1"], ["urn:acip:ont:core#Inferred", "3"]]
   - id: CQ-09
     module: core
     question: Does every tenant record belong to the one tenant of the export?
@@ -151,7 +151,28 @@ questions:
     expect: [["Example dispatch agent (fictional)", "Example web server", "ex-svc-web"]]
   - id: CQ-19
     module: ai
-    question: Is any AI inventory link recorded as anything other than a declaration? (must be none)
+    question: Is any AI inventory link recorded as anything other than a declaration, or a requested link as anything other than inferred? (must be none)
     sparql: |
-      SELECT ?s WHERE { ?s rdf:predicate ?p ; core:assertionKind ?k . FILTER (STRSTARTS(STR(?p), "urn:acip:ont:ai#") && ?k != core:Declared) }
+      SELECT ?s WHERE { ?s rdf:predicate ?p ; core:assertionKind ?k . FILTER (STRSTARTS(STR(?p), "urn:acip:ont:ai#"))
+        BIND (?p IN (ai:requestedTool, ai:requestedDestination) AS ?derived)
+        FILTER ((?derived && ?k != core:Inferred) || (!?derived && ?k != core:Declared)) }
     expect: []
+  - id: CQ-20
+    module: ai
+    question: Which tool versions and destinations did an agent ask this service for a decision about, and which of them does no delegation that was not revoked name for it?
+    sparql: |
+      SELECT ?agent ?what ?named WHERE {
+        ?a a ai:Agent ; core:name ?agent . { ?a ai:requestedTool ?x } UNION { ?a ai:requestedDestination ?x } ?x core:externalIdentifier ?what .
+        BIND (EXISTS { ?d ai:delegatesTo ?a . { ?d ai:permitsTool ?x } UNION { ?d ai:permitsDestination ?x } FILTER NOT EXISTS { ?d ai:revokedAt ?r } } AS ?named) }
+      ORDER BY ?agent ?what
+    expect: [["Example dispatch agent (fictional)", "ex-partner-portal", "true"], ["Example dispatch agent (fictional)", "ex-route-lookup", "true"]]
+  - id: CQ-21
+    module: ai
+    question: Which components, document records and listed cloud resources are tied to each agent, and by what kind of statement?
+    sparql: |
+      SELECT ?agent ?thing ?kind WHERE {
+        ?s rdf:predicate ?p ; rdf:subject ?x ; rdf:object ?y ; core:assertionKind ?k . FILTER (?p IN (ai:usesComponent, ai:mayRetrieve, ai:statedLinkTo))
+        BIND (IF(?p = ai:statedLinkTo, ?y, ?x) AS ?a) BIND (IF(?p = ai:statedLinkTo, ?x, ?y) AS ?t)
+        ?a core:name ?agent . ?t core:externalIdentifier ?thing . BIND (STRAFTER(STR(?k), "#") AS ?kind) }
+      ORDER BY ?thing
+    expect: [["Example dispatch agent (fictional)", "ex-dispatch-model", "Declared"], ["Example dispatch agent (fictional)", "ex-dispatch-procedure", "Declared"], ["Example dispatch agent (fictional)", "example-cloud:endpoint/ex-dispatch (fictional)", "Declared"]]

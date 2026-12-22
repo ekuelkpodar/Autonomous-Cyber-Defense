@@ -175,9 +175,13 @@
   `not_available`; keep the real reason server-side. A memory write stays a proposal until another person approves it,
   history is append-only, and `decide.py` / `service.resolve` must never read memory (a test checks the source). A
   component digest is `declared`, never verified; `approval_matches_digest` and the flags are derived on read.
-- AI inventory in the graph and RDF view: agents, tools, destinations and delegations only, every edge declared
-  (`asserted`, `core:Declared`), tenant-wide owner (`NULL::uuid`). Never project a run, event, decision, purpose,
-  prompt or manifest digest, and never let a decision read the graph.
+- AI inventory in the graph and RDF view: agents, tools, destinations and delegations, and since the owner decision of
+  2026-12-22 components, document records, cloud resources with a standing link, and the two "requested" edges. Every edge
+  is declared (`asserted`, `core:Declared`) except `REQUESTED_TOOL` / `REQUESTED_DESTINATION`, which are derived from stored
+  decisions (`asserted` false, `core:Inferred`): keep them worded "requested", never "used", with no count and no outcome,
+  and never `Observed`. Tenant-wide owner (`NULL::uuid`). Never project a run, event, decision, check or memory as a node, or
+  a purpose, prompt, digest, supplier, source reference, account or owner tag, and never let a decision read the graph.
+  Snapshots and what-if still read the four declared kinds only; widening them needs an owner decision.
 - AI what-if (`packages/aigov/whatif.py`): pure and deterministic over a snapshot of declared records; keep
   recovery, reachability and service impact reported as unknown, refuse what is not modelled, and never word a
   result as a prediction. `ai_snapshots` and `ai_simulations` are append-only; a snapshot is taken only on a
@@ -194,7 +198,8 @@
   later export lacks, never let an older export overwrite a newer one, and word it as an inventory with its stated age, never as
   coverage. `ai_cloud_imports` is append-only. The AI type list is the maintainers' own: keep it labelled so.
   A cloud link (`ai_cloud_links`) is one person's statement: never derive or suggest one from a name, tag or type, never word it as
-  observed or as use, withdraw instead of deleting, and let no decision, rule, score or projection read it without an owner decision.
+  observed or as use, withdraw instead of deleting, and let no decision, rule or score read it without an owner decision (the graph shows a
+  standing link as a declared edge since the owner decision of 2026-12-22).
 - SPDX 3 AI reader (`packages/aigov/spdx_ai.py`): same rules as the ML-BOM reader; the `@context` is compared as text and
   never fetched, `validated` stays `None`, and no `ai_*` text or assessment field is read without an owner decision.
 - ML-BOM reader (`packages/aigov/mlbom.py`): pure, allow-listed metadata from an operator-supplied document; never

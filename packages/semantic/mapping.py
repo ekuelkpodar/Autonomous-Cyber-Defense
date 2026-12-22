@@ -23,7 +23,7 @@ from packages.core.db import rows
 from packages.detection.attack import RULE_TECHNIQUES
 from packages.semantic.registry import STANDARD_PREFIXES, prefixes
 
-MAPPING_VERSION = "semantic-mapping-1.3"
+MAPPING_VERSION = "semantic-mapping-1.4"
 INSTANCE_BASE = "urn:acip:tenant:"
 REFERENCE_BASE = "urn:acip:ref:"
 
@@ -100,6 +100,8 @@ ALERT_NOTE = "Events, the alert's reasons and its evidence payload are not expor
 
 AI_NOTE = "As declared in the AI inventory; no run, decision or event is exported."
 AI_LINK = "'ai-inventory' AS basis"
+AI_REQUESTED = ("Derived from stored decision records: at least one decision was asked from this service for the pair, whatever the "
+                "answer was. Not a declaration and not an observation of a call or a transfer; no decision is exported.")
 
 ENTITIES: tuple[EntityMap, ...] = (
     EntityMap("asset", "asset:Asset", "assets",
@@ -252,6 +254,31 @@ ENTITIES: tuple[EntityMap, ...] = (
               (Field("external_id", "core:externalIdentifier"), Field("name", "core:name"), Field("kind", "ai:destinationKind"),
                Field("status", "ai:destinationStatus"), Field("max_classification", "ai:maxClassification"), DATA_LABEL, *COMMON),
               note=AI_NOTE + " The current status only; earlier revisions are not exported."),
+    EntityMap("ai_component", "ai:Component", "ai_components",
+              """SELECT id, external_id, name, comp_version, kind, approval_state, data_label, 'ai-components' AS source,
+                        created_at, updated_at, version
+                 FROM ai_components ORDER BY id LIMIT :lim""",
+              (Field("external_id", "core:externalIdentifier"), Field("name", "core:name"), Field("comp_version", "ai:componentVersion"),
+               Field("kind", "ai:componentKind"), Field("approval_state", "ai:componentApprovalState"), DATA_LABEL, *COMMON),
+              note="As an imported component document listed it. The digests, the supplier, the license, the provenance text and "
+                   "the dependency list are not exported."),
+    EntityMap("ai_document", "ai:Document", "ai_documents",
+              """SELECT id, external_id, doc_version, classification, trust_label, status, data_label, 'ai-documents' AS source,
+                        created_at, updated_at, version
+                 FROM ai_documents ORDER BY id LIMIT :lim""",
+              (Field("external_id", "core:externalIdentifier"), Field("doc_version", "ai:documentVersion"),
+               Field("classification", "ai:documentClassification"), Field("trust_label", "ai:trustLabel"),
+               Field("status", "ai:documentStatus"), DATA_LABEL, *COMMON),
+              note="The record's labels and state. The source reference and the content digest are not exported; no content is held."),
+    EntityMap("ai_cloud_resource", "ai:CloudResource", "ai_cloud_resources",
+              """SELECT r.id, r.resource_id, r.provider, r.resource_type, r.last_exported_at, r.data_label, 'cloud-listing' AS source,
+                        r.created_at, r.updated_at, r.version
+                 FROM ai_cloud_resources r
+                 WHERE r.id IN (SELECT l.resource_id FROM ai_cloud_links l WHERE l.withdrawn_at IS NULL) ORDER BY r.id LIMIT :lim""",
+              (Field("resource_id", "core:externalIdentifier"), Field("provider", "ai:cloudProvider"),
+               Field("resource_type", "ai:resourceType"), Field("last_exported_at", "ai:lastListedAt", "dateTime"), DATA_LABEL, *COMMON),
+              note="Only a listed resource that a person linked to an agent, while the link stands. The account, the region and "
+                   "the owner tag are not exported; the listing is an inventory with a date, not coverage."),
     EntityMap("ai_delegation", "ai:Delegation", "ai_delegations",
               """SELECT id, external_id, classification_ceiling, starts_at, expires_at, revoked_at, data_label,
                         'ai-inventory' AS source, created_at, updated_at, version
@@ -306,6 +333,33 @@ RELATIONS: tuple[RelationMap, ...] = (
                 params=RULE_MAP_PARAMS,
                 note="The rule author's claim that the rule's pattern resembles the technique. Nothing was observed being done. "
                      "A mapped technique that is missing from the loaded reference subset is left out."),
+    RelationMap("ai_uses_component", "ai:usesComponent", "ai_agent", "ai_component", "core:Declared", "ai_components",
+                """SELECT a.id AS src, c.id AS dst, 'ai-components' AS basis FROM ai_components c
+                   JOIN ai_agents a ON jsonb_exists(c.used_by_agents, a.external_id) ORDER BY a.id, c.id LIMIT :lim""",
+                note="What an imported component document names for the agent; nobody observed the component being loaded."),
+    RelationMap("ai_may_retrieve", "ai:mayRetrieve", "ai_agent", "ai_document", "core:Declared", "ai_documents",
+                """SELECT a.id AS src, d.id AS dst, 'ai-documents' AS basis FROM ai_documents d
+                   JOIN ai_agents a ON jsonb_exists(d.allowed_agents, a.external_id) ORDER BY a.id, d.id LIMIT :lim""",
+                note="Permission on record; it does not say the agent read the document."),
+    RelationMap("ai_stated_link", "ai:statedLinkTo", "ai_cloud_resource", "ai_agent", "core:Declared", "ai_cloud_links",
+                """SELECT resource_id AS src, agent_id AS dst, 'ai_cloud_links' AS basis, min(created_at) AS observed_at
+                   FROM ai_cloud_links WHERE withdrawn_at IS NULL GROUP BY resource_id, agent_id ORDER BY resource_id, agent_id LIMIT :lim""",
+                note="One person's statement that the agent runs on, or uses, the listed resource. Standing links only."),
+    RelationMap("ai_requested_tool", "ai:requestedTool", "ai_agent", "ai_tool", "core:Inferred", "ai_decisions",
+                """SELECT a.id AS src, t.id AS dst, 'ai-decisions-requested' AS basis,
+                          (SELECT min(d.decided_at) FROM ai_decisions d
+                           WHERE d.agent_id = a.id AND d.tool_ref = t.external_id AND d.tool_version = t.tool_version) AS observed_at
+                   FROM ai_agents a JOIN ai_tools t ON EXISTS (SELECT 1 FROM ai_decisions d
+                           WHERE d.agent_id = a.id AND d.tool_ref = t.external_id AND d.tool_version = t.tool_version)
+                   ORDER BY a.id, t.id LIMIT :lim""",
+                note=AI_REQUESTED),
+    RelationMap("ai_requested_destination", "ai:requestedDestination", "ai_agent", "ai_destination", "core:Inferred", "ai_decisions",
+                """SELECT a.id AS src, x.id AS dst, 'ai-decisions-requested' AS basis,
+                          (SELECT min(d.decided_at) FROM ai_decisions d WHERE d.agent_id = a.id AND d.destination_ref = x.external_id) AS observed_at
+                   FROM ai_agents a JOIN ai_destinations x ON EXISTS (SELECT 1 FROM ai_decisions d
+                           WHERE d.agent_id = a.id AND d.destination_ref = x.external_id)
+                   ORDER BY a.id, x.id LIMIT :lim""",
+                note=AI_REQUESTED),
     RelationMap("ai_runs_on", "ai:runsOn", "ai_agent", "asset", "core:Declared", "ai_agents",
                 f"SELECT id AS src, asset_id AS dst, {AI_LINK} FROM ai_agents WHERE asset_id IS NOT NULL ORDER BY id LIMIT :lim",
                 note="Where the inventory says the agent runs; not an observation."),

@@ -8,12 +8,12 @@
 @prefix dcterms: <http://purl.org/dc/terms/> .
 
 <urn:acip:ont:ai> a owl:Ontology ;
-    owl:versionIRI <urn:acip:ont:ai:1.0.0> ;
-    owl:versionInfo "1.0.0" ;
+    owl:versionIRI <urn:acip:ont:ai:1.1.0> ;
+    owl:versionInfo "1.1.0" ;
     owl:imports <urn:acip:ont:core> , <urn:acip:ont:asset> , <urn:acip:ont:identity> ;
     dcterms:title "ACIP AI inventory ontology"@en ;
-    dcterms:description "AI agents, tools, destinations and delegations as a tenant declared them in its AI inventory. Declarations only: no run, decision, prompt, model output or tool call is described here, and nothing says that an agent used what a delegation permits."@en ;
-    dcterms:source "Tables ai_agents, ai_tools, ai_destinations and ai_delegations."@en .
+    dcterms:description "AI agents, tools, destinations and delegations as a tenant declared them in its AI inventory, and since 1.1.0 the components and documents its imported records name for an agent, the listed cloud resources a person linked to an agent, and which tool versions and destinations an agent asked this service for a decision about. No run, decision, prompt, model output or tool call is described as a thing of its own, and nothing here says that an agent did anything: a requested link is derived from stored decision records and says only that a decision was asked for."@en ;
+    dcterms:source "Tables ai_agents, ai_tools, ai_destinations, ai_delegations, ai_components, ai_documents, ai_cloud_resources, ai_cloud_links; ai_decisions for the two requested links only."@en .
 
 ai:Agent a owl:Class ;
     rdfs:subClassOf core:TenantEntity ;
@@ -106,3 +106,78 @@ ai:permitsTool a owl:ObjectProperty ;
 ai:permitsDestination a owl:ObjectProperty ;
     rdfs:domain ai:Delegation ; rdfs:range ai:Destination ;
     rdfs:label "permits destination"@en ; rdfs:comment "The delegation names this destination. It does not say anything was sent there."@en .
+
+ai:Component a owl:Class ;
+    rdfs:subClassOf core:TenantEntity ;
+    rdfs:label "AI component"@en ;
+    rdfs:comment "One version of a model, dataset or package an imported component document lists. The platform holds its description only and never the artifact."@en .
+
+ai:Document a owl:Class ;
+    rdfs:subClassOf core:TenantEntity ;
+    rdfs:label "AI document record"@en ;
+    rdfs:comment "One version of a document as the tenant recorded it for retrieval checks: its identifier, labels and state. The document's content is not held."@en .
+
+ai:CloudResource a owl:Class ;
+    rdfs:subClassOf core:TenantEntity ;
+    rdfs:label "Listed cloud resource"@en ;
+    rdfs:comment "A resource identifier from a cloud listing an operator supplied. It was listed on the stated date; nothing here says it still exists."@en .
+
+ai:componentVersion a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Component ; rdfs:range xsd:string ;
+    rdfs:label "component version"@en ; rdfs:comment "Version of the component this record describes."@en .
+
+ai:componentKind a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Component ; rdfs:range xsd:string ;
+    rdfs:label "component kind"@en ; rdfs:comment "What kind of component the document says this is."@en .
+
+ai:componentApprovalState a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Component ; rdfs:range xsd:string ;
+    rdfs:label "component approval state"@en ; rdfs:comment "Whether a person approved this version for the digest that was stated. The digest is a statement; no artifact was checked."@en .
+
+ai:documentVersion a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Document ; rdfs:range xsd:string ;
+    rdfs:label "document version"@en ; rdfs:comment "Version of the document this record describes."@en .
+
+ai:documentClassification a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Document ; rdfs:range xsd:string ;
+    rdfs:label "document classification"@en ; rdfs:comment "The classification the tenant gave the document. It is not checked against content."@en .
+
+ai:trustLabel a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Document ; rdfs:range xsd:string ;
+    rdfs:label "trust label"@en ; rdfs:comment "How far the tenant says the document's source is trusted."@en .
+
+ai:documentStatus a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:Document ; rdfs:range xsd:string ;
+    rdfs:label "document status"@en ; rdfs:comment "Whether the record is active or was revoked."@en .
+
+ai:cloudProvider a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:CloudResource ; rdfs:range xsd:string ;
+    rdfs:label "cloud provider"@en ; rdfs:comment "The provider whose listing named the resource."@en .
+
+ai:resourceType a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:CloudResource ; rdfs:range xsd:string ;
+    rdfs:label "resource type"@en ; rdfs:comment "The type the listing gave for the resource."@en .
+
+ai:lastListedAt a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain ai:CloudResource ; rdfs:range xsd:dateTime ;
+    rdfs:label "last listed at"@en ; rdfs:comment "The stated date of the newest listing that named the resource."@en .
+
+ai:usesComponent a owl:ObjectProperty ;
+    rdfs:domain ai:Agent ; rdfs:range ai:Component ;
+    rdfs:label "uses component"@en ; rdfs:comment "An imported component document names this agent as using the component. Nobody observed it being loaded."@en .
+
+ai:mayRetrieve a owl:ObjectProperty ;
+    rdfs:domain ai:Agent ; rdfs:range ai:Document ;
+    rdfs:label "may retrieve"@en ; rdfs:comment "The document record names this agent as allowed to retrieve it. It does not say the agent read it."@en .
+
+ai:statedLinkTo a owl:ObjectProperty ;
+    rdfs:domain ai:CloudResource ; rdfs:range ai:Agent ;
+    rdfs:label "stated link to"@en ; rdfs:comment "A named person stated that the agent runs on, or uses, the listed resource. Not observed and not checked against the cloud account."@en .
+
+ai:requestedTool a owl:ObjectProperty ;
+    rdfs:domain ai:Agent ; rdfs:range ai:Tool ;
+    rdfs:label "requested tool"@en ; rdfs:comment "At least one decision was asked from this service for the agent and this tool version, whatever the answer was. Derived from stored decision records. It does not say the tool was called."@en .
+
+ai:requestedDestination a owl:ObjectProperty ;
+    rdfs:domain ai:Agent ; rdfs:range ai:Destination ;
+    rdfs:label "requested destination"@en ; rdfs:comment "At least one decision was asked from this service for the agent and this destination, whatever the answer was. Derived from stored decision records. It does not say anything was sent."@en .
