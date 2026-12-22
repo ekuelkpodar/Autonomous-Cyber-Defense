@@ -339,3 +339,15 @@ def test_a_plan_can_cite_what_if_runs_as_context_and_nothing_else_changes(tenant
     again = tenant_a.post("/plans", body(tenant_a, key="plan-no-citation-1"))
     assert again.status_code == 200 and again.json()["id"] == plain["id"]
     assert tenant_a.post("/plans", body(tenant_a, key="plan-no-citation-1", simulation_run_ids=[ranking["id"]])).status_code == 409
+
+
+def test_an_id_written_in_upper_case_is_the_same_id(tenant_a):
+    from packages.domain.contracts import PlanCreate
+    tenant_a.seed()
+    a = tenant_a.asset_id("demo-web-01")
+    body = PlanCreate(action_type="request_account_review", target_asset_ids=[a, a.upper()], rationale="synthetic test of id spelling",
+                      expected_outcome="the owner reviews the account", rollback_description="nothing to roll back", idempotency_key="k-upper-1")
+    assert body.target_asset_ids == [a, a]
+    r = tenant_a.post("/plans", body.model_dump(mode="json"), role="analyst")
+    assert r.status_code == 201, r.text
+    assert r.json()["target_asset_ids"] == [a] and r.json()["state"] not in ("DENIED", "INVALID")

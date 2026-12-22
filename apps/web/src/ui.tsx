@@ -11,20 +11,22 @@ export function useSession<T>(key: string, init: T): [T, (v: T) => void] {
 }
 
 export function useFetch<T = any>(path: string | null, deps: unknown[] = []) {
-  const [state, setState] = useState<{ data?: T; error?: ApiErr; loading: boolean; at?: Date }>({ loading: !!path });
+  const [state, setState] = useState<{ data?: T; error?: ApiErr; loading: boolean; at?: Date; of?: string }>({ loading: !!path });
   const seq = useRef(0);
   const load = useCallback(() => {
     if (!path) return;
     const n = ++seq.current;
-    setState((s) => ({ ...s, loading: true }));
+    // Rows are kept only for a reload of the same request. Under another filter or another record they would be
+    // shown as the answer to a question they do not answer.
+    setState((s) => (s.of === path ? { ...s, loading: true } : { loading: true, of: path }));
     api<T>(path).then(
-      (data) => n === seq.current && setState({ data, loading: false, at: new Date() }),
-      (error) => n === seq.current && setState((s) => ({ data: s.data, error, loading: false, at: s.at })),
+      (data) => n === seq.current && setState({ data, loading: false, at: new Date(), of: path }),
+      (error) => n === seq.current && setState((s) => ({ data: s.data, error, loading: false, at: s.at, of: path })),
     );
   }, [path]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(load, [load, ...deps]);
-  return { ...state, reload: load };
+  return state.of === path || !path ? { ...state, reload: load } : { loading: true, reload: load } as typeof state & { reload: () => void };
 }
 
 export function Async({ q, children, empty }: { q: ReturnType<typeof useFetch<any>>; children: (data: any) => ReactNode; empty?: string }) {

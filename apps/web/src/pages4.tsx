@@ -78,7 +78,11 @@ function ControlDetail({ me, id }: { me: Me; id: string }) {
   const setAssets = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
     const fd = new FormData(ev.currentTarget);
-    act.run(async () => { await api(`/controls/${id}/assets`, { method: "POST", body: { asset_ids: fd.getAll("assets") } }); q.reload(); return "Scope saved. Risk scores for these assets are being recomputed."; });
+    // The list offers the newest 200 assets only. An asset already in scope that the list could not show is kept:
+    // it cannot be unticked here, so leaving it out of the request would remove it unseen.
+    const offered = new Set((assets.data?.items || []).map((a: any) => a.id));
+    const unseen = (q.data?.assets || []).map((a: any) => a.id).filter((x: string) => !offered.has(x));
+    act.run(async () => { await api(`/controls/${id}/assets`, { method: "POST", body: { asset_ids: [...fd.getAll("assets"), ...unseen] } }); q.reload(); return "Scope saved. Risk scores for these assets are being recomputed."; });
   };
   const outcome = (r: any) => `Review outcome: ${String(r.outcome).replace(/_/g, " ")}.`;
   const review = (path: string, decision: string) => act.run(async () => { const r = await api(path, { method: "POST", body: { decision } }); q.reload(); return outcome(r); });
@@ -138,6 +142,7 @@ function ControlDetail({ me, id }: { me: Me; id: string }) {
             <form className="card form" onSubmit={setAssets}>
               <label>Assets this control applies to<select name="assets" multiple size={Math.min(6, Math.max(2, assets.data.items.length))} defaultValue={c.assets.map((a: any) => a.id)} key={c.assets.map((a: any) => a.id).join()}>
                 {assets.data.items.map((a: any) => <option key={a.id} value={a.id}>{a.name} ({a.external_id})</option>)}</select></label>
+              {assets.data.next_cursor && <p className="muted small" data-testid="scope-partial">Only the newest {assets.data.items.length} assets are offered here; more exist. An asset already in scope that is not in this list stays in scope when you save.</p>}
               <button disabled={act.busy}>Save scope</button>
             </form>
           )}

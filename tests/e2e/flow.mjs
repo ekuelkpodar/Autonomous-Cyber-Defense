@@ -352,12 +352,12 @@ try {
   await shot("07d-outage");
   await page.getByLabel("Run name").fill("Which asset matters");
   await page.getByLabel(/your assumed cost per asset/).fill("demo-idp-01, 5, 50");
-  await page.getByRole("button", { name: "Rank single protections" }).click();
+  await page.getByRole("button", { name: "Rank protections" }).click();
   const ranking = page.getByTestId("protection-ranking");
   await ranking.getByText(/Costs are the numbers you entered; the platform holds no cost data/).waitFor();
   await ranking.getByRole("cell", { name: "not stated" }).first().waitFor();
   await ranking.getByText(/Not a prediction and not a recommendation to act/).waitFor();
-  await ranking.getByRole("table", { name: "Single protections ranked" }).getByRole("cell", { name: "Demo web server 01" }).waitFor();
+  await ranking.getByRole("table", { name: "Protections ranked" }).getByRole("cell", { name: "Demo web server 01" }).waitFor();
   await ranking.getByText(/combinations are not searched exhaustively/).waitFor();
   await shot("07e-ranking");
 
@@ -604,7 +604,7 @@ try {
   await signIn(cfg.b, "tenant_admin");
   await nav("AI activity");
   await page.getByRole("tab", { name: "Cloud and collectors" }).click();
-  await page.getByRole("tab", { name: "Coverage", exact: true }).click();
+  await page.getByRole("tab", { name: "Listings", exact: true }).click();
   const mc = page.getByTestId("machine-credentials");
   await mc.getByText(/No public key is registered, so every stored event was imported by a signed-in person/).waitFor();
   // The key pair is made here, as it would be on a collector; only the public half goes into the console.

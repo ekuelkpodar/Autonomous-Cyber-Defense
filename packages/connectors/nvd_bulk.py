@@ -20,8 +20,8 @@ from typing import IO, Any
 
 from sqlalchemy import Connection
 
-from packages.connectors.base import RecordRejected
-from packages.connectors.feeds import NVD_NOTICE, PARSER_VERSION, NvdConnector, _ts
+from packages.connectors.base import RecordRejected, RecordWithdrawn
+from packages.connectors.feeds import NVD_NOTICE, PARSER_VERSION, NvdConnector, _ts, retract_nvd
 from packages.core.db import execute, execute_many, jdump, one, scalar
 from packages.core.hashing import sha256_json
 
@@ -103,6 +103,7 @@ def import_file(conn: Connection, path: Path, force: bool = False, batch: int = 
                 "rejected": {}}
     connector = NvdConnector(raw=b"{}")
     rejected: Counter[str] = Counter()
+    retracted = 0
     records = upserted = 0
     ds_id: str | None = str(existing["id"]) if existing else None
     pending: list[dict[str, Any]] = []
@@ -131,6 +132,8 @@ def import_file(conn: Connection, path: Path, force: bool = False, batch: int = 
                 if "\x00" in (rec["description"] or "") or "\\u0000" in affected:
                     raise RecordRejected("record contains a NUL character")
             except RecordRejected as e:
+                if isinstance(e, RecordWithdrawn):
+                    retracted += retract_nvd(conn, e)
                 rejected[str(e)] += 1
                 continue
             records += 1
@@ -140,4 +143,4 @@ def import_file(conn: Connection, path: Path, force: bool = False, batch: int = 
     flush()
     execute(conn, "UPDATE reference_datasets SET record_count = :n WHERE id = :id", n=records, id=ds_id)
     return {**report, "status": "reapplied" if existing else "loaded", "dataset_id": ds_id, "records": records,
-            "upserted": upserted, "rejected": dict(rejected), "seconds": round(time.monotonic() - started, 2)}
+            "upserted": upserted, "rejected": dict(rejected), "retracted": retracted, "seconds": round(time.monotonic() - started, 2)}

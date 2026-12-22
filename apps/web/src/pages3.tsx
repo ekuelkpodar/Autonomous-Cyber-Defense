@@ -49,7 +49,7 @@ export function Graph({ arg }: P) {
   }, [shown, root, find]);
   const labels: string[] = g.data ? Array.from(new Set(g.data.nodes.map((n: any) => n.label))) : [];
   return (
-    <Page title="Graph explorer" sub="Bounded neighbourhood of one node (max 5 hops, 500 edges). Dashed edges are inferred; solid edges are asserted by imported data.">
+    <Page title="Graph explorer" sub="Bounded neighbourhood of one node (max 5 hops; this page asks for at most 300 edges). Dashed edges are inferred; solid edges are asserted by imported data.">
       <div className="filters">
         <label>Node type<select value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })}>{Object.keys(COLORS).map((l) => <option key={l}>{l}</option>)}</select></label>
         <label>Start node<select value={root} onChange={(e) => { setF({ ...f, root: e.target.value }); window.location.hash = `#/graph/${encodeURIComponent(e.target.value)}`; }}>
@@ -253,7 +253,8 @@ export function Audit(_: P) {
           : an.data.anchors === 0 ? "Anchors outside the database: none written yet for this tenant. That is not a pass."
           : an.data.ok === null ? `Anchors outside the database: all ${an.data.anchors} match the log, but this request rehashed only the first ${an.data.chain.entries} entries of the chain. Not a pass by itself: see the chain check above.`
           : an.data.ok ? `Anchors outside the database: all ${an.data.anchors} match the log. Latest covers ${an.data.latest.entries} entries (${when(an.data.latest.anchored_at)}); ${an.data.entries_after_latest} newer entries are not covered yet.`
-          : `Anchors outside the database: ${an.data.problems.length} problem(s), first: ${an.data.problems[0].problem}${an.data.problems[0].seq ? ` at sequence ${an.data.problems[0].seq}` : ""}. The log no longer matches what was recorded.`}
+          : `Anchors outside the database: ${an.data.problems.length} problem(s), first: ${an.data.problems[0].problem}${an.data.problems[0].seq ? ` at sequence ${an.data.problems[0].seq}` : ""}. ${["unreadable", "signature_invalid", "anchor_file_edited", "other_tenant", "out_of_order"].includes(an.data.problems[0].problem) ? "This problem is in the anchor file, not necessarily in the log." : "The log no longer matches what was recorded."}`}
+        {an.data.configured && an.data.signatures_checked === false && " The anchors' HMACs were not checked (no key configured), so an edited anchor file would not be noticed."}
         {an.data.configured && <> {an.data.note}</>}
       </div>}
       <div className="filters"><label>Action starts with<input value={f.action} onChange={(e) => setF({ action: e.target.value })} placeholder="e.g. plan." /></label></div>

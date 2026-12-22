@@ -81,6 +81,7 @@ export function Alerts({ me }: P) {
                 <p className="muted small">{a.technique_note} A linked control shows the status of that control's evidence; "no control linked" means nobody has linked one, not that nothing is in place.</p>
               </>
             )}
+            {a.techniques.length === 0 && a.technique_note && <p className="muted small" data-testid="technique-unmapped">Not mapped to a technique: {a.technique_note}</p>}
             <h3>Evidence ({a.events.length} event(s))</h3>
             {a.events.length ? <ul className="small">{a.events.map((e: any) => <li key={e.id}>{when(e.observed_at)} · {e.event_class} {e.outcome} · <code>{e.evidence_ref}</code> <Label v={e.classification} /></li>)}</ul>
               : <p className="muted small">No raw events; derived from finding {JSON.stringify(a.evidence)}.</p>}

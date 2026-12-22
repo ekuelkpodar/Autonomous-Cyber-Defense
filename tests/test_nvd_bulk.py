@@ -75,7 +75,7 @@ def test_offline_file_import_is_streamed_idempotent_and_never_downgrades(tenant_
     path = write(tmp_path / "nvdcve-2.0-2096.json.gz", recs)
     with tenant_a.conn() as c:
         rep = import_file(c, path, batch=400, chunk=3000)
-        assert rep["status"] == "loaded" and rep["records"] == rep["upserted"] == 2497
+        assert rep["status"] == "loaded" and rep["records"] == rep["upserted"] == 2497 and rep["retracted"] == 0
         assert rep["rejected"] == {"CVE record is marked Rejected by NVD": 1, "missing or malformed cve.id": 1,
                                    "record contains a NUL character": 1}
         ds = one(c, "SELECT * FROM reference_datasets WHERE id = :d", d=rep["dataset_id"])

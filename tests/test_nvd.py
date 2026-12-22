@@ -290,3 +290,37 @@ def test_epss_applies_to_later_vulnerabilities_and_never_goes_backwards(tenant_a
         sync_feed(c, tenant_a.id, epss("0.7", "2026-07-01"))
         row = one(c, "SELECT epss, epss_date FROM vulnerabilities WHERE external_id = :e", e=cve)
         assert float(row["epss"]) == 0.7 and str(row["epss_date"]) == "2026-07-01"
+
+
+def test_a_cve_that_nvd_rejects_later_stops_matching_and_an_older_rejection_changes_nothing(tenant_a):
+    tag = uuid.uuid4().int % 10**8
+    cve, product = f"CVE-2098-{tag:08d}", f"prod_{tag}"
+    tenant_a.post("/imports/assets", {"assets": [{"external_id": "h1", "name": "h1", "asset_type": "server"}], "components": [
+        {"asset": "h1", "name": product, "vendor": "testvendor", "product": product, "version": "3.2.0"}]})
+
+    def rejected(modified):
+        doc = json.dumps({"timestamp": modified, "vulnerabilities": [{"cve": {"id": cve, "lastModified": modified,
+                                                                               "vulnStatus": "Rejected"}}]}).encode()
+        with tenant_a.conn() as c:
+            return sync_feed(c, tenant_a.id, NvdConnector(raw=doc)), match_findings(c, tenant_a.id)
+
+    with tenant_a.conn() as c:
+        sync_feed(c, tenant_a.id, NvdConnector(raw=_nvd_doc(cve, product, "4.0.0", "2026-02-01T00:00:00.000")))
+        assert match_findings(c, tenant_a.id)["open"] == 1
+    r, counts = rejected("2026-01-01T00:00:00.000")                  # older than what is held: nothing is taken back
+    assert r["quarantined"] == 1 and r.get("retracted", 0) == 0 and counts["open"] == 1
+    r, counts = rejected("2026-03-01T00:00:00.000")
+    assert r["quarantined"] == 1 and r["retracted"] == 1 and counts == {"open": 0, "candidate": 0, "resolved": 1}
+    with tenant_a.conn() as c:                                       # the row stays, with its text, and affects nothing
+        row = one(c, "SELECT description, affected FROM vulnerabilities WHERE external_id = :e", e=cve)
+        assert row == {"description": "test record", "affected": []}
+        assert scalar(c, "SELECT count(*) FROM quarantine WHERE kind = 'feed:nvd-cve'") == 2
+
+
+def test_a_component_cpe_with_an_update_field_is_not_compared_as_the_plain_release():
+    from packages.detection.matching import component_identity, match_component
+    adv = {"affected": [{"vendor": "testvendor", "product": "acip_test_p", "version_end_excluding": "1.0"}]}
+    plain = {"name": "p", "cpe": "cpe:2.3:a:testvendor:acip_test_p:1.0:*:*:*:*:*:*:*"}
+    rc = {"name": "p", "cpe": "cpe:2.3:a:testvendor:acip_test_p:1.0:rc1:*:*:*:*:*:*"}
+    assert component_identity(plain)[2] == "1.0" and match_component(plain, adv) is None
+    assert component_identity(rc)[2] == "1.0-rc1" and match_component(rc, adv)["status"] == "candidate"

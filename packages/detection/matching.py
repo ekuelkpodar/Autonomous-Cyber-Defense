@@ -97,6 +97,10 @@ def component_identity(component: dict[str, Any]) -> tuple[str | None, str | Non
         vendor, product = vendor or cpe["vendor"], product or cpe["product"]
         if not version and cpe["version"] not in ("*", "-"):
             version = cpe["version"]
+            # An update field (rc1, sp2) puts the build before or after that version, and which is not known here.
+            # Kept in the version so it is not compared as the plain release: the match becomes a candidate.
+            if cpe.get("update") not in (None, "", "*", "-"):
+                version = f"{version}-{cpe['update']}"
     return vendor, product, version
 
 

@@ -311,3 +311,17 @@ def test_script_exports_validates_and_checks_the_ontology(tenant_a, tmp_path, ca
     assert json.loads(capsys.readouterr().out)["conforms"] is True
     assert rdf_export.main(["--tenant", "no-such-tenant"]) == 1
     assert CATALOG["controls"]                                                             # the fixture this test relies on is not empty
+
+
+def test_json_ld_is_the_same_text_whatever_order_the_statements_were_added_in():
+    from rdflib import Graph, Literal, URIRef
+
+    from packages.semantic.export import serialize
+    s, p = URIRef("https://example.invalid/acip/a"), URIRef("https://example.invalid/acip/tag")
+    texts = set()
+    for order in (["b", "a", "c"], ["c", "b", "a"], ["a", "c", "b"]):
+        g = Graph()
+        for v in order:
+            g.add((s, p, Literal(v)))
+        texts.add(serialize(g, "json-ld"))
+    assert len(texts) == 1

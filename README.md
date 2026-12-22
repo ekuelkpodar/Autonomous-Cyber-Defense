@@ -177,6 +177,8 @@ infra/               Dockerfile, docker-compose (local development only)
 Only authorized tenant data and approved fixtures are processed. The platform contains no exploitation,
 credential harvesting, evasion, scanning of third-party systems, or write-capable infrastructure
 connector, and none will be added without a separate safety review. OT and safety-critical assets are
-observation-only: policy denies any plan against them and no approval can override that.
+observation-only: policy denies every plan that would change or simulate isolating or pausing one, and no approval can
+override that. Two internal records may still name such an asset: a patch review task and a request to the owner to
+review account activity. Neither touches the asset.
 
 This product uses data from the NVD API but is not endorsed or certified by the NVD.

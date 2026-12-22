@@ -154,7 +154,7 @@ make nvd-import FILES="/data/nvd" ARGS=--rematch
 ```
 
 Nothing is downloaded by the tool. Each file is one transaction, recorded with its SHA-256, and skipped
-when already loaded (`--force` re-applies it). Records NVD marks Rejected are counted and left out. A
+when already loaded (`--force` re-applies it). Records NVD marks Rejected are counted and left out; where an earlier NVD copy of that CVE is held and is not newer, its affected products are emptied (`retracted` in the report), so its findings close at the next match. A
 file that is truncated or not NVD CVE 2.x loads nothing and the command exits non-zero. `--rematch`
 queues finding re-matching for every tenant; the worker must be running for it to happen. One real year
 (2021: 22,620 records) took 8 s and 93 MB; the full history has not been loaded, so expect to size the

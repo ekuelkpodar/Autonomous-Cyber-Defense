@@ -218,7 +218,7 @@ export function OutageSimulation({ me }: { me: Me }) {
           <label>Ranking: budget in your cost unit (optional; needs a cost for every asset)<input name="budget" type="number" min={0} step="any" /></label>
           {costError && <div className="banner" role="alert">{costError}</div>}
           <button className="primary" disabled={act.busy}>Run what-if</button>
-          <button type="button" disabled={act.busy} onClick={(e) => rankOptions(e.currentTarget.form)}>Rank single protections</button>
+          <button type="button" disabled={act.busy} onClick={(e) => rankOptions(e.currentTarget.form)}>Rank protections</button>
         </form>
       ) : <p className="muted">Your role cannot run simulations.</p>}
       {act.status}
@@ -259,8 +259,8 @@ export function OutageSimulation({ me }: { me: Me }) {
         <div className="card" aria-live="polite" data-testid="protection-ranking">
               <h3>{ranking.name}</h3>
               <div className="banner" role="note">{ranking.disclaimer}</div>
-              <p className="muted small">Each asset in turn is assumed protected and the what-if is rerun with the same seed ({ranking.seed}, {ranking.trials} trials). Without any protection, {ranking.baseline.services_down.mean} service(s) are down per trial on average. Objective: {ranking.objective} Search: {ranking.search}.</p>
-              <Table caption="Single protections ranked" rows={ranking.options.map((o: any) => ({ ...o, id: o.asset_ids.join("+") }))} cols={[
+              <p className="muted small">{ranking.options.some((o: any) => o.asset_ids.length > 1) ? "Each asset or set of assets in turn" : "Each asset in turn"} is assumed protected and the what-if is rerun with the same seed ({ranking.seed}, {ranking.trials} trials). Without any protection, {ranking.baseline.services_down.mean} service(s) are down per trial on average. Objective: {ranking.objective} Search: {ranking.search}.</p>
+              <Table caption="Protections ranked" rows={ranking.options.map((o: any) => ({ ...o, id: o.asset_ids.join("+") }))} cols={[
                 { h: "Rank", r: (o: any) => o.rank }, { h: "Assumed protected", r: (o: any) => o.name ?? o.external_id },
                 { h: "Fewer services down per trial", r: (o: any) => (o.trials_changed === 0 ? "no effect in these trials" : `${o.reduction} (${o.reduction_interval[0]} to ${o.reduction_interval[1]})`) },
                 { h: "Trials it changed", r: (o: any) => o.trials_changed },

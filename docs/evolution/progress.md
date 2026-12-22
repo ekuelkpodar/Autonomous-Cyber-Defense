@@ -931,23 +931,60 @@ Three more read-only reviews. Fixed, each with a test:
 - AI what-if (`ai-whatif-1.1`): 1,200 chained delegations exhausted the stack; a chain longer than a decision accepts
   was counted as usable. Both are now refused by name, a loop first.
 - Retrieval: the number of question words beyond the twelve searched is reported, and said in the abstention.
+- A CVE that NVD later marks Rejected is still quarantined, and the applicability an earlier NVD copy gave it is now
+  emptied (as for a withdrawn OSV record), so its findings close at the next match. An older rejection changes nothing.
+- A component CPE with an update field (`1.0:rc1`) was compared as the plain release; it is now a candidate.
+- An evidence validity date without a time zone is refused (it was read in the session's time zone).
 - `Q_DELETE_UNREFERENCED` was missing from the list the tenant-binding test reads (it does bind the tenant).
 
 Known and left (each needs a decision, or more than a correction):
 - Matching: Debian and Ubuntu releases share one package URL, so a fixed build of one release can match the range of
-  another; an NVD record that becomes Rejected is quarantined and its earlier applicability stays; NVD and OSV
-  compare each other's modification times on a shared CVE row; a component CPE's update field (`rc1`) is ignored;
-  manually imported inventory never closes the old version's findings; a CVE dropped from KEV stays marked;
+  another; NVD and OSV compare each other's modification times on a shared CVE row; manually imported inventory never closes the old version's findings; a CVE dropped from KEV stays marked;
   OSV events in an order other than "0 first" are read as written; a vendor-independent alias applies to a component
   that names another vendor; the alias rule that removes a version suffix can join different product lines
   (`windows 10` and `windows`), which a person must refuse.
 - Compliance: an obligation reads `pass` while a mapped control fails if the reviewer left that mapping a draft (the
   drafts are in the reason; an existing test fixes this as intended); evidence that is a reference and a hash, with no
   content held, counts once accepted; the person who registered evidence may accept it when another person linked it;
-  `valid_until` without a time zone is taken in the session's; an export holds audit rows and any holder of
+  an export holds audit rows and any holder of
   `export.create` may download any export of the tenant, including a role without `audit.read`; exports and status
   reads hold every accepted artifact in memory and re-hash them on each read; `/controls` and `/obligations` are not paged.
 - Graph and what-if: the AI what-if lists "affected" agents too widely for an unavailable tool and not at all for a
   paused agent whose task another agent still meets (impact stays "unknown"); a delegation's own depth limit is not
   in the snapshot; asset names break ties in a ranking and are not in the digest; the work limit of a simulation
   counts assets and trials, not services and relationships.
+
+## 62. Independent reviews of the console, the semantic layer and the policy and plan path (2026-12-22)
+
+Fixed, with a test where the code has one (the console wording is covered by the end-to-end run):
+- Console, control scope: the form offers the newest 200 assets, and saving sent only what was ticked there, so an
+  asset in scope that the form could not show was removed unseen. Such an asset is now kept, and the form says so.
+- Console, every view: rows loaded for one filter or record stayed on screen when the request for another failed
+  or was still loading. Rows are now kept only for a reload of the same request.
+- Console wording: a SHADOW decision in a list says "would allow / would deny"; an anchor problem that is in the
+  anchor file is no longer worded as a changed log, and unchecked HMACs are said; an empty but cut-short list of
+  alias suggestions, run gaps or requests outside a grant is "none among those read"; a delegation that has not
+  started is not "active"; a ranking of pairs is not called single assets; the reason a rule is unmapped is shown;
+  the cloud tab is "Listings", not "Coverage"; an asset without an assessment no longer says "no findings".
+- Ids: an id in upper case was accepted and then compared as text, so the same asset written twice made a plan
+  DENIED, and a cited run read as removed. Contracts now store ids in lower case.
+- JSON-LD export: values of one property came out in the order the rows were read; they are sorted.
+  `max_per_kind=0` meant no limit.
+- README: it said policy denies any plan against an OT or safety-critical asset. The engine denies every action that
+  changes, isolates or pauses one; two internal records (a patch review task, a request to review an account) may
+  name one. The README now says what the engine does. Whether those two should be refused too is the owner's call.
+
+Known and left:
+- Policy and plans: see the README point above; a raised class ceiling would allow an R3 action under the R2 rule's
+  name (not reachable: nothing passes a ceiling); the approval digest leaves out `incident_id` and the stored policy
+  decision (no route changes them); approval re-evaluates policy with a fixed role, so the author's later demotion
+  is not seen; a wrong digest ends the plan (entry 60).
+- Semantic layer: the view is built by about 35 queries that each see their own moment, so an import in between can
+  make consistent data fail validation; an alert can point at a finding the view leaves out; three imported
+  relationships are emitted as `Declared` where the ontology's own words say `ImportedClaim`, and `observedAt` is
+  put on assertions that are not observations (both need a new `MAPPING_VERSION`); `ev:Evidence` is a subclass of
+  `prov:Entity`, the one axiom that ties a module to a published ontology.
+- Console: most lists show the first page only and do not say that more exist (import jobs, quarantine, incidents,
+  plans, evidence, assessments, the audit list, the AI lists); a failed graph node request reads as an empty
+  inventory; three numbers in text equal backend constants but come from no response field; exports are called
+  "signed" for an HMAC.

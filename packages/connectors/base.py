@@ -32,3 +32,12 @@ class Connector(Protocol):
 
 class RecordRejected(ValueError):
     """Raised by normalize() for a malformed record; the record is quarantined, not dropped."""
+
+
+class RecordWithdrawn(RecordRejected):
+    """The source itself took the record back. It is still quarantined and counted as rejected, and what an earlier
+    copy of it said about affected products is no longer used."""
+
+    def __init__(self, reason: str, external_id: str, modified: Any = None) -> None:
+        super().__init__(reason)
+        self.external_id, self.modified = external_id, modified

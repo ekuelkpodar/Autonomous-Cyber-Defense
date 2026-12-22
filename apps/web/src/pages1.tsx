@@ -75,7 +75,7 @@ export function Assets(_: P) {
             <h3>Software components</h3>
             {a.components.length ? <ul>{a.components.map((c: any) => <li key={c.id}>{c.name} {c.component_version} <span className="muted">({c.vendor ?? "vendor unknown"})</span></li>)}</ul> : <p className="muted">None recorded.</p>}
             <h3>Risk assessments</h3>
-            {a.risk.length ? a.risk.map((r: any) => <p key={r.id}><strong>{r.score ?? "no score"}</strong> <span className="muted">coverage {num(r.coverage * 100, 0)}%, uncertainty {r.uncertainty}</span><br />{r.explanation}</p>) : <p className="muted">No findings, so no assessment.</p>}
+            {a.risk.length ? a.risk.map((r: any) => <p key={r.id}><strong>{r.score ?? "no score"}</strong> <span className="muted">coverage {num(r.coverage * 100, 0)}%, uncertainty {r.uncertainty}</span><br />{r.explanation}</p>) : <p className="muted">No assessment on record for this asset.</p>}
           </>
         )}</Async></aside>}
       </div>
@@ -286,7 +286,7 @@ export function Imports({ me }: P) {
           <button type="submit" disabled={act.busy}>Add alias</button>
         </form>
       )}
-      <Async q={suggestions} empty="No suggestions: no inventory name resembles a product in the loaded advisories.">{(d) => (
+      <Async q={suggestions} empty={suggestions.data?.truncated ? "No suggestion among the names considered. The inventory has more names than one request reads, so this is not \"none\"." : "No suggestions: no inventory name resembles a product in the loaded advisories."}>{(d) => (
         <>
           <Table caption="Suggested aliases" rows={d.items.map((x: any) => ({ ...x, id: `${x.match_vendor}/${x.match_product}/${x.cpe_vendor}/${x.cpe_product}` }))} cols={[
             { h: "Inventory name", r: (x: any) => `${x.match_vendor ? `${x.match_vendor} / ` : ""}${x.match_product}` },

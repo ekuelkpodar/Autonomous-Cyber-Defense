@@ -76,7 +76,7 @@ export function AiActivity({ me, arg }: P) {
       {tab === "intel" && <Reference me={me} part="intel" />}
       {tab === "queue" && <Sub id="queue" items={[["decisions", "Decisions"], ["rules", "Rules (shadow)"]]}>{(k) => k === "decisions" ? <Decisions /> : <Rules />}</Sub>}
       {tab === "graph" && <><AsOf /><WhatIf me={me} part="graph" /></>}
-      {tab === "cloud" && <Sub id="cloud" items={[["coverage", "Coverage"], ["contracts", "Integration contracts"]]}>{(k) => k === "coverage" ? <Cloud me={me} /> : <Reference me={me} part="contracts" />}</Sub>}
+      {tab === "cloud" && <Sub id="cloud" items={[["coverage", "Listings"], ["contracts", "Integration contracts"]]}>{(k) => k === "coverage" ? <Cloud me={me} /> : <Reference me={me} part="contracts" />}</Sub>}
       {tab === "incident" && <Incident />}
       {tab === "twin" && <WhatIf me={me} part="twin" />}
       {tab === "response" && <><Reviews me={me} /><p className="muted small">Response plans for incidents, their policy checks, simulation and second-person review are under <a href="#/plans">Plans and approval</a>.</p></>}
@@ -86,6 +86,11 @@ export function AiActivity({ me, arg }: P) {
 }
 
 const go = (view: string) => `#/ai/${view}`;
+// A decision is worded by the mode it was made in: SHADOW only says what would have been decided.
+const decisionWord = (mode: string, outcome: string) => {
+  const o = ({ ALLOW: ["would allow", "allowed locally"], DENY: ["would deny", "denied locally"], REQUIRE_REVIEW: ["would require review", "held for review locally"] } as Record<string, string[]>)[outcome];
+  return !o ? outcome : mode === "SHADOW" ? o[0] : mode === "LOCAL_ENFORCE" ? o[1] : outcome;
+};
 
 /** Counts of stored rows with their denominators. Each links to the view that lists the rows. */
 function CommandCenter() {
@@ -137,7 +142,7 @@ function Identity() {
           { h: "Allows", r: (r: any) => r.allowed_actions.join(", ") },
           { h: "Up to", r: (r: any) => r.classification_ceiling },
           { h: "Calls", r: (r: any) => r.budget_calls === null ? "No limit set" : `${r.calls_used} of ${r.budget_calls}` },
-          { h: "State", r: (r: any) => <State v={r.revoked ? "revoked" : r.expired ? "expired" : "active"} /> },
+          { h: "State", r: (r: any) => <State v={r.revoked ? "revoked" : r.expired ? "expired" : r.starts_at && new Date(r.starts_at) > new Date() ? "not started" : "active"} /> },
         ]} />
       )}</Async>
       {sel && <GrantHistory id={sel} key={sel} />}
@@ -170,7 +175,7 @@ function GrantRequests({ id }: { id: string }) {
             { h: "Reading", r: (r: any) => <span data-testid={`grant-item-${r.value}`}>{G_STATE[r.state] ?? r.state}</span> },
           ]} />}
           <h3>Requested under this delegation but not in it</h3>
-          {outside.length === 0 ? <p className="muted">No request under this delegation named anything outside it.</p> : <Table caption="Requests that named something the delegation does not list" rows={outside} cols={[
+          {outside.length === 0 ? <p className="muted">{d.complete === true ? "No request under this delegation named anything outside it." : "None among the decisions examined; not all were read."}</p> : <Table caption="Requests that named something the delegation does not list" rows={outside} cols={[
             { h: "Kind", r: (r: any) => r.dim }, { h: "Requested", r: (r: any) => <code>{r.value}</code> },
             { h: "Requests", r: (r: any) => r.requests }, { h: "Allowed", r: (r: any) => r.allowed }, { h: "Denied", r: (r: any) => r.denied }, { h: "Held", r: (r: any) => r.held },
             { h: "Last request", r: (r: any) => when(r.last_request_at) },
@@ -541,7 +546,7 @@ function Runs() {
           { h: "Status", r: (r: any) => <State v={r.status} /> },
           { h: "Events", r: (r: any) => r.events },
           { h: "Decisions", r: (r: any) => r.decisions },
-          { h: "Denied", r: (r: any) => r.denied },
+          { h: "Deny decisions", r: (r: any) => r.denied },
           { h: "Last event", r: (r: any) => when(r.last_event_at) },
         ]} />
       )}</Async>
@@ -558,7 +563,7 @@ function Run({ id }: { id: string }) {
         <h2>Run <code>{d.run.external_id}</code></h2>
         <KV items={[["Agent", d.run.agent_ref], ["Task", d.run.task_ref], ["Started, as reported", when(d.run.started_at)], ["Ended, as reported", d.run.ended_at ? when(d.run.ended_at) : "Not reported"], ["Status", <State v={d.run.status} />]]} />
         <h3>What the record does not show</h3>
-        {d.gaps.length === 0 ? <p className="muted">No gap was found in this run's records.</p>
+        {d.gaps.length === 0 ? <p className="muted">{d.truncated ? "No gap in the records read. The run has more records than were read, so this is not \"none\"." : "No gap was found in this run's records."}</p>
           : <ul data-testid="ai-gaps">{d.gaps.map((g: any, i: number) => <li key={i}><span className="tag">{g.code.replace(/_/g, " ")}</span> {g.text}</li>)}</ul>}
         <h3>Timeline</h3>
         <p className="muted small">"Reported" comes from a collector and is not verified here. "Decided here" is this service's own record. A decision is not an observation of what happened afterwards.</p>
@@ -599,7 +604,7 @@ function Decisions() {
           { h: "Request", r: (r: any) => <code>{r.request_id}</code> },
           { h: "Agent", r: (r: any) => r.agent_ref },
           { h: "Asked for", r: refs },
-          { h: "Outcome", r: (r: any) => <State v={r.outcome} /> },
+          { h: "Outcome", r: (r: any) => <State v={decisionWord(r.mode, r.outcome)} /> },
           { h: "Reason", r: (r: any) => <code>{r.reason_codes[0]}</code> },
           { h: "Mode", r: (r: any) => r.mode },
         ]} />

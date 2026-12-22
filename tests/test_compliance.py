@@ -393,3 +393,9 @@ def test_a_value_the_derivation_does_not_know_is_never_read_as_a_pass():
     assert S.obligation_status("applicable", ["pass"], 0)["status"] == "pass"
     assert S.obligation_status("weird", ["pass"], 0)["status"] == "unknown"
     assert S.obligation_status("applicable", ["pass", "a-new-status"], 0)["status"] == "unknown"
+
+
+def test_a_validity_date_without_a_time_zone_is_refused(tenant_a):
+    body = {"content_text": "synthetic evidence", "classification": "synthetic"}
+    assert tenant_a.post("/evidence", {**body, "valid_until": "2099-01-01T00:00:00"}).status_code == 422
+    assert tenant_a.post("/evidence", {**body, "valid_until": "2099-01-01T00:00:00+02:00"}).status_code == 201

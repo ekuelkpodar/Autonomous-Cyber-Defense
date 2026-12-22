@@ -6,7 +6,9 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstrai
 
 from packages.core import storable
 
-Uuid = Annotated[str, StringConstraints(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")]
+# One id has one spelling: upper-case letters are accepted and stored in lower case, as the database writes them.
+# Otherwise the same id written twice counts as two, and a lookup by text misses it.
+Uuid = Annotated[str, StringConstraints(to_lower=True, pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")]
 
 EVENT_SCHEMA_VERSIONS = ("1.0",)
 EVENT_CLASSES = ("authentication", "config_drift", "network", "process", "file", "other")
@@ -189,6 +191,15 @@ class EvidenceCreate(Strict):
     description: str | None = Field(default=None, max_length=2000)
     incident_id: Uuid | None = None
     valid_until: datetime | None = None
+
+    @field_validator("valid_until")
+    @classmethod
+    def _zone(cls, v: datetime | None) -> datetime | None:
+        # Without an offset the database would read it in the session's time zone: the day a control stops passing
+        # must not depend on that.
+        if v is not None and v.tzinfo is None:
+            raise ValueError("valid_until must include a timezone offset")
+        return v
 
 
 class PlanCreate(Strict):

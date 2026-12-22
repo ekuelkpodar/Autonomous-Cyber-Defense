@@ -9,7 +9,7 @@ from typing import Any
 
 from sqlalchemy import Connection
 
-from packages.connectors.base import ConnectorSpec, RecordRejected
+from packages.connectors.base import ConnectorSpec, RecordRejected, RecordWithdrawn
 from packages.connectors.cpe import affected_from_nvd
 from packages.connectors.safe_fetch import fetch_json_bytes
 from packages.core import telemetry
@@ -172,6 +172,19 @@ def _ts(v: Any) -> datetime | None:
     return d if d.tzinfo else d.replace(tzinfo=UTC)  # NVD timestamps are UTC without an offset
 
 
+# A record NVD has rejected: the applicability an earlier NVD copy gave it is emptied, as for a withdrawn OSV record.
+# Only a row NVD loaded, and never one that is newer than the rejection. Nothing else of the row is touched.
+RETRACT_NVD_SQL = """
+UPDATE vulnerabilities SET affected = '[]'::jsonb, updated_at = now()
+WHERE external_id = :e AND namespace = 'public' AND affected <> '[]'::jsonb
+  AND dataset_id IN (SELECT id FROM reference_datasets WHERE source_id = 'nvd-cve')
+  AND (source_modified_at IS NULL OR CAST(:m AS timestamptz) IS NULL OR source_modified_at <= CAST(:m AS timestamptz))"""
+
+
+def retract_nvd(conn: Connection, e: RecordWithdrawn) -> int:
+    return execute(conn, RETRACT_NVD_SQL, e=e.external_id, m=e.modified)
+
+
 class NvdConnector:
     """NVD CVE API 2.0 records: description, CVSS and CPE applicability.
 
@@ -263,7 +276,11 @@ class NvdConnector:
         if not isinstance(cve, dict) or not CVE_RE.match(str(cve.get("id", ""))):
             raise RecordRejected("missing or malformed cve.id")
         if cve.get("vulnStatus") == "Rejected":
-            raise RecordRejected("CVE record is marked Rejected by NVD")
+            try:
+                when = _ts(cve.get("lastModified"))
+            except (TypeError, ValueError):
+                when = None
+            raise RecordWithdrawn("CVE record is marked Rejected by NVD", cve["id"], when)
         try:
             modified = _ts(cve.get("lastModified"))
             score = vector = source = None
@@ -440,6 +457,8 @@ def sync_feed(conn: Connection, tenant_id: str, connector: Any, page_size: int =
                 try:
                     accepted.append(connector.normalize(rec))
                 except RecordRejected as e:
+                    if isinstance(e, RecordWithdrawn) and src == "nvd-cve":
+                        result["retracted"] = result.get("retracted", 0) + retract_nvd(conn, e)
                     quarantined += 1
                     if not reapply:  # already quarantined when this dataset was first loaded
                         execute(conn, """INSERT INTO quarantine (tenant_id, kind, reason, raw, raw_sha256)

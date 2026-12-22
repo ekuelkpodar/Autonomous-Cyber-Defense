@@ -42,7 +42,7 @@ def build_graph(conn: Connection, tenant: dict[str, Any], now: datetime | None =
                 max_per_kind: int | None = MAX_ENTITIES_PER_KIND) -> tuple[Graph, dict[str, Any]]:
     """Every mapped record of the connection's tenant as one RDF graph, with counts per kind."""
     tid = str(tenant["id"])
-    lim = (max_per_kind + 1) if max_per_kind else 2_000_000_000
+    lim = (max_per_kind + 1) if max_per_kind is not None else 2_000_000_000
     g = Graph()
     for p, ns in {**prefixes(), **STANDARD_PREFIXES}.items():
         g.bind(p, ns)
@@ -55,7 +55,7 @@ def build_graph(conn: Connection, tenant: dict[str, Any], now: datetime | None =
     counts: dict[str, int] = {}
     for m in mp.ENTITIES:
         found = mp.fetch(conn, m, lim)
-        if max_per_kind and len(found) > max_per_kind:
+        if max_per_kind is not None and len(found) > max_per_kind:
             raise ExportTooLarge(m.kind, max_per_kind)
         counts[m.kind] = len(found)
         for row in found:
@@ -76,7 +76,7 @@ def build_graph(conn: Connection, tenant: dict[str, Any], now: datetime | None =
     relations: dict[str, int] = {}
     for r in mp.RELATIONS:
         found = mp.fetch(conn, r, lim)
-        if max_per_kind and len(found) > max_per_kind:
+        if max_per_kind is not None and len(found) > max_per_kind:
             raise ExportTooLarge(r.name, max_per_kind)
         relations[r.name] = len(found)
         for row in found:
@@ -108,6 +108,12 @@ def serialize(g: Graph, fmt: str) -> str:
         doc = json.loads(g.serialize(format="json-ld", context=context, auto_compact=True))
         if "@graph" in doc:
             doc["@graph"] = sorted(doc["@graph"], key=lambda n: n.get("@id", ""))
+        # A property with several values is a set in RDF: write it in one order, whatever order the rows came in.
+        # A graph with one subject has no "@graph": the document is then that one node.
+        for node in doc.get("@graph", [doc]):
+            for k, v in node.items():
+                if isinstance(v, list) and k not in ("@list", "@graph"):
+                    node[k] = sorted(v, key=lambda x: json.dumps(x, sort_keys=True, ensure_ascii=False))
         return json.dumps(doc, indent=1, sort_keys=True, ensure_ascii=False) + "\n"
     raise ValueError(f"unknown format {fmt!r}")
 
