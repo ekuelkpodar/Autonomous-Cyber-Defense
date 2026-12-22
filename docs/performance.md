@@ -377,8 +377,28 @@ findings in one statement and their audit entries in one round trip: still one e
 one before, with the tenant's audit lock taken once per batch. Every entry of a batch carries the time the batch was
 written. An alert that exists and changed, or a key that repeats inside a batch, takes the single path. Measured on
 this machine, one run each, 2,000 assets with two KEV-listed findings each (4,000 alerts created, 4,000 audit
-entries): 12.7 s one at a time, 0.75 s batched. The 120,000-asset tenant of the figures above was not measured again,
-so the 25 to 31 s there has no new number. Event detection is unchanged and still writes one alert at a time.
+entries): 12.7 s one at a time, 0.75 s batched. Event detection is unchanged and still writes one alert at a time.
+
+**D-11 and D-12 at 120,000 assets (measured 2026-12-22).** Two new tenants, one after the other in one scratch
+database, `scripts/perf_baseline.py --assets 120000 --events 200000`; row counts as in every earlier run (6,062
+findings, 6,099 alerts, 265,569 graph nodes, 277,898 edges). In the second run each queued message was timed.
+
+| Worker after the inventory import | Before (2026-12-09, one run) | Now, second run | Now, first run |
+|---|---|---|---|
+| Finding detection (6,099 alerts, one audit entry each) | 31.2 s | 1.4 s | not timed apart |
+| Risk | 4.2 s | 5.1 s | not timed apart |
+| Graph projection, whole tenant | 78.4 s | 50.5 s (4 sessions) | not timed apart |
+| All | 113.8 s | 57.0 s | 74.6 s |
+
+- Detection is the batched writes of D-11. Afterwards the whole audit chain of each tenant was verified: 6,291
+  entries, 6,099 of them for alerts, no break.
+- The projection is the several write sessions of D-12. One session was not run again at this size, so the
+  78.4 s is the earlier run's figure, not a same-day comparison; the two runs today differ by about 18 s between
+  themselves, and the second tenant's graph was written beside the first one's in the same Neo4j.
+- Other figures of these runs, for the record: inventory import 38.6 s and 105.4 s (the variation described
+  below, not looked into again), event import 46.1 s and 49.7 s, worker after events 17.8 s and 19.4 s, worker
+  after a one-asset change 0.66 s and 0.68 s.
+- Not measured: more than 4 sessions, a Neo4j on another machine, an import while requests are being served.
 
 **Answer sources.** The alert and finding sources of an answer named each record's asset through a join
 that read every asset of the tenant. The asset is now looked up per record, so the work is bounded by

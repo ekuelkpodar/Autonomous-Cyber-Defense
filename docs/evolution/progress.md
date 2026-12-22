@@ -763,3 +763,11 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - After: 834 s in 13 steps, longest 69 s, 1,374 MB peak. Whole graph in one call the same day: 656 s.
 - No decision was needed: the design the owner chose (keep the graph between steps) is unchanged.
 - Open: the 60 s step budget is my default; most of a step is re-reading the kept graph.
+
+## 55. D-11 and D-12 measured at 120,000 assets (2026-12-22)
+
+- Two runs of the baseline on new 120,000-asset tenants. Worker after the inventory import: 74.6 s and 57.0 s,
+  against 113.8 s before. Timed apart in the second run: finding detection 1.4 s (31.2 s before), projection
+  50.5 s (78.4 s before), risk 5.1 s.
+- The audit chain of both tenants verifies in full after the batched writes.
+- No code changed. Figures and limits in `docs/performance.md`.
