@@ -58,8 +58,13 @@ be personal data: set a retention period.
   legacy non-ISO Wazuh timestamp is rejected.
 - Zeek TSV logs, Suricata records other than alerts, Sysmon, Windows event logs and cloud logs are
   not parsed.
-- Two rules read these events. The authentication-burst rule counts Wazuh authentication failures.
+- Three rules read these events. The authentication-burst rule counts Wazuh authentication failures.
   The relay rule `sensor-high-severity` raises one alert per asset, sensor rule and clock hour when a
   Suricata or Wazuh record is banded high or critical; it passes on the sensor's judgement and does not
-  examine what the sensor rule detects. Zeek notices carry no severity, so they raise nothing. Everything
-  else is stored and searchable only.
+  examine what the sensor rule detects. Zeek notices carry no severity, so that rule raises nothing for them.
+  The rule `unlisted-destination` raises one low-severity alert per asset, destination address and day (UTC)
+  when a Suricata or Zeek record has a source inside the ranges the tenant stored as internal and a routable
+  destination outside them that is not on the tenant's stored list. Until a tenant administrator sets an
+  internal range the rule raises nothing. These records are a sensor's alerts and notices, not connection
+  logs: the alert does not show that a connection succeeded or that data was transferred, and a destination
+  no sensor wrote a record about is never seen. Everything else is stored and searchable only.

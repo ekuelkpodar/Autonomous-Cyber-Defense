@@ -118,7 +118,7 @@
     "packages/detection/replay.py",
     "packages/detection/proposals.py"
    ],
-   "limitations": "Four rules; the fourth only relays a high or critical alert that an imported Suricata or Wazuh file already carries. Analyst dispositions are kept as labelled data and summarised per rule with sample size and interval, but no real dispositions exist, so rule quality is unmeasured. No recall estimate; thresholds are not changed automatically. A candidate threshold or window for the burst rule can be replayed read-only against stored events; it can be recorded as a proposal that a second person approves or rejects, which is a record only: applying it is a code change, and alerts it would add have no judgements."
+   "limitations": "Five rules; the fourth only relays a high or critical alert that an imported Suricata or Wazuh file already carries. The fifth (unlisted-destination, owner decision of 2026-12-22) raises a low-severity alert when a sensor record names an outside address that is not on the tenant's stored list; it reads sensor alerts and notices, not connection logs, shows no transfer, raises nothing until the tenant sets its internal ranges, and has only been run on synthetic records, so its quality is unmeasured. Analyst dispositions are kept as labelled data and summarised per rule with sample size and interval, but no real dispositions exist, so rule quality is unmeasured. No recall estimate; thresholds are not changed automatically. A candidate threshold or window for the burst rule can be replayed read-only against stored events; it can be recorded as a proposal that a second person approves or rejects, which is a record only: applying it is a code change, and alerts it would add have no judgements."
   },
   {
    "id": "005",

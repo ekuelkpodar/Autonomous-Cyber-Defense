@@ -219,6 +219,18 @@ loaded yet, so load time and database size are unmeasured.
 
 ### Trying a different alert threshold
 
+### The destination rule and its settings
+
+The rule `unlisted-destination` raises nothing for a tenant until a tenant administrator stores at least one
+internal range: Alert triage, "Destination rule: this tenant's settings", or
+`PUT /api/v1/detection-rules/unlisted-destination/settings` with `internal_ranges`, `allowed_destinations` (networks in
+CIDR form, at most 50 each) and the `expected_version` last read. The platform never proposes a range. To see what a
+set of ranges would give before storing it, use "Destination rule: replay with other ranges" on the same page; the
+replay reads stored records and writes nothing. A stored change applies to sensor files imported afterwards: stored
+records are not judged again and alerts already raised stay. An empty internal list switches the rule off for the
+tenant. An alert of this rule means a sensor wrote a record naming that address; it is not a connection log and does
+not show a transfer.
+
 On the Alerts page, "Replay stored events against a candidate threshold" shows what the
 authentication-failure rule would have raised with another threshold or window, next to the rule as
 shipped, from the same stored events. Nothing changes: no alert is written and the rule keeps its

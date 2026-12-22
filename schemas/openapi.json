@@ -1182,6 +1182,43 @@
     "title": "DestinationReplay",
     "type": "object"
    },
+   "DestinationRuleSettings": {
+    "additionalProperties": false,
+    "description": "The tenant's settings of the rule ``unlisted-destination``. An empty internal list leaves the rule not configured.",
+    "properties": {
+     "allowed_destinations": {
+      "items": {
+       "maxLength": 50,
+       "minLength": 2,
+       "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Allowed Destinations",
+      "type": "array"
+     },
+     "expected_version": {
+      "minimum": 0.0,
+      "title": "Expected Version",
+      "type": "integer"
+     },
+     "internal_ranges": {
+      "items": {
+       "maxLength": 50,
+       "minLength": 2,
+       "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Internal Ranges",
+      "type": "array"
+     }
+    },
+    "required": [
+     "internal_ranges",
+     "expected_version"
+    ],
+    "title": "DestinationRuleSettings",
+    "type": "object"
+   },
    "DevLogin": {
     "additionalProperties": false,
     "properties": {
@@ -7710,6 +7747,64 @@
      }
     },
     "summary": "Detection Rule Evaluation",
+    "tags": [
+     "intelligence"
+    ]
+   }
+  },
+  "/api/v1/detection-rules/unlisted-destination/settings": {
+   "get": {
+    "description": "The ranges this tenant calls internal and the destinations it allows, as the rule uses them.",
+    "operationId": "destination_rule_settings_api_v1_detection_rules_unlisted_destination_settings_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Destination Rule Settings",
+    "tags": [
+     "intelligence"
+    ]
+   },
+   "put": {
+    "description": "Set the tenant's ranges and list. This changes which sensor records imported from now on raise an alert; it\ndoes not change the rule, and it judges no stored record again.",
+    "operationId": "destination_rule_settings_put_api_v1_detection_rules_unlisted_destination_settings_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DestinationRuleSettings"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Destination Rule Settings Put",
     "tags": [
      "intelligence"
     ]

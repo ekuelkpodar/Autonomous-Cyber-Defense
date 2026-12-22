@@ -14,12 +14,12 @@ from packages.connectors.ingest import match_findings
 from packages.core.audit import audit
 from packages.core.db import get_engine, jdump, one, plain, rows, scalar
 from packages.core.outbox import enqueue
-from packages.detection import attack, candidates, proposals
+from packages.detection import attack, candidates, destinations, proposals
 from packages.detection.evaluation import evaluate_rules
 from packages.detection.replay import MAX_EVENTS as MAX_REPLAY_EVENTS
 from packages.detection.replay import REPLAYABLE, ReplayTooLarge, replay_auth_burst
 from packages.detection.rules import RULES
-from packages.domain.contracts import DestinationReplay, RuleProposalCreate, RuleProposalReview, RuleReplay, ScenarioCreate
+from packages.domain.contracts import DestinationReplay, DestinationRuleSettings, RuleProposalCreate, RuleProposalReview, RuleReplay, ScenarioCreate
 from packages.graph import query as gq
 from packages.graph.projection import reconcile
 from packages.graph.store import GraphUnavailable, get_store
@@ -78,12 +78,42 @@ def detection_rule_evaluation(ctx: Ctx = Depends(get_ctx, scope="function")):
     return evaluate_rules(ctx.conn)
 
 
+def _destination_settings_view(stored: dict) -> dict:
+    return {**stored, "rule": "unlisted-destination", "max_ranges": destinations.MAX_NETWORKS,
+            "state": "configured" if stored["configured"] else "not_configured",
+            "state_note": None if stored["configured"] else destinations.NOT_CONFIGURED, "note": destinations.SETTINGS_NOTE}
+
+
+@router.get("/detection-rules/unlisted-destination/settings")
+def destination_rule_settings(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """The ranges this tenant calls internal and the destinations it allows, as the rule uses them."""
+    ctx.require("tenant.read")
+    return _destination_settings_view(destinations.get_settings(ctx.conn))
+
+
+@router.put("/detection-rules/unlisted-destination/settings")
+def destination_rule_settings_put(body: DestinationRuleSettings, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Set the tenant's ranges and list. This changes which sensor records imported from now on raise an alert; it
+    does not change the rule, and it judges no stored record again."""
+    ctx.require("tenant.admin")
+    try:
+        stored = destinations.put_settings(ctx.conn, ctx.tenant_id, ctx.user_id, body.internal_ranges, body.allowed_destinations,
+                                           body.expected_version)
+    except destinations.RangeInputError as e:
+        raise ApiError(422, "invalid_ranges", str(e)) from None
+    except destinations.SettingsConflict:
+        raise ApiError(409, "conflict", "The settings changed since they were read. Read them again.") from None
+    return _destination_settings_view(stored)
+
+
 @router.get("/detection-candidates")
 def detection_candidates(ctx: Ctx = Depends(get_ctx, scope="function")):
     """Rules that exist only as a replay. Detection does not run them and they raise no alert."""
     ctx.require("tenant.read")
     return {"items": list(candidates.CANDIDATES),
-            "note": "A candidate is evaluated on stored events when someone asks. Making one a rule is an owner decision and a code change."}
+            "note": "A replay is evaluated on stored events when someone asks, with the ranges in the request, and stores nothing. "
+                    "unlisted-destination is also a shipped rule since the owner's decision of 2026-12-22; the rule uses the "
+                    "tenant's stored settings. Making any other candidate a rule is an owner decision and a code change."}
 
 
 @router.post("/detection-candidates/unlisted-destination/replay")

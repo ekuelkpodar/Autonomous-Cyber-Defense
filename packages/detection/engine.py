@@ -7,6 +7,7 @@ from sqlalchemy import Connection
 from packages.core.audit import audit, audit_many
 from packages.core.db import execute, jdump, one, rows, scalar
 from packages.core.outbox import enqueue_projection
+from packages.detection import destinations
 from packages.detection import rules as R
 from packages.risk.scoring import RiskInputs, score
 
@@ -121,6 +122,17 @@ def detect_events(conn: Connection, tenant_id: str, import_job_id: str) -> dict[
         if cand:
             out[upsert_alert(conn, tenant_id, cand)] += 1
             changed.add(str(e["asset_id"]))
+    # The destination rule: its own alert, next to any relayed sensor alert for the same record. The tenant's stored
+    # settings are read once, and only when the import holds a record the rule could judge.
+    if any(e["event_class"] == "network" and e["source"] in destinations.SOURCES for e in evs):
+        stored = destinations.get_settings(conn)
+        inside = destinations.networks(stored["internal_ranges"], "internal", False)
+        listed = destinations.networks(stored["allowed_destinations"], "listed", False)
+        for e in evs:
+            cand = R.eval_unlisted_destination(tenant_id, e, inside, listed)
+            if cand:
+                out[upsert_alert(conn, tenant_id, cand)] += 1
+                changed.add(str(e["asset_id"]))
     if out["created"] or out["updated"]:
         # Alerts and their events belong to the asset they were raised on.
         enqueue_projection(conn, tenant_id, changed)

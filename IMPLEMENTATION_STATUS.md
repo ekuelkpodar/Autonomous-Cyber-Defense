@@ -32,6 +32,12 @@ Status vocabulary (from the specification): `planned` · `fixture-only` · `inte
   (D-10); finding alerts and their audit entries written in batches (D-11); graph additions written over several
   sessions (D-12); a machine credential for collectors with Ed25519-signed event batches (D-13, new dependency
   `cryptography`). Migrations to 0031. A decision request from an agent runtime still comes from a platform user.
+- Changed on 2026-12-22 by owner decision: the destination candidate of D-10 is now the shipped rule
+  `unlisted-destination` and raises alerts (severity low). Its internal ranges and its list of allowed destinations
+  are set per tenant by a tenant administrator and stored (`destination_rule_settings`, migration 0032). A tenant
+  that has set no internal range gets no alert and is shown as not configured. The rule reads imported Suricata and
+  Zeek records, which are a sensor's alerts and notices and not connection logs; an alert does not show that a
+  connection succeeded or that data was transferred. Fixture-only: run on synthetic records, quality unmeasured.
 - Not production-ready. Synthetic testing only; no real tenant data, no deployment, no security review.
 
 ## 2. Test results (actual, this environment)
@@ -42,8 +48,8 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **506 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **96 passed** (375 deselected) |
+| Python tests | `make test` | **508 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **103 passed** (405 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **96%** overall (9,796 statements, 401 missed; measured 2026-12-22). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |
@@ -206,7 +212,7 @@ Correctness and scale
     matches only once re-matching has run (`--rematch` queues it for every tenant).
 8b. ATT&CK and D3FEND are small bundled subsets. A technique shown on an alert is the rule author's
     mapping ("resembles"), not an observation, and a listed countermeasure is a published relationship,
-    not a statement that it is deployed or sufficient. Two of the four rules are mapped, by the rule
+    not a statement that it is deployed or sufficient. Two of the five rules are mapped, by the rule
     author and **not reviewed by anyone else**: failed sign-ins to T1110, and the known-exploited finding
     to T1190, which is an exposure and not observed behaviour (the rule does not check that the software
     is reachable; the alert says so). The drift rule is deliberately unmapped, with the reason recorded.

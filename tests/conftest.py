@@ -87,6 +87,9 @@ class Tenant:
     def post(self, path, body=None, role="analyst", **kw):
         return self.client.post(f"/api/v1{path}", headers=self.h(role), json=body, **kw)
 
+    def put(self, path, body=None, role="analyst"):
+        return self.client.put(f"/api/v1{path}", headers=self.h(role), json=body)
+
     def patch(self, path, body=None, role="analyst"):
         return self.client.patch(f"/api/v1{path}", headers=self.h(role), json=body)
 

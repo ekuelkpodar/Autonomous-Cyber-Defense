@@ -1,8 +1,10 @@
-"""The candidate destination rule (owner decision D-10): a replay over stored sensor records that writes nothing."""
+"""The destination rule (owner decision D-10): its replay over stored sensor records, which writes nothing, and since
+the owner's decision of 2026-12-22 the shipped rule, which raises alerts from the tenant's stored settings."""
 import json
 from pathlib import Path
 
 from packages.core.db import scalar
+from packages.core.hashing import sha256_json
 
 ENGINE = Path(__file__).parent.parent / "packages/detection/engine.py"
 MAP = {"10.20.0.11": "demo-web-01", "10.20.0.12": "demo-workstation-01"}
@@ -38,14 +40,21 @@ def test_the_candidate_is_replayed_on_stored_records_accounts_for_each_and_write
     tenant_a.drain()
     listed = tenant_a.get("/detection-candidates", role="viewer").json()
     assert [c["id"] for c in listed["items"]] == ["unlisted-destination"] and listed["items"][0]["mode"] == "replay_only"
-    assert "unlisted-destination" not in {r["id"] for r in tenant_a.get("/detection-rules").json()["items"]}   # not a rule
+    assert listed["items"][0]["status"] == "shipped_as_rule" and listed["items"][0]["shipped_as"] == "unlisted-destination@1"
+    shipped = {r["id"]: r for r in tenant_a.get("/detection-rules").json()["items"]}["unlisted-destination"]
+    assert shipped["techniques"] == [] and "Deliberately not mapped" in shipped["technique_note"]
+    assert "not a connection log" in shipped["description"]
+    # This tenant has set no internal range: the rule is not configured and raised nothing on the import above.
+    state = tenant_a.get("/detection-rules/unlisted-destination/settings", role="viewer").json()
+    assert state["state"] == "not_configured" and "not a clean result" in state["state_note"] and state["version"] == 0
+    assert not [a for a in tenant_a.get("/alerts", params={"limit": 200}).json()["items"] if a["rule_id"] == "unlisted-destination"]
     assert tenant_a.post("/detection-candidates/unlisted-destination/replay", BODY, role="viewer").status_code == 403
     with tenant_a.conn() as c:
         before = {t: scalar(c, f"SELECT count(*) FROM {t}") for t in ("alerts", "alert_events", "alert_labels", "outbox", "events")}
     r = tenant_a.post("/detection-candidates/unlisted-destination/replay", BODY)
     assert r.status_code == 200, r.text
     out = r.json()
-    assert out["changes_rule"] is False and out["writes_alerts"] is False and out["shipped"] is None
+    assert out["changes_rule"] is False and out["writes_alerts"] is False and out["shipped"] == "unlisted-destination@1"
     # Every record read is in exactly one group, and one that cannot be decided is not counted as clean.
     assert out["events_replayed"] == 9 == sum(out["records"].values())
     assert out["records"] == {"candidate": 4, "no_usable_addresses": 1, "source_not_internal": 1, "destination_internal": 1,
@@ -75,12 +84,99 @@ def test_the_candidate_is_replayed_on_stored_records_accounts_for_each_and_write
     assert other["events_replayed"] == 0 and other["candidate"]["alerts"] == 0 and other["interval"]["first_event"] is None
 
 
-def test_detection_does_not_run_the_candidate():
-    """The engine must not import the candidate module: a candidate raises nothing until an owner decision and a code change."""
+def test_detection_runs_the_rule_and_never_the_replay_module():
+    """The engine runs the shipped rule. It must not import the replay module, whose ranges come from a request."""
     source = ENGINE.read_text()
-    assert "detection.candidates" not in source and "import candidates" not in source and "unlisted" not in source
+    assert "detection.candidates" not in source and "import candidates" not in source and "candidates." not in source
     from packages.detection import candidates, rules
-    assert candidates.UNLISTED_DESTINATION["id"] not in {r.id for r in rules.RULES}
+    assert rules.UNLISTED_DESTINATION in rules.RULES and candidates.SHIPPED_AS == f"{rules.UNLISTED_DESTINATION.id}@{rules.UNLISTED_DESTINATION.version}"
+    # No other candidate became a rule with it.
+    assert [c["id"] for c in candidates.CANDIDATES] == ["unlisted-destination"]
+
+
+SETTINGS = {"internal_ranges": ["10.20.0.0/16"], "allowed_destinations": ["198.51.100.0/24"], "expected_version": 0}
+URL = "/detection-rules/unlisted-destination/settings"
+
+
+def _mine(t):
+    return sorted((a for a in t.get("/alerts", params={"limit": 200}).json()["items"] if a["rule_id"] == "unlisted-destination"),
+                  key=lambda a: (a["window_start"], a["title"]))
+
+
+def test_the_shipped_rule_raises_one_alert_per_asset_destination_and_day_from_the_tenants_stored_settings(tenant_a, tenant_b):
+    tenant_a.seed()
+    tenant_b.seed()
+    # Only a tenant administrator sets the ranges; what cannot be used is refused; a stale version is a conflict.
+    assert tenant_a.put(URL, SETTINGS, role="analyst").status_code == 403
+    for bad in ({**SETTINGS, "internal_ranges": ["not-a-network"]}, {**SETTINGS, "allowed_destinations": ["x/99"]},
+                {**SETTINGS, "internal_ranges": [f"10.{i}.0.0/16" for i in range(51)]}, {"internal_ranges": ["10.0.0.0/8"]}):
+        assert tenant_a.put(URL, bad, role="tenant_admin").status_code == 422, bad
+    r = tenant_a.put(URL, SETTINGS, role="tenant_admin")
+    assert r.status_code == 200, r.text
+    stored = r.json()
+    assert stored["state"] == "configured" and stored["version"] == 1 and stored["internal_ranges"] == ["10.20.0.0/16"]
+    assert tenant_a.put(URL, SETTINGS, role="tenant_admin").status_code == 409
+    assert tenant_b.get(URL).json()["state"] == "not_configured"                       # another tenant's settings are its own
+    with tenant_a.conn() as c:
+        entry = c.exec_driver_sql("SELECT reason, after_hash FROM audit_log WHERE action = 'rule.destination_settings'").one()
+        assert entry[0] == "tenant settings of the rule changed: 1 internal ranges, 1 allowed destinations"
+        assert entry[1] == sha256_json({"internal_ranges": ["10.20.0.0/16"], "allowed_destinations": ["198.51.100.0/24"]})
+
+    body = {"format": "suricata-eve", "content": "\n".join(LINES), "asset_map": MAP, "classification": "synthetic"}
+    assert tenant_a.post("/imports/telemetry", body).status_code == 201
+    assert tenant_b.post("/imports/telemetry", body).status_code == 201                # same records, no settings
+    tenant_a.drain()
+    tenant_b.drain()
+    alerts = _mine(tenant_a)
+    # Records 1 and 2 share asset, destination and day; record 3 is another day; record 7 another destination.
+    assert [(a["evidence"]["destination"], a["evidence"]["day"], a["event_count"]) for a in alerts] == [
+        ("2001:db8::5", "2026-11-10", 1), ("203.0.113.9", "2026-11-10", 2), ("203.0.113.9", "2026-11-11", 1)]
+    assert all(a["severity"] == "low" and a["rule_version"] == "1" for a in alerts)
+    assert all(any("not a connection log" in x for x in a["reasons"]) for a in alerts)
+    assert all("transferred" in " ".join(a["reasons"]) and "exfiltrat" not in json.dumps(a).lower() for a in alerts)
+    assert _mine(tenant_b) == []
+    # The rule and the replay judge a record the same way: the replay with the stored ranges counts the same alerts.
+    replay = tenant_a.post("/detection-candidates/unlisted-destination/replay", BODY).json()
+    assert replay["candidate"]["alerts"] == len(alerts) == 3
+    # The same file again raises nothing new.
+    assert tenant_a.post("/imports/telemetry", body).status_code == 201
+    tenant_a.drain()
+    assert len(_mine(tenant_a)) == 3
+
+    # A wider list applies to records imported from now on; alerts already raised stay.
+    wider = {"internal_ranges": ["10.20.0.0/16"], "allowed_destinations": ["198.51.100.0/24", "203.0.113.0/24"], "expected_version": 1}
+    assert tenant_a.put(URL, wider, role="tenant_admin").json()["version"] == 2
+    later = "\n".join([_eve(21, "10.20.0.11", "203.0.113.9", day=12), _eve(22, "10.20.0.11", "192.0.2.77", day=12)])
+    assert tenant_a.post("/imports/telemetry", {**body, "content": later}).status_code == 201
+    tenant_a.drain()
+    assert [(a["evidence"]["destination"], a["evidence"]["day"]) for a in _mine(tenant_a)][-1] == ("192.0.2.77", "2026-11-12")
+    assert len(_mine(tenant_a)) == 4
+    # An empty internal list switches the rule off for the tenant, and says so.
+    off = tenant_a.put(URL, {"internal_ranges": [], "allowed_destinations": [], "expected_version": 2}, role="tenant_admin").json()
+    assert off["state"] == "not_configured"
+    assert tenant_a.post("/imports/telemetry", {**body, "content": _eve(23, "10.20.0.11", "192.0.2.99", day=13)}).status_code == 201
+    tenant_a.drain()
+    assert len(_mine(tenant_a)) == 4
+
+
+def test_the_rule_is_a_pure_function_of_the_record_and_the_settings():
+    from datetime import UTC, datetime
+
+    from packages.detection import destinations as D
+    from packages.detection import rules as R
+    inside, listed = D.networks(["10.20.0.0/16"], "internal", True), D.networks(["198.51.100.0/24"], "listed", False)
+    ev = {"id": "e1", "asset_id": "a1", "event_class": "network", "source": "suricata-eve", "severity": "low",
+          "observed_at": datetime(2026, 11, 10, 23, 59, tzinfo=UTC), "attributes": {"src_ip": "10.20.0.11", "dest_ip": "203.0.113.9"}}
+    hit = R.eval_unlisted_destination("t", ev, inside, listed)
+    assert hit["evidence"] == {"destination": "203.0.113.9", "day": "2026-11-10", "evidence_query": hit["evidence"]["evidence_query"]}
+    assert R.eval_unlisted_destination("t", ev, [], listed) is None                    # not configured: nothing is decided
+    assert R.eval_unlisted_destination("t", {**ev, "source": "wazuh-alerts"}, inside, listed) is None
+    assert R.eval_unlisted_destination("t", {**ev, "event_class": "process"}, inside, listed) is None
+    for attrs in ({"src_ip": "10.20.0.11"}, {"src_ip": "198.51.100.7", "dest_ip": "203.0.113.9"}, {"src_ip": "10.20.0.11", "dest_ip": "10.20.0.12"},
+                  {"src_ip": "10.20.0.11", "dest_ip": "198.51.100.50"}, {"src_ip": "10.20.0.11", "dest_ip": "224.0.0.251"}):
+        assert R.eval_unlisted_destination("t", {**ev, "attributes": attrs}, inside, listed) is None, attrs
+    other_day = R.eval_unlisted_destination("t", {**ev, "observed_at": datetime(2026, 11, 11, 0, 0, tzinfo=UTC)}, inside, listed)
+    assert other_day["dedup_key"] != hit["dedup_key"] and other_day["evidence"]["day"] == "2026-11-11"
 
 
 def test_an_ipv4_address_written_inside_ipv6_is_that_address_and_non_routable_destinations_are_their_own_group():

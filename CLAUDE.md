@@ -52,10 +52,14 @@
   audit entry for every failure before the signature is valid, check headers and time before the body is read or a connection
   taken, keep the revoked-key audit entry throttled (`_note_revoked`) and the small-order key refusal, verify over the exact bytes received, and word a
   signature as "signed with the registered key", never as proof the events are true. `ai_event_batches` is append-only.
-- Candidate rules (`packages/detection/candidates.py`, D-10): replay only. Never import the module from the detection engine,
-  never add a candidate to `rules.RULES`, never store the ranges or list of a replay, keep every record read in exactly one
-  group ("could not be decided" is not clean), and keep the wording that a sensor record is not a connection log and shows no
-  transfer. Making a candidate a rule needs an owner decision.
+- Destination rule (D-10; a shipped rule since the owner decision of 2026-12-22): `rules.UNLISTED_DESTINATION` uses only the
+  tenant's stored settings (`packages/detection/destinations.py`, `destination_rule_settings`): never default, infer or suggest
+  a range or a list, and with no internal range raise nothing and say "not configured", never "clean". Rule and replay judge a
+  record through `destinations.classify`; keep every record in exactly one group ("could not be decided" is not clean), keep it
+  unmapped to a technique, and keep the wording that a sensor record is not a connection log and shows no transfer. A settings
+  change applies to records imported afterwards: never re-judge stored records or close alerts from it.
+- Candidate replay (`packages/detection/candidates.py`): read-only, ranges from the request. Never import the module from the
+  detection engine and never store the ranges or list of a replay. Making any other candidate a rule needs an owner decision.
 - Rule replay (`packages/detection/replay.py`) is read-only: it must never write an alert, a label or a
   rule parameter, and it compares candidate and shipped rule on the same stored events.
 - A rule-change proposal (`packages/detection/proposals.py`) is a record: the server runs the replay it

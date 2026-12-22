@@ -124,6 +124,7 @@ export function Alerts({ me }: P) {
         </>
       )}</Async>
       {isAnalyst(me) && <RuleReplay onRecorded={() => setProposalsKey((k) => k + 1)} />}
+      <DestinationRuleSettings can={me.user.role === "tenant_admin"} />
       <CandidateReplay can={isAnalyst(me)} />
       <RuleProposals me={me} key={proposalsKey} />
     </Page>
@@ -168,12 +169,45 @@ function RuleProposals({ me }: { me: Me }) {
   );
 }
 
-const GROUPS: [string, string][] = [["candidate", "Would count towards a candidate alert"], ["destination_listed", "Destination on the supplied list"],
+const GROUPS: [string, string][] = [["candidate", "Would count towards an alert"], ["destination_listed", "Destination on the supplied list"],
   ["destination_internal", "Destination inside the internal ranges"], ["source_not_internal", "Source outside the internal ranges"],
   ["destination_not_routable", "Destination is multicast, loopback, link-local or reserved, and not on the list"],
   ["no_usable_addresses", "Could not be decided: no usable pair of addresses"]];
 
-/** The candidate destination rule: a replay over stored sensor records. Detection does not run it and it raises no alert. */
+/** The tenant's stored settings of the shipped rule unlisted-destination: the ranges it calls internal and the destinations it allows. */
+function DestinationRuleSettings({ can }: { can: boolean }) {
+  const q = useFetch("/detection-rules/unlisted-destination/settings");
+  const act = useAction();
+  const list = (v: FormDataEntryValue | null) => String(v ?? "").split(/[\s,]+/).filter(Boolean);
+  return (
+    <section data-testid="destination-settings">
+      <h2>Destination rule: this tenant's settings</h2>
+      <Async q={q}>{(d) => {
+        const submit = (ev: FormEvent<HTMLFormElement>) => {
+          ev.preventDefault();
+          const fd = new FormData(ev.currentTarget);
+          const body = { internal_ranges: list(fd.get("internal")), allowed_destinations: list(fd.get("allowed")), expected_version: d.version };
+          act.run(async () => { await api("/detection-rules/unlisted-destination/settings", { method: "PUT", body }); q.reload(); return "Settings stored. They apply to sensor records imported from now on."; });
+        };
+        return (<>
+          <p><strong>Rule unlisted-destination:</strong> <span className="tag">{d.configured ? "Configured: raises alerts" : "Not configured: raises nothing"}</span></p>
+          {d.state_note && <p className="small">{d.state_note}</p>}
+          <KV items={[["Internal ranges", d.internal_ranges.join(", ") || "None set"], ["Allowed destinations", d.allowed_destinations.join(", ") || "None set"],
+            ["Last changed", d.updated_at ? when(d.updated_at) : "Never"]]} />
+          {can ? <form className="card inline" onSubmit={submit} key={d.version}>
+            <label>Internal ranges to store (CIDR, separated by spaces; empty switches the rule off)<input name="internal" defaultValue={d.internal_ranges.join(" ")} placeholder="10.0.0.0/8" /></label>
+            <label>Allowed destinations to store (optional)<input name="allowed" defaultValue={d.allowed_destinations.join(" ")} placeholder="198.51.100.0/24" /></label>
+            <button disabled={act.busy}>Store settings</button>
+          </form> : <p className="muted small">Changing the settings needs the tenant administrator role.</p>}
+          {act.status}
+          <p className="muted small">{d.note} A sensor record is not a connection log: an alert from this rule does not show that a connection succeeded or that data was transferred.</p>
+        </>);
+      }}</Async>
+    </section>
+  );
+}
+
+/** The destination rule's replay: its logic on stored sensor records with ranges from this form. The replay writes nothing. */
 function CandidateReplay({ can }: { can: boolean }) {
   const q = useFetch("/detection-candidates");
   const act = useAction();
@@ -188,10 +222,10 @@ function CandidateReplay({ can }: { can: boolean }) {
   };
   return (
     <section data-testid="candidate-replay">
-      <h2>Candidate rule: replay only</h2>
+      <h2>Destination rule: replay with other ranges</h2>
       <Async q={q}>{(d) => (<>{d.items.map((c: any) => (
         <div key={c.id}>
-          <p><strong>{c.title}</strong> <span className="tag">candidate, raises no alert</span></p>
+          <p><strong>{c.title}</strong> <span className="tag">{c.status === "shipped_as_rule" ? "replay, writes nothing; also a shipped rule" : "candidate, raises no alert"}</span></p>
           <p className="muted small">{c.logic} {d.note}</p>
         </div>))}</>)}</Async>
       {can ? <form className="card inline" onSubmit={submit}>
@@ -199,14 +233,14 @@ function CandidateReplay({ can }: { can: boolean }) {
         <label>Listed destinations (optional)<input name="allowed" placeholder="198.51.100.0/24" /></label>
         <label>Records from (optional)<input name="since" type="datetime-local" /></label>
         <label>Records before (optional)<input name="until" type="datetime-local" /></label>
-        <button disabled={act.busy}>Replay candidate</button>
-      </form> : <p className="muted small">Replaying the candidate needs the analyst role.</p>}
+        <button disabled={act.busy}>Replay with these ranges</button>
+      </form> : <p className="muted small">The replay needs the analyst role.</p>}
       {act.status}
       {res && (
-        <section className="card" aria-label="Candidate replay result">
-          <p><strong>Read {res.events_replayed} stored sensor record(s): {res.candidate.alerts} candidate alert(s) on {res.candidate.assets} asset(s), {res.candidate.destinations} destination(s).</strong> Nothing was written. {res.shipped_note}</p>
+        <section className="card" aria-label="Destination replay result">
+          <p><strong>Read {res.events_replayed} stored sensor record(s): {res.candidate.alerts} alert(s) these ranges would give on {res.candidate.assets} asset(s), {res.candidate.destinations} destination(s).</strong> Nothing was written. {res.shipped_note}</p>
           <KV items={GROUPS.map(([k, t]) => [t, res.records[k]])} />
-          {res.samples.length > 0 && <Table caption="Candidate alerts, most records first" rows={res.samples.map((x: any, i: number) => ({ ...x, id: i }))} cols={[
+          {res.samples.length > 0 && <Table caption="Alerts these ranges would give, most records first" rows={res.samples.map((x: any, i: number) => ({ ...x, id: i }))} cols={[
             { h: "Asset", r: (x: any) => <a href={`#/assets/${x.asset_id}`}>{short(x.asset_id)}</a> },
             { h: "Destination address", r: (x: any) => <code>{x.destination}</code> }, { h: "Day (UTC)", r: (x: any) => x.day },
             { h: "Records", r: (x: any) => x.records }, { h: "Ports named", r: (x: any) => x.destination_ports.join(", ") || "None" },

@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from packages.core.hashing import sha256_bytes
+from packages.detection import destinations
 
 
 @dataclass(frozen=True)
@@ -52,7 +53,17 @@ SENSOR_ALERT = Rule("sensor-high-severity", "1", "A sensor reported a high-sever
                     "the sensor's number (docs/integrations/telemetry-parsers.md).",
                     technique_note="Deliberately not mapped. A sensor signature can concern any technique or none, and "
                                    "this rule does not read what the signature means.")
-RULES = [AUTH_BURST, KEV_FINDING, CONTROL_DRIFT, SENSOR_ALERT]
+UNLISTED_DESTINATION = Rule("unlisted-destination", "1", "A sensor record names an outside address that is not on the tenant's list",
+                            "event/1.0 network from an imported Suricata or Zeek file, with a source and a destination address", 86400,
+                            "A sensor record whose source address is inside the ranges the tenant calls internal and whose "
+                            "destination address is outside them, outside the tenant's list of allowed destinations, and "
+                            "routable. One alert per asset, destination address and day (UTC). The ranges and the list are the "
+                            "tenant's stored settings; a tenant that has set no internal range gets no alert from this rule. "
+                            "A sensor record is not a connection log: it shows that a sensor wrote a record about traffic, not "
+                            "that a connection succeeded or that data was transferred.",
+                            technique_note="Deliberately not mapped. An address that is not on a list is not a technique, and "
+                                           "the record behind it is a sensor's own alert about something else.")
+RULES = [AUTH_BURST, KEV_FINDING, CONTROL_DRIFT, SENSOR_ALERT, UNLISTED_DESTINATION]
 SENSOR_SOURCES = {"suricata-eve": "signature_id", "wazuh-alerts": "rule_id"}   # source -> attribute naming the sensor's rule
 
 AUTH_BURST_THRESHOLD = 5
@@ -182,4 +193,28 @@ def eval_sensor_alert(tenant_id: str, event: dict[str, Any]) -> dict[str, Any] |
                     "relayed as reported: the platform has not examined what the sensor rule detects"],
         "event_ids": [str(event["id"])],
         "evidence": {"source": event["source"], "sensor_rule": str(ident), "sensor_level": level},
+    }
+
+
+def eval_unlisted_destination(tenant_id: str, event: dict[str, Any], inside: list[Any], listed: list[Any]) -> dict[str, Any] | None:
+    """``inside`` and ``listed`` are the tenant's stored networks. With no internal range nothing can be decided, and
+    nothing is raised."""
+    if not inside or event["event_class"] != "network" or event["source"] not in destinations.SOURCES:
+        return None
+    group, dst, _port = destinations.classify(event["source"], event.get("attributes"), inside, listed)
+    if group != "candidate":
+        return None
+    win = window_start(event["observed_at"], UNLISTED_DESTINATION.window_seconds or 86400)
+    return {
+        "rule": UNLISTED_DESTINATION, "severity": "low", "asset_id": str(event["asset_id"]),
+        "dedup_key": dedup_key(tenant_id, UNLISTED_DESTINATION, str(event["asset_id"]), win, str(dst)),
+        "title": f"Sensor record names an outside address not on the list: {dst}",
+        "window_start": win, "window_end": win + timedelta(seconds=86400),
+        "reasons": [f"a {event['source']} record has a source address inside the tenant's internal ranges",
+                    f"its destination {dst} is outside those ranges and not on the tenant's list of allowed destinations",
+                    "a sensor record is not a connection log: it does not show that a connection succeeded or that data was transferred"],
+        "event_ids": [str(event["id"])],
+        # The same for every record of this asset, destination and day, so further records add events, not changes.
+        "evidence": {"destination": str(dst), "day": win.date().isoformat(),
+                     "evidence_query": "sensor records of this asset naming this destination on this day"},
     }

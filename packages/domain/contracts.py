@@ -291,6 +291,13 @@ class DestinationReplay(Strict):
     until: AwareDatetime | None = None
 
 
+class DestinationRuleSettings(Strict):
+    """The tenant's settings of the rule ``unlisted-destination``. An empty internal list leaves the rule not configured."""
+    internal_ranges: list[Annotated[str, StringConstraints(min_length=2, max_length=50)]] = Field(max_length=50)
+    allowed_destinations: list[Annotated[str, StringConstraints(min_length=2, max_length=50)]] = Field(default_factory=list, max_length=50)
+    expected_version: int = Field(ge=0)
+
+
 class RuleProposalCreate(RuleReplay):
     """A candidate to put on record. The server replays it; the result is stored with these reasons."""
     rationale: str = Field(min_length=20, max_length=2000)

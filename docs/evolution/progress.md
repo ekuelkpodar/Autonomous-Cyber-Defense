@@ -1068,3 +1068,41 @@ Known and left:
   directory comes from `--dir`; the production check only looks at the configured directory.
 - `restore_drill.py` accepts the backup URL and a password on the command line (environment variables exist), and
   `--no-graph` leaves out one comparison and still exits 0.
+
+## 66. D-10 made a shipped rule by owner decision (2026-12-22)
+
+The owner decided: make the D-10 destination candidate a live detection rule that raises alerts, with its internal
+ranges and allowed-destination list set per tenant and stored in the database.
+
+Built:
+- `packages/detection/destinations.py`: the address logic the rule and the replay share (`classify`, one group per
+  record) and the tenant's settings (`get_settings`, `put_settings`).
+- Migration 0032, table `destination_rule_settings`: one row per tenant, two lists of at most 50 networks, a version.
+  RLS as every tenant table; in `TENANT_DATA_TABLES` and the isolation test.
+- Rule `unlisted-destination` 1 in `rules.RULES`: one alert per asset, destination address and day (UTC), severity
+  low, not mapped to a technique. The engine reads the tenant's settings once per import that holds a sensor record
+  the rule can judge. Without an internal range the rule raises nothing.
+- `GET` / `PUT /detection-rules/unlisted-destination/settings`: read with `tenant.read`, set with `tenant.admin`,
+  with the version the caller read (409 when it changed). The audit entry holds the counts and a digest of the
+  lists, as every audit entry does; the lists themselves are in the table.
+- The replay stays what it was (ranges from the request, nothing stored) and now names the shipped rule.
+- Console: the settings and their state on the alert page, a form for a tenant administrator.
+- Tests: `tests/test_candidate_rules.py` (rule from stored settings, one alert per asset, destination and day, no
+  alert without settings or for another tenant, same count as the replay, refusals, conflict, switching off).
+
+Choices made here that the owner did not state, to confirm or change:
+- Severity is always low. The record's own severity is relayed by `sensor-high-severity` where that applies.
+- Only a tenant administrator sets the ranges, alone (no second person).
+- A settings change applies to records imported afterwards. Stored records are not judged again and alerts already
+  raised stay open; nothing is back-filled when a tenant first sets its ranges.
+- An empty internal list switches the rule off for the tenant.
+- The settings table keeps the current lists only. The audit log shows who changed them and when, with digests;
+  earlier lists cannot be read back.
+
+Known and left:
+- The rule has run on synthetic records only. Nobody has judged an alert of it, so its quality is unmeasured.
+- It sees only what a sensor wrote a record about. A destination no sensor alerted on is never seen.
+- The asset is the one the operator's map named; the rule does not know which address it was mapped from.
+- Address translation in front of the sensor hides the real source; such records fall in "source not internal".
+- The same record can raise this alert and a relayed sensor alert; they are two alerts.
+- Rule replay (`replay.py`) and proposals still cover only the burst rule.
