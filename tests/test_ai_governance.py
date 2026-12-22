@@ -449,3 +449,22 @@ def test_denied_proposal_becomes_an_incident_and_a_plan_that_ends_in_verified_si
     assert done["plan"]["state"] == "VERIFIED_SIMULATION" and done["plan"]["state"] not in FUTURE_EXECUTION_STATES
     with tenant_a.conn() as c:                                              # the plan paused nothing: the agent is as it was
         assert scalar(c, "SELECT status FROM ai_agents") == "active"
+
+
+def test_an_agent_is_last_seen_at_the_latest_stored_event_whatever_the_order_within_a_batch(tenant_a):
+    seed(tenant_a, gateway="OBSERVE")
+    with tenant_a.conn() as c:
+        base = demo.events(demo.anchor(c))[2]
+        before = scalar(c, "SELECT last_seen_at FROM ai_agents WHERE external_id = 'dispatch-assistant'")
+    later = [before + timedelta(minutes=m) for m in (5, 9, 7)]            # the newest is in the middle of the batch
+    ev = [{**base, "event_id": f"seen-{i}", "request_id": f"seen-req-{i}", "occurred_at": t.isoformat()} for i, t in enumerate(later)]
+    unknown = {**ev[0], "event_id": "seen-unknown", "agent_ref": "not-in-inventory", "occurred_at": (before + timedelta(hours=1)).isoformat()}
+    assert tenant_a.post("/ai/events/batches", {"events": [*ev, unknown]}).json()["accepted"] == 4
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT last_seen_at FROM ai_agents WHERE external_id = 'dispatch-assistant'") == later[1]
+        assert scalar(c, "SELECT count(*) FROM ai_agents WHERE last_seen_at > :t", t=later[1]) == 0
+    # An older event stored afterwards, or a repeat, does not move it back.
+    old = {**base, "event_id": "seen-old", "request_id": "seen-req-old", "occurred_at": (before - timedelta(days=1)).isoformat()}
+    assert tenant_a.post("/ai/events/batches", {"events": [old, ev[1]]}).json() == {"accepted": 1, "duplicates": 1, "conflicts": 0, "quarantined": 0}
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT last_seen_at FROM ai_agents WHERE external_id = 'dispatch-assistant'") == later[1]

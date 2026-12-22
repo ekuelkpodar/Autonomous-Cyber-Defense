@@ -11,6 +11,7 @@ Point ACIP_DATABASE_URL / ACIP_DATABASE_ADMIN_URL at a SCRATCH database. Usage:
 import argparse
 import base64
 import json
+import multiprocessing as mp
 import os
 import platform
 import statistics
@@ -23,12 +24,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
-def batch(size: int) -> bytes:
+# What the collectors of one measurement share. A run and a registered agent are each one row that every event updates.
+REGISTERED_AGENT = "dispatch-assistant"
+LAYOUTS = ("a run per client, agent not in the inventory", "a run per client, one agent in the inventory", "one run for all clients")
+
+
+def batch(size: int, run: str = "perf-run-1", agent: str = "perf-agent") -> bytes:
     from packages.aigov.contracts import AI_EVENT_SCHEMA
     now, tag = datetime.now(UTC), uuid.uuid4().hex[:10]
     return json.dumps({"events": [
         {"schema_version": AI_EVENT_SCHEMA, "event_id": f"perf-{tag}-{i}", "source_id": "perf-collector-synthetic", "event_type": "tool.requested",
-         "occurred_at": (now - timedelta(seconds=size - i)).isoformat(), "run_id": "perf-run-1", "agent_ref": "perf-agent",
+         "occurred_at": (now - timedelta(seconds=size - i)).isoformat(), "run_id": run, "agent_ref": agent,
          "request_id": f"req-{tag}-{i}", "tool_ref": "perf-tool", "action": "record.read"} for i in range(size)]}).encode()
 
 
@@ -52,10 +58,53 @@ def measure(paths: dict, size: int, repeats: int) -> list[dict]:
     return rows
 
 
+def collector(n: int, tid: str, cred: str, private: bytes, size: int, batches: int, layout: str, ready, go, out) -> None:
+    """One process standing for one collector: its own application instance and database connections."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from fastapi.testclient import TestClient
+
+    from apps.api.main import app
+    from packages.aigov import machine
+    key, client = Ed25519PrivateKey.from_private_bytes(private), TestClient(app)
+    run = "perf-run-1" if layout == LAYOUTS[2] else f"perf-run-c{n}"
+    agent = REGISTERED_AGENT if layout == LAYOUTS[1] else "perf-agent"
+
+    def send() -> float:
+        body = batch(size, run, agent)
+        h = machine.sign(key, tid, cred, datetime.now(UTC).isoformat(), body)
+        t = time.perf_counter()
+        r = client.post("/api/v1/ai/events/signed-batches", headers={**h, "Content-Type": "application/json"}, content=body)
+        assert r.status_code == 201 and r.json()["accepted"] == size, r.text[:300]
+        return (time.perf_counter() - t) * 1000
+    send()
+    ready.put(1)
+    go.wait()
+    out.put([send() for _ in range(batches)])
+
+
+def together(tid: str, cred: str, private: bytes, clients: int, size: int, batches: int, layout: str) -> dict:
+    ctx = mp.get_context("spawn")
+    ready, go, out = ctx.Queue(), ctx.Event(), ctx.Queue()
+    procs = [ctx.Process(target=collector, args=(i, tid, cred, private, size, batches, layout, ready, go, out)) for i in range(clients)]
+    for p in procs:
+        p.start()
+    for _ in procs:
+        ready.get(timeout=300)
+    t = time.perf_counter()
+    go.set()
+    ms = sorted(x for _ in procs for x in out.get(timeout=900))
+    wall = time.perf_counter() - t
+    for p in procs:
+        p.join()
+    return {"clients": clients, "layout": layout, "batch_size": size, "batches": len(ms),
+            "median_ms": round(statistics.median(ms), 1), "max_ms": round(ms[-1], 1), "events_per_s": round(len(ms) * size / wall)}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sizes", default="1,100,2000")
     ap.add_argument("--repeats", type=int, default=20)
+    ap.add_argument("--clients", default="1,4,8", help="signed batches of 100 from this many processes at once; empty to skip")
     ap.add_argument("--out")
     args = ap.parse_args()
 
@@ -65,7 +114,7 @@ def main() -> None:
 
     from apps.api.main import app
     from apps.api.settings import get_settings
-    from packages.aigov import machine
+    from packages.aigov import demo, machine
     from packages.core.db import get_engine, scalar, tenant_conn
     from packages.core.provision import ensure_tenant, ensure_user
 
@@ -75,6 +124,8 @@ def main() -> None:
     tid = str(ensure_tenant(admin, slug, "AI intake measurement (synthetic)", is_demo=True))
     for role in ("analyst", "tenant_admin"):
         ensure_user(admin, tid, f"{role}@{slug}.example", role, role)
+    with tenant_conn(appdb, tid) as c:  # the synthetic freight inventory, for an agent that is on record
+        demo.seed_freight(c, tid, str(scalar(c, "SELECT id FROM users LIMIT 1")), "SHADOW")
     client = TestClient(app)
 
     def token(role: str) -> dict:
@@ -107,9 +158,17 @@ def main() -> None:
             result["rows"].append(row)
             print(f"{row['path']:32} size={row['batch_size']:5} batches={row['batches']:3} median={row['median_ms']} ms "
                   f"min={row['min_ms']} max={row['max_ms']} events/s={row['events_per_s_at_median']}")
+    private = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+    result["together"] = []
+    for clients in [int(x) for x in args.clients.split(",") if x]:
+        for layout in LAYOUTS:
+            row = together(tid, cred, private, clients, 100, max(5, args.repeats // 2), layout)
+            result["together"].append(row)
+            print(f"signed, {row['clients']} process(es), {row['layout']:48} batches={row['batches']:3} median={row['median_ms']} ms "
+                  f"max={row['max_ms']} events/s={row['events_per_s']}")
     with tenant_conn(appdb, tid) as c:
         result["rows_stored"] = {t: scalar(c, f"SELECT count(*) FROM {t}") for t in ("ai_events", "ai_event_batches", "audit_log")}  # noqa: S608
-    result["not_measured"] = ["several clients at once", "a network hop or TLS", "duplicate or conflicting events",
+    result["not_measured"] = ["several tenants at once", "a network hop or TLS", "duplicate or conflicting events",
                               "a tenant that already holds many events", "refused requests (bad signature)"]
     print(json.dumps(result["rows_stored"]))
     if args.out:

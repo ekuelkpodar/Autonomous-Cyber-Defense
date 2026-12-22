@@ -485,8 +485,30 @@ event is new (the insert path). The two paths take turns batch by batch. The fig
   500 events), about 1 to 2 ms per event. Sending them in sets, as finding alerts are since D-11, was not tried and would
   need a decision because the order of merges into a run would have to be kept.
 - One batch of 2,000 took 8.7 s once (the others 1.8 to 2.2 s); the cause was not found.
-- Not measured: several clients at once, a network hop, duplicate or conflicting events, a tenant that already holds
-  millions of events, refused requests.
+- Not measured: a network hop, duplicate or conflicting events, a tenant that already holds millions of events,
+  refused requests.
+
+**Several collectors at once, and a queue found and removed (2026-12-22).** Signed batches of 100 new events sent by
+1, 4 and 8 processes together to one tenant, each process its own application instance, one run of the script before
+the change and one after. Events per second over the whole measurement:
+
+| What the collectors share | 4 processes, before | 4, after | 8 processes, before | 8, after |
+|---|---|---|---|---|
+| Nothing: a run per collector, agent not in the inventory | 2,070 | 1,104 | 1,708 | 2,134 |
+| One agent that is in the inventory, a run per collector | 339 | 2,229 | 305 | 1,752 |
+| One run for all collectors | 365 | 417 | 378 | 465 |
+
+- Found: every stored event updated its agent's `last_seen_at`, which held the agent's row until the batch committed.
+  Collectors reporting for the same agent therefore waited for each other's whole batch (one batch waited 10.6 s).
+  Now each agent is updated once, at the end of the batch, with the latest time among the events stored; the stored
+  value is the same (a test covers order within a batch, an older event and a repeat).
+- Not changed: every event also updates its run, in order, so collectors that report into one run still queue
+  (bottom row, one batch waited 5.6 s). Several collectors writing the same run at the same time should be rare; if
+  it is not, the run could be updated once per batch too, which would change how its version number counts.
+- The first row changed by a factor of two between the two runs with no code difference in its path: read these
+  figures as "about 1,000 to 2,000 events per second on this machine", not more precisely.
+- With one process the same batches took 300 to 550 ms in these runs (180 to 340 events per second), slower than the
+  single-client table above; the tenant here also holds the synthetic freight inventory.
 
 ### Authorization
 

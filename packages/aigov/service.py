@@ -419,6 +419,7 @@ def import_events(conn: Connection, tenant_id: str, collector_id: str | None, ra
     empty, ``batch_id`` names the batch and ``machine_id`` the credential, which is then the actor of the audit entries."""
     actor = collector_id or machine_id
     counts = {"accepted": 0, "duplicates": 0, "conflicts": 0, "quarantined": 0}
+    seen: dict[str, datetime] = {}  # agent reference -> latest time among the events stored in this call
     for raw in raw_events:
         try:
             e = AiEventIn.model_validate(raw)
@@ -449,8 +450,13 @@ def import_events(conn: Connection, tenant_id: str, collector_id: str | None, ra
         if e.run_id:
             _touch_run(conn, tenant_id, e)
         if e.agent_ref:
-            execute(conn, "UPDATE ai_agents SET last_seen_at = GREATEST(COALESCE(last_seen_at, :at), :at) WHERE external_id = :a",
-                    at=e.occurred_at, a=e.agent_ref)
+            seen[e.agent_ref] = max(seen.get(e.agent_ref, e.occurred_at), e.occurred_at)
+    # One update per agent, at the end and in a fixed order. Done per event it held the agent's row from the first event
+    # to the commit, so collectors reporting for one agent waited for each other's whole batch (measured: 340 events
+    # per second with four collectors instead of 2,000).
+    for ref in sorted(seen):
+        execute(conn, "UPDATE ai_agents SET last_seen_at = GREATEST(COALESCE(last_seen_at, :at), :at) WHERE external_id = :a",
+                at=seen[ref], a=ref)
     for k, v in counts.items():
         if v:
             telemetry.count("acip.import.records", v, kind="ai_events", outcome=k)

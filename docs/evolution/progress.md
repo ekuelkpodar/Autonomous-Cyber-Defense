@@ -771,3 +771,13 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
   50.5 s (78.4 s before), risk 5.1 s.
 - The audit chain of both tenants verifies in full after the batched writes.
 - No code changed. Figures and limits in `docs/performance.md`.
+
+## 56. Event intake from several collectors: a row queue found and removed (2026-12-22)
+
+- `scripts/ai_intake_perf.py` now also sends signed batches from 1, 4 and 8 processes at once, in three layouts.
+- Found: the per-event update of an agent's `last_seen_at` kept the agent's row locked until commit, so collectors of
+  one agent queued: about 340 events per second with four collectors instead of about 2,000.
+- Fixed in `packages/aigov/service.py::import_events`: one update per agent at the end of the batch, same stored value.
+  New test `test_an_agent_is_last_seen_at_the_latest_stored_event_whatever_the_order_within_a_batch`.
+- Left as it is and documented: collectors writing into one run still queue on the run's row.
+- The single 8.7 s batch of entry 53 was not seen again and is still unexplained.
