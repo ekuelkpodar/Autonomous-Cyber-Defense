@@ -56,7 +56,7 @@ export function Assets(_: P) {
         {f.cursor && <button onClick={() => setF({ ...f, cursor: "" })}>First page</button>}</div>
       <div className="split">
         <div>
-          <Async q={q} empty="No assets match. Import inventory on the Imports page.">{(d) => (
+          <Async paged q={q} empty="No assets match. Import inventory on the Imports page.">{(d) => (
             <Table caption="Assets" rows={d.items} selected={sel} onRow={(a: any) => setSel(a.id)} cols={[
               { h: "Name", r: (a: any) => <>{a.name} {a.safety_class !== "standard" && <span className="tag s-high">{a.safety_class} · observation-only</span>}</> },
               { h: "External ID", r: (a: any) => <code>{a.external_id}</code> }, { h: "Type", r: (a: any) => a.asset_type },
@@ -90,7 +90,7 @@ export function Findings(_: P) {
     <Page title="Exposure queue" sub="Inventory components matched to advisories. Candidate matches are unverified and need review.">
       <div className="filters"><label>Status<select value={f.status} onChange={(e) => setF({ status: e.target.value, cursor: "" })}>
         <option value="">All</option><option value="open">Open (confirmed match)</option><option value="candidate">Candidate (needs review)</option><option value="resolved">Resolved</option><option value="false_positive">False positive</option></select></label></div>
-      <Async q={q} empty="No findings. Findings appear when imported software components match an advisory with declared affected versions.">{(d) => (
+      <Async paged q={q} empty="No findings. Findings appear when imported software components match an advisory with declared affected versions.">{(d) => (
         <Table caption="Vulnerability findings" rows={d.items} cols={[
           { h: "Vulnerability", r: (x: any) => <><code>{x.vulnerability}</code> <Label v={x.vulnerability_namespace} /> {x.kev_listed && <span className="tag s-high">KEV flag</span>}<br /><span className="muted">{x.vulnerability_title}</span></> },
           { h: "Asset", r: (x: any) => x.asset_name }, { h: "Component", r: (x: any) => `${x.component_name} ${x.component_version ?? ""}` },
@@ -115,7 +115,7 @@ export function Events(_: P) {
         <label>Class<select value={f.event_class} onChange={(e) => set("event_class", e.target.value)}><option value="">All</option>{["authentication", "config_drift", "network", "process", "file", "other"].map((c) => <option key={c}>{c}</option>)}</select></label>
         <label>Outcome<input value={f.outcome} onChange={(e) => set("outcome", e.target.value)} placeholder="e.g. failure" /></label>
       </div>
-      <Async q={q} empty="No events match these filters.">{(d) => (
+      <Async paged q={q} empty="No events match these filters.">{(d) => (
         <Table caption="Events" rows={d.items} cols={[
           { h: "Observed (event time)", r: (e: any) => when(e.observed_at) }, { h: "Ingested", r: (e: any) => when(e.ingested_at) },
           { h: "Class", r: (e: any) => e.event_class }, { h: "Outcome", r: (e: any) => e.outcome ?? "—" }, { h: "Severity", r: (e: any) => <Sev v={e.severity} /> },

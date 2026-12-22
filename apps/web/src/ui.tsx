@@ -29,7 +29,7 @@ export function useFetch<T = any>(path: string | null, deps: unknown[] = []) {
   return state.of === path || !path ? { ...state, reload: load } : { loading: true, reload: load } as typeof state & { reload: () => void };
 }
 
-export function Async({ q, children, empty }: { q: ReturnType<typeof useFetch<any>>; children: (data: any) => ReactNode; empty?: string }) {
+export function Async({ q, children, empty, paged }: { q: ReturnType<typeof useFetch<any>>; children: (data: any) => ReactNode; empty?: string; paged?: boolean }) {
   if (q.error && !q.data) return <ErrorBox error={q.error} retry={q.reload} />;
   if (!q.data) return <p className="state" role="status">Loading…</p>;
   const items = q.data.items;
@@ -38,6 +38,9 @@ export function Async({ q, children, empty }: { q: ReturnType<typeof useFetch<an
       {q.error && <div className="banner warn" role="alert">Showing data loaded at {q.at?.toLocaleTimeString()}; refresh failed: {q.error.message} <button onClick={q.reload}>Retry</button></div>}
       {Array.isArray(items) && items.length === 0 && empty
         ? <p className="state">{q.data.search?.complete === false ? "No match among the records searched so far." : empty}</p> : children(q.data)}
+      {/* A view without its own paging control still says when the list it shows is only the first part. */}
+      {!paged && Array.isArray(items) && items.length > 0 && (q.data.next_cursor || q.data.next_before_seq) &&
+        <p className="muted small" role="status" data-testid="more-exist">Only the newest {items.length} are shown here; more exist.</p>}
     </>
   );
 }

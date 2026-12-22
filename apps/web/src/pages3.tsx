@@ -60,6 +60,7 @@ export function Graph({ arg }: P) {
       </div>
       {labels.length > 0 && <fieldset className="filters"><legend>Show node types</legend>{labels.map((l) => (
         <label key={l} className="check"><input type="checkbox" checked={!f.hide.includes(l)} onChange={(e) => setF({ ...f, hide: e.target.checked ? f.hide.filter((x) => x !== l) : [...f.hide, l] })} /><span className="dot" style={{ background: COLORS[l] }} />{l}</label>))}</fieldset>}
+      {nodes.error && !nodes.data && <div className="banner warn" role="alert">The list of start nodes could not be loaded: {nodes.error.message}. That is not an empty inventory. <button onClick={nodes.reload}>Retry</button></div>}
       {!root ? <p className="state">Choose a start node. If the list is empty, import inventory first; the graph is projected in the background.</p> : (
         <Async q={g}>{(d) => (
           <>

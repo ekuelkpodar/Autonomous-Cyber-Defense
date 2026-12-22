@@ -496,7 +496,7 @@ function CloudLinks({ provider, account, resources, can }: { provider: string; a
 function CloudResources({ provider, account, can }: { provider: string; account: string; can: boolean }) {
   const q = useFetch(`/ai/cloud/resources?limit=100&provider=${encodeURIComponent(provider)}&account=${encodeURIComponent(account)}`);
   return (
-    <Async q={q} empty="No identifier is on record for this account.">{(d) => (
+    <Async paged q={q} empty="No identifier is on record for this account.">{(d) => (
       <section className="card" data-testid="cloud-resources">
         <h3>Identifiers in {provider.toUpperCase()} {account || "(account not named)"}</h3>
         <Table caption="Cloud resource identifiers of the selected account" rows={d.items} cols={[
@@ -713,7 +713,7 @@ function Inventory() {
           <option value="">Any</option><option value="approved">approved</option><option value="pending">pending</option><option value="revoked">revoked</option></select></label>
         <span className="muted small">Filters are applied to every registered agent, 50 at a time.</span>
       </div>
-      <Async q={agents.first} empty={filtered ? "No registered agent matches these filters." : "No AI agent is registered."}>{(d) => (
+      <Async paged q={agents.first} empty={filtered ? "No registered agent matches these filters." : "No AI agent is registered."}>{(d) => (
         <>
           <Table caption="AI agents" rows={[...d.items, ...agents.more]} cols={[
             { h: "Agent", r: (r: any) => <>{r.name} <code>{r.external_id}</code> <Label v={r.data_label} /></> },
@@ -732,7 +732,7 @@ function Inventory() {
         <label>Tool status <select data-testid="inv-tool-status" value={toolStatus} onChange={(e) => setToolStatus(e.target.value)}>
           <option value="">Any</option><option value="approved">approved</option><option value="pending">pending</option><option value="suspended">suspended</option></select></label>
       </div>
-      <Async q={tools.first} empty={toolStatus ? "No registered tool version has this status." : "No tool is registered."}>{(d) => (
+      <Async paged q={tools.first} empty={toolStatus ? "No registered tool version has this status." : "No tool is registered."}>{(d) => (
         <><Table caption="AI tools" rows={[...d.items, ...tools.more]} cols={[
           { h: "Tool", r: (r: any) => <>{r.name} <code>{r.external_id}</code></> },
           { h: "Version", r: (r: any) => r.tool_version },

@@ -966,6 +966,8 @@ Fixed, with a test where the code has one (the console wording is covered by the
   alias suggestions, run gaps or requests outside a grant is "none among those read"; a delegation that has not
   started is not "active"; a ranking of pairs is not called single assets; the reason a rule is unmapped is shown;
   the cloud tab is "Listings", not "Coverage"; an asset without an assessment no longer says "no findings".
+- Console: a list that shows only its first page says so, and a failed request for the graph's start nodes is shown
+  as a failure, not as an empty inventory.
 - Ids: an id in upper case was accepted and then compared as text, so the same asset written twice made a plan
   DENIED, and a cited run read as removed. Contracts now store ids in lower case.
 - JSON-LD export: values of one property came out in the order the rows were read; they are sorted.
@@ -984,7 +986,7 @@ Known and left:
   relationships are emitted as `Declared` where the ontology's own words say `ImportedClaim`, and `observedAt` is
   put on assertions that are not observations (both need a new `MAPPING_VERSION`); `ev:Evidence` is a subclass of
   `prov:Entity`, the one axiom that ties a module to a published ontology.
-- Console: most lists show the first page only and do not say that more exist (import jobs, quarantine, incidents,
-  plans, evidence, assessments, the audit list, the AI lists); a failed graph node request reads as an empty
-  inventory; three numbers in text equal backend constants but come from no response field; exports are called
+- Console: lists without a paging control now say "only the newest N are shown; more exist", but offer no way to
+  the next page (import jobs, quarantine, incidents, plans, evidence, assessments, the audit list, the AI lists);
+  three numbers in text equal backend constants but come from no response field; exports are called
   "signed" for an HMAC.

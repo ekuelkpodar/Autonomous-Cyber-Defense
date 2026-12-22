@@ -35,7 +35,7 @@ export function Alerts({ me }: P) {
       {act.status}
       <div className="split">
         <div>
-          <Async q={q} empty="No alerts match. Alerts are created when imported events or findings satisfy a detection rule.">{(d) => (
+          <Async paged q={q} empty="No alerts match. Alerts are created when imported events or findings satisfy a detection rule.">{(d) => (
             <Table caption="Alerts" rows={d.items} selected={sel} onRow={(a: any) => setSel(a.id)} cols={[
               { h: "Select", r: (a: any) => <input type="checkbox" aria-label={`Select alert ${a.title}`} checked={picked.includes(a.id)} disabled={!!a.incident_id || !isAnalyst(me)}
                   onClick={(e) => e.stopPropagation()} onChange={(e) => setPicked(e.target.checked ? [...picked, a.id] : picked.filter((x) => x !== a.id))} /> },
