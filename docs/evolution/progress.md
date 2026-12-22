@@ -781,3 +781,15 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
   New test `test_an_agent_is_last_seen_at_the_latest_stored_event_whatever_the_order_within_a_batch`.
 - Left as it is and documented: collectors writing into one run still queue on the run's row.
 - The single 8.7 s batch of entry 53 was not seen again and is still unexplained.
+
+## 57. Signed batches reviewed independently and hardened; two reviewers at once tested (2026-12-22)
+
+- A separate read-only review of D-13 found no bypass, no cross-tenant effect and no storing replay, and these defects,
+  all fixed with tests: a revoked key (or a replayed request of one) could add an audit entry per request, now once
+  per credential and hour per process; headers and time are now checked before the body is read and before a
+  connection is taken; public keys of small order are refused at registration; a deeply nested body and an unreadable
+  event whose id holds a NUL or half a surrogate pair no longer give a server error (the second also on the person's
+  import path); ids in capitals verify; the route is rate-limited by address.
+- Left and documented: a timing difference for an existing credential id; the general rate limiter's keying.
+- New test: an approver and an administrator decide one held request at the same moment: one decision, one audit entry.
+- Coverage measured: 96% of 9,796 statements (was recorded as 95% of 2,886 long ago).

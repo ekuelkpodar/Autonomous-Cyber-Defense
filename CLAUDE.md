@@ -49,7 +49,8 @@
 - Machine credentials (`packages/aigov/machine.py`, D-13): the service holds public keys only: never add a route, column or
   log line for a private key, and never generate one server-side. `machine_collector` holds exactly one permission and no
   person may hold it (a test checks); the intake answers with counts and reads nothing back. Keep one 401 answer and no
-  audit entry for every failure before the signature is valid, verify over the exact bytes received, and word a
+  audit entry for every failure before the signature is valid, check headers and time before the body is read or a connection
+  taken, keep the revoked-key audit entry throttled (`_note_revoked`) and the small-order key refusal, verify over the exact bytes received, and word a
   signature as "signed with the registered key", never as proof the events are true. `ai_event_batches` is append-only.
 - Candidate rules (`packages/detection/candidates.py`, D-10): replay only. Never import the module from the detection engine,
   never add a candidate to `rules.RULES`, never store the ranges or list of a replay, keep every record read in exactly one

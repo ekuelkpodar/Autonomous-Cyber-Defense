@@ -15,6 +15,8 @@ import base64
 import binascii
 import hashlib
 import json
+import threading
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -39,6 +41,21 @@ HEADERS = {"tenant": "x-acip-tenant", "credential": "x-acip-credential", "sent_a
 NOTE = ("A signature shows that a batch was signed with the private key belonging to a registered public key and was not "
         "changed afterwards. It does not show that the events are true or complete. Events a signed-in person imported "
         "are accepted as before and are shown as not signed.")
+# Encodings of the Ed25519 points of small order, with the sign bit cleared (the list libsodium refuses). For such a
+# "public key" a signature can be made without any private key, so one must never be registered.
+SMALL_ORDER_KEYS = frozenset(bytes.fromhex(h) for h in (
+    "0000000000000000000000000000000000000000000000000000000000000000",
+    "0100000000000000000000000000000000000000000000000000000000000000",
+    "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+    "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+    "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"))
+# A revoked key that is still used is recorded once per credential in this period by each server process, not once per
+# request: its holder, or anyone replaying one captured request, must not be able to fill the tenant's audit log.
+REVOKED_NOTE_SECONDS = 3600.0
+_revoked_noted: dict[str, float] = {}
+_revoked_lock = threading.Lock()
 _COLUMNS = "id, name, kind, algorithm, key_sha256, created_at, created_by, revoked_at, revoked_by"
 
 
@@ -67,7 +84,12 @@ def _public_key(text: str) -> tuple[Ed25519PublicKey, str]:
         raise MachineError(422, "invalid_public_key", "The public key must be the 32 raw bytes of an Ed25519 key, in base64.") from None
     if len(raw) != 32:
         raise MachineError(422, "invalid_public_key", "The public key must be the 32 raw bytes of an Ed25519 key, in base64.")
-    return Ed25519PublicKey.from_public_bytes(raw), hashlib.sha256(raw).hexdigest()
+    if raw[:31] + bytes([raw[31] & 0x7F]) in SMALL_ORDER_KEYS:
+        raise MachineError(422, "weak_public_key", "This is not a usable Ed25519 public key: anyone could sign for it. Make a new key pair.")
+    try:
+        return Ed25519PublicKey.from_public_bytes(raw), hashlib.sha256(raw).hexdigest()
+    except ValueError:
+        raise MachineError(422, "invalid_public_key", "The public key must be the 32 raw bytes of an Ed25519 key, in base64.") from None
 
 
 def _shape(r: dict[str, Any]) -> dict[str, Any]:
@@ -122,39 +144,60 @@ def _refuse(reason: str) -> MachineError:
     return MachineError(401, "unauthenticated", "A valid batch signature is required.")
 
 
-def parse_headers(headers: Any) -> tuple[str, str, str, bytes]:
-    """(tenant id, credential id, sent-at text, signature) or a refusal. No database is touched here."""
+class Signed:
+    """The four headers of one request, read and checked before the body is read or the database is touched."""
+
+    def __init__(self, tenant_id: str, credential_id: str, signed_ids: tuple[str, str], sent_at: str, at: datetime, sig: bytes):
+        self.tenant_id, self.credential_id, self.signed_ids = tenant_id, credential_id, signed_ids
+        self.sent_at, self.at, self.sig = sent_at, at, sig
+
+
+def parse_headers(headers: Any, now: datetime | None = None) -> Signed:
+    """Read the headers and check the stated time, or refuse. Nothing is read from the body or the database here.
+
+    The two ids are used in their usual form to find the records, and exactly as sent in the signed message, so a
+    signer that writes an id in capitals is not refused for it."""
     try:
-        tenant_id = str(uuid.UUID(headers.get(HEADERS["tenant"], "")))
-        credential_id = str(uuid.UUID(headers.get(HEADERS["credential"], "")))
+        tenant_text, credential_text = headers.get(HEADERS["tenant"], ""), headers.get(HEADERS["credential"], "")
+        if len(tenant_text) > 40 or len(credential_text) > 40:
+            raise ValueError
+        tenant_id, credential_id = str(uuid.UUID(tenant_text)), str(uuid.UUID(credential_text))
         sent_at = headers.get(HEADERS["sent_at"], "")
         sig = base64.b64decode(headers.get(HEADERS["signature"], ""), validate=True)
+        if len(sig) != 64 or not 1 <= len(sent_at) <= 40:
+            raise ValueError
+        at = datetime.fromisoformat(sent_at)
     except (ValueError, binascii.Error):
         raise _refuse("malformed") from None
-    if len(sig) != 64 or not 1 <= len(sent_at) <= 40:
-        raise _refuse("malformed")
-    return tenant_id, credential_id, sent_at, sig
+    if at.tzinfo is None or abs((now or datetime.now(UTC)) - at) > timedelta(seconds=WINDOW_SECONDS):
+        raise _refuse("outside_time_window")
+    return Signed(tenant_id, credential_id, (tenant_text, credential_text), sent_at, at, sig)
 
 
-def accept_batch(conn: Connection, tenant_id: str, credential_id: str, sent_at: str, sig: bytes, body: bytes,
-                 now: datetime | None = None) -> dict[str, Any]:
-    """Check time, signature, revocation and repetition, in that order, then store the events through the usual import.
+def _note_revoked(credential_id: str) -> bool:
+    """Whether this use of a revoked key should be recorded now (at most once per period and process)."""
+    now = time.monotonic()
+    with _revoked_lock:
+        last = _revoked_noted.get(credential_id)
+        if last is not None and now - last < REVOKED_NOTE_SECONDS:
+            return False
+        _revoked_noted[credential_id] = now
+        return True
+
+
+def accept_batch(conn: Connection, signed: Signed, body: bytes) -> dict[str, Any]:
+    """Check signature, revocation and repetition, in that order, then store the events through the usual import.
+    The headers and the stated time were checked by ``parse_headers``.
 
     ``conn`` is the tenant connection for the tenant the caller named; the credential is looked up under RLS, so a
     credential of another tenant does not exist here."""
-    now = now or datetime.now(UTC)
-    try:
-        at = datetime.fromisoformat(sent_at)
-    except ValueError:
-        raise _refuse("malformed") from None
-    if at.tzinfo is None or abs(now - at) > timedelta(seconds=WINDOW_SECONDS):
-        raise _refuse("outside_time_window")
+    tenant_id, credential_id, at = signed.tenant_id, signed.credential_id, signed.at
     cred = one(conn, "SELECT id, kind, public_key, revoked_at FROM machine_credentials WHERE id = :i", i=credential_id)
     if cred is None:
         raise _refuse("unknown_credential")
     key, _digest = _public_key(cred["public_key"])
     try:
-        key.verify(sig, message(tenant_id, credential_id, sent_at, body))
+        key.verify(signed.sig, message(*signed.signed_ids, signed.sent_at, body))
     except InvalidSignature:
         raise _refuse("bad_signature") from None
     # From here on the caller has shown it holds the private key, so refusals are recorded.
@@ -163,8 +206,10 @@ def accept_batch(conn: Connection, tenant_id: str, credential_id: str, sent_at: 
     decision = authorize(role, PERMISSION)
     if cred["revoked_at"] is not None or not decision.allow:
         why = "credential revoked" if cred["revoked_at"] is not None else decision.reason
-        audit(conn, tenant_id=tenant_id, actor_id=credential_id, action="ai.events.import_signed", object_type="machine_credential",
-              object_id=credential_id, decision="deny", reason=why, policy_version=POLICY_VERSION)
+        if _note_revoked(credential_id):
+            audit(conn, tenant_id=tenant_id, actor_id=credential_id, action="ai.events.import_signed", object_type="machine_credential",
+                  object_id=credential_id, decision="deny", policy_version=POLICY_VERSION,
+                  reason=f"{why}; further uses within {int(REVOKED_NOTE_SECONDS // 60)} minutes are counted, not recorded")
         telemetry.count("acip.import.records", kind="ai_signed_batch", outcome="revoked")
         return {"refused": MachineError(401, "unauthenticated", "A valid batch signature is required.")}
     scalar(conn, "SELECT pg_advisory_xact_lock(hashtext(:k))", k=f"ai-batch:{credential_id}:{body_sha}")
@@ -174,7 +219,7 @@ def accept_batch(conn: Connection, tenant_id: str, credential_id: str, sent_at: 
         raise MachineError(409, "batch_already_received", "This signed batch was already received and stored. Nothing was stored again.")
     try:
         batch = AiEventBatch.model_validate(json.loads(body))
-    except (ValueError, ValidationError):
+    except (ValueError, ValidationError, RecursionError):
         raise MachineError(422, "invalid_batch", "The signed body is not a JSON object with an 'events' list within the batch limit.") from None
     batch_id = str(uuid.uuid4())
     counts = service.import_events(conn, tenant_id, None, batch.events, batch_id=batch_id, machine_id=credential_id)

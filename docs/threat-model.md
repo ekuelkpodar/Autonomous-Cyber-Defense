@@ -169,7 +169,7 @@ reviews. Untrusted: everything a caller or collector sends, including identifier
 Not addressed: an agent that does not send its requests here is neither seen nor constrained; the caller is a
 platform user, not an attested workload, and reports its own model version and manifest digest; an event batch is
 signed only when the collector uses a registered machine key (D-13), a signature says who signed and not that the events
-are true, a stolen private key signs until an administrator revokes it, and unsigned batches from signed-in people are still accepted; classifications and destination states are the tenant's statements and are not checked against
+are true, a stolen private key signs until an administrator revokes it (after that its use is refused, recorded once an hour and cannot fill the audit log), and unsigned batches from signed-in people are still accepted; classifications and destination states are the tenant's statements and are not checked against
 content; a component digest is the importer's statement and no artifact is held to check it; retrieval checks serve no
 content, so a runtime that reads a document without asking is not stopped; there is no rate limit specific to these routes and no measurement of them under load.
 

@@ -424,7 +424,7 @@ def import_events(conn: Connection, tenant_id: str, collector_id: str | None, ra
         try:
             e = AiEventIn.model_validate(raw)
         except ValidationError as err:
-            safe = {"event_id": str(raw.get("event_id"))[:200] if isinstance(raw, dict) else None,
+            safe = {"event_id": _storable(str(raw.get("event_id"))[:200]) if isinstance(raw, dict) else None,
                     "fields": sorted({".".join(str(x) for x in i["loc"])[:100] for i in err.errors()})[:20]}
             _quarantine(conn, tenant_id, "invalid_ai_event", safe)
             counts["quarantined"] += 1
@@ -464,6 +464,11 @@ def import_events(conn: Connection, tenant_id: str, collector_id: str | None, ra
           object_type="ai_event_batch", object_id=batch_id,
           reason=("signed with a registered machine key; " if batch_id else "") + ", ".join(f"{k}={v}" for k, v in counts.items()), after=counts)
     return counts
+
+
+def _storable(text: str) -> str:
+    """Text PostgreSQL can hold in a jsonb value: without NUL, and with any half of a surrogate pair replaced."""
+    return text.replace("\x00", "\ufffd").encode("utf-8", "replace").decode("utf-8")
 
 
 def _quarantine(conn: Connection, tenant_id: str, kind: str, safe: dict[str, Any]) -> None:

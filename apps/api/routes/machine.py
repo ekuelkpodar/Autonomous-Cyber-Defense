@@ -54,7 +54,16 @@ def list_signed_batches(ctx: Ctx = Depends(get_ctx, scope="function")):
     return plain(machine.batches(ctx.conn))
 
 
-async def raw_body(request: Request, settings: Settings = Depends(get_settings)) -> bytes:
+def signed_headers(request: Request) -> machine.Signed:
+    """Headers and stated time are checked first: a request that fails here costs no body read and no connection."""
+    try:
+        return machine.parse_headers(request.headers)
+    except machine.MachineError as e:
+        raise _fail(e) from None
+
+
+async def raw_body(request: Request, _checked: machine.Signed = Depends(signed_headers),
+                   settings: Settings = Depends(get_settings)) -> bytes:
     """The exact bytes sent, which is what was signed. Bounded here too, for a body sent without a length."""
     chunks, size = [], 0
     async for chunk in request.stream():
@@ -66,15 +75,15 @@ async def raw_body(request: Request, settings: Settings = Depends(get_settings))
 
 
 @router.post("/ai/events/signed-batches", status_code=201)
-def import_signed_batch(request: Request, body: bytes = Depends(raw_body), settings: Settings = Depends(get_settings)):
+def import_signed_batch(signed: machine.Signed = Depends(signed_headers), body: bytes = Depends(raw_body),
+                        settings: Settings = Depends(get_settings)):
     """Accept one batch of AI events signed with a registered machine key. Headers: X-ACIP-Tenant, X-ACIP-Credential,
     X-ACIP-Sent-At, X-ACIP-Signature. The body is the same JSON as POST /ai/events/batches."""
     try:
-        tenant_id, credential_id, sent_at, sig = machine.parse_headers(request.headers)
         # The transaction ends when this block does, before the response is sent. A refusal that was recorded is
         # returned, not raised, so its audit entry is kept.
-        with tenant_conn(get_engine(settings.database_url), tenant_id) as conn:
-            result = machine.accept_batch(conn, tenant_id, credential_id, sent_at, sig, body)
+        with tenant_conn(get_engine(settings.database_url), signed.tenant_id) as conn:
+            result = machine.accept_batch(conn, signed, body)
     except machine.MachineError as e:
         raise _fail(e) from None
     if "refused" in result:

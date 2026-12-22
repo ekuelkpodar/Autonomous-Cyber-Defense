@@ -155,11 +155,18 @@ Owner decision D-13 (2026-12-21): a collector has its own credential and role, a
   headers: `X-ACIP-Tenant`, `X-ACIP-Credential`, `X-ACIP-Sent-At` (a time with a zone) and `X-ACIP-Signature` (base64).
   The signature is over five lines joined by a line feed: `acip-ai-batch-v1`, the tenant id, the credential id, the
   sent-at text, and the SHA-256 of the exact body bytes in hex. `scripts/sign_batch.py sign` prints the headers; it sends nothing.
-- Checked in this order: headers readable, time within five minutes of the server's clock, credential exists in the
-  named tenant (looked up under row-level security), signature valid, credential not revoked, body not stored before.
+- Checked in this order: headers readable, time within five minutes of the server's clock (both before the body is
+  read and before any database connection is taken), credential exists in the named tenant (looked up under row-level
+  security), signature valid, credential not revoked, body not stored before.
   Every failure up to and including the signature gets the same 401 answer and writes no audit entry, so a caller
   without the key learns nothing and cannot add to a tenant's log; these are counted in a metric only. A revoked key
-  with a valid signature is refused and audited. The same body from the same credential is answered 409 and not stored again.
+  with a valid signature is refused; the refusal is audited once per credential and hour by each server process and
+  counted otherwise, so neither its holder nor someone replaying a captured request can fill the audit log. The same
+  body from the same credential is answered 409 and not stored again.
+- A public key of small order, for which anyone could make a signature, is refused at registration (`weak_public_key`).
+- The ids in the two headers may be written in any usual form; they are verified exactly as sent.
+- This route is rate-limited by the address the request comes from, not by a header the caller chooses. Collectors
+  behind one proxy therefore share one limit (600 requests a minute by default).
 - The role `machine_collector` holds one permission, `ai.events.import_signed`, and no person can hold the role. The
   route answers with counts only. A machine credential reads nothing and cannot propose, review or manage anything.
 - A stored event carries its batch (`ai_events.batch_id`); `ai_event_batches` is append-only. Coverage shows per
@@ -167,6 +174,13 @@ Owner decision D-13 (2026-12-21): a collector has its own credential and role, a
   and is shown as not signed.
 - What a valid signature says: the batch was signed with the private key belonging to the registered public key, and
   the bytes were not changed afterwards. It does not say the events are true or complete, or who holds the key now.
+- Known and left: whether a credential id exists in a tenant could in principle be told from response time (the
+  signature is only checked when it does; the id is a random UUID). A caller with well-formed headers and a current
+  time can still make the server read up to the body limit and look one credential up before being refused. The
+  platform's general rate limit keys other routes on the end of the `Authorization` header, valid or not, and never
+  forgets a key; that is older than this feature and not changed here.
+- These points came from an independent review of the feature on 2026-12-22, which found no way around the
+  signature, no effect across tenants and no replay that stores anything.
 - Not built: a machine credential for `POST /ai/decisions` (an agent runtime still asks as a platform user), key
   rotation other than revoking and registering a new key, an expiry date on a key, a rate limit per credential, and
   refusing unsigned batches for a tenant. Each needs an owner decision. The clock window is my default.

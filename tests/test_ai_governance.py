@@ -12,7 +12,7 @@ from apps.api.routes import ai as ai_routes
 from apps.api.settings import Settings, get_settings
 from packages.aigov import decide as D
 from packages.aigov import demo, service
-from packages.aigov.contracts import AiInventoryImport, ProposalIn
+from packages.aigov.contracts import AiInventoryImport, AiReviewDecision, ProposalIn
 from packages.connectors.ingest import import_inventory
 from packages.core.db import rows, scalar, tenant_conn
 from packages.domain.states import FUTURE_EXECUTION_STATES
@@ -356,6 +356,39 @@ def test_review_releases_one_identical_request_once_and_never_the_reviewers_own(
     with tenant_a.conn() as c:
         assert scalar(c, "SELECT count(*) FROM ai_fixture_effects") == 1
         assert scalar(c, "SELECT count(*) FROM ai_reviews WHERE consumed_at IS NOT NULL") == 1
+
+
+@pytest.mark.security
+def test_two_reviewers_deciding_at_once_leave_one_decision_and_one_audit_entry(tenant_a):
+    """An approver and an administrator open the same held request and decide it in the same moment, differently."""
+    seed(tenant_a, gateway="OBSERVE")
+    with mode(tenant_a, "LOCAL_ENFORCE"):
+        held = tenant_a.post("/ai/decisions", proposal("req-3")).json()
+    rid, ver = held["review"]["id"], held["review"]["version"]
+    tenant_a.h("approver"), tenant_a.h("tenant_admin")                     # both people exist
+    start, results = threading.Barrier(2), {}
+
+    def decide(role: str, decision: str) -> None:
+        try:
+            with tenant_conn(tenant_a.app, tenant_a.id) as c:
+                start.wait(timeout=10)
+                row = service.decide_review(c, tenant_a.id, tenant_a.users[role], rid,
+                                            AiReviewDecision(decision=decision, expected_version=ver))
+                results[role] = row["status"]
+        except service.AiError as e:
+            results[role] = e.code
+    threads = [threading.Thread(target=decide, args=a) for a in (("approver", "approve"), ("tenant_admin", "reject"))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    # Whoever came second waited for the first, then found the request decided: never two decisions, never a lost one.
+    assert sorted(results.values()) in (["already_decided", "approved"], ["already_decided", "rejected"])
+    winner = next(role for role, v in results.items() if v != "already_decided")
+    with tenant_a.conn() as c:
+        row = c.exec_driver_sql("SELECT status, reviewed_by::text, version FROM ai_reviews WHERE id = %s", (rid,)).one()
+        assert (row[0], row[1], row[2]) == (results[winner], tenant_a.users[winner], ver + 1)
+        assert scalar(c, "SELECT count(*) FROM audit_log WHERE action LIKE 'ai.review.%' AND object_id = :r", r=rid) == 1
 
 
 # ---- events ----------------------------------------------------------------------------------------------

@@ -26,6 +26,7 @@ from workers.outbox import run_forever
 
 log = logging.getLogger("acip.api")
 API_PREFIX = "/api/v1"
+SIGNED_INTAKE = "/ai/events/signed-batches"
 SPA_ROUTE = "/{path:path}"
 WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 
@@ -92,7 +93,11 @@ def create_app() -> FastAPI:
         length = request.headers.get("content-length")
         if length and length.isdigit() and int(length) > settings.max_request_bytes:
             return JSONResponse(error_body(request, "payload_too_large", "Request body is too large."), 413)
-        key = request.headers.get("authorization", "")[-24:] or (request.client.host if request.client else "-")
+        host = request.client.host if request.client else "-"
+        # The signed intake never reads Authorization, so a caller could pick a new bucket with every request: it is
+        # limited by where it comes from instead.
+        machine = request.method == "POST" and request.url.path.endswith(SIGNED_INTAKE)
+        key = f"machine:{host}" if machine else request.headers.get("authorization", "")[-24:] or host
         now = time.monotonic()
         with lock:
             q = hits[key]
