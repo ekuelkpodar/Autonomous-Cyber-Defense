@@ -41,7 +41,7 @@ def import_components(conn: Connection, tenant_id: str, actor_id: str | None, da
 
 
 def decide_approval(conn: Connection, tenant_id: str, actor_id: str, component_id: str, b: ComponentApproval) -> dict[str, Any]:
-    c = one(conn, "SELECT * FROM ai_components WHERE id::text = :i", i=component_id)
+    c = one(conn, "SELECT * FROM ai_components WHERE id::text = :i FOR UPDATE", i=component_id)
     if c is None:
         raise AiError(404, "not_found", "Component not found.")
     if b.decision == "approve":

@@ -3,7 +3,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
 from packages.agents import gateway, retrieval
@@ -137,7 +137,7 @@ def get_incident(incident_id: str, ctx: Ctx = Depends(get_ctx, scope="function")
 class IncidentPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal["investigating", "contained_simulated", "closed"]
-    disposition: str | None = None
+    disposition: str | None = Field(default=None, max_length=2000)
 
 
 @router.patch("/incidents/{incident_id}")

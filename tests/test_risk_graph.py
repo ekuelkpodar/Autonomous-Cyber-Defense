@@ -805,3 +805,9 @@ def test_a_value_that_is_not_a_number_is_a_missing_input_and_criticality_stays_i
     low = score(RiskInputs(cvss_score=5.0, epss=0.5, criticality=0, internet_exposed=True, control_gap=0.5))
     high = score(RiskInputs(cvss_score=5.0, epss=0.5, criticality=9, internet_exposed=True, control_gap=0.5))
     assert 0 <= low["score"] <= high["score"] <= 100
+
+
+def test_the_explanation_prints_a_small_epss_as_the_number_used():
+    from packages.risk.scoring import RiskInputs, score
+    text = score(RiskInputs(cvss_score=9.8, epss=0.004, criticality=3, internet_exposed=True, control_gap=0.5))["explanation"]
+    assert "exploitability=0.0040" in text and "severity=0.98" in text

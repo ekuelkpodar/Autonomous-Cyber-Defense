@@ -54,7 +54,9 @@ def create_incident(conn: Connection, tenant_id: str, actor_id: str, body: Incid
 
 def set_incident_status(conn: Connection, tenant_id: str, actor_id: str, incident_id: str, status: str,
                         disposition: str | None) -> dict[str, Any]:
-    inc = one(conn, "SELECT * FROM incidents WHERE id = CAST(:i AS uuid)", i=incident_id)
+    # Locked: two changes at once would both pass the transition check on the same reading, and a closed incident
+    # could end as "investigating".
+    inc = one(conn, "SELECT * FROM incidents WHERE id = CAST(:i AS uuid) FOR UPDATE", i=incident_id)
     if inc is None:
         raise CaseError("not_found", "incident not found", 404)
     if status not in INCIDENT_TRANSITIONS.get(inc["status"], set()):
@@ -106,6 +108,8 @@ def register_evidence(conn: Connection, tenant_id: str, actor_id: str, body: Evi
                       artifacts_dir: str) -> dict[str, Any]:
     if body.content_text is None and not (body.uri and body.sha256):
         raise CaseError("invalid_request", "provide content_text, or both uri and sha256", 422)
+    if body.incident_id and scalar(conn, "SELECT status FROM incidents WHERE id = CAST(:i AS uuid)", i=body.incident_id) == "closed":
+        raise CaseError("invalid_state", "This incident is closed; evidence cannot be added to it.")
     if body.incident_id and not scalar(conn, "SELECT 1 FROM incidents WHERE id = CAST(:i AS uuid)", i=body.incident_id):
         raise CaseError("not_found", "incident not found", 404)
     path = size = None

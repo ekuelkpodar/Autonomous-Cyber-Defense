@@ -50,7 +50,10 @@ def summarize(labels: list[str]) -> dict[str, Any]:
             "sufficient": n >= MIN_LABELS}
 
 
-def threshold_sweep(labelled: list[tuple[int, str]], current: int, max_steps: int = 12) -> list[dict[str, Any]]:
+SWEEP_STEPS = 12
+
+
+def threshold_sweep(labelled: list[tuple[int, str]], current: int, max_steps: int = SWEEP_STEPS) -> list[dict[str, Any]]:
     """For each candidate threshold at or above the current one: which labelled alerts would still
     have been raised, and what share of those were true positives. ``labelled`` is (peak, label)."""
     if not labelled:
@@ -92,7 +95,11 @@ def evaluate_rules(conn: Connection) -> dict[str, Any]:
             item["threshold"] = {"parameter": "failures within 10 minutes", "current": R.AUTH_BURST_THRESHOLD,
                                  "labels_with_measurement": len(peaks),
                                  "sweep": threshold_sweep(peaks, R.AUTH_BURST_THRESHOLD),
+                                 # The comparison covers a fixed number of steps; a higher measured peak is said, not passed over.
+                                 "highest_measured": max((p for p, _ in peaks), default=None),
+                                 "sweep_complete": not peaks or max(p for p, _ in peaks) < R.AUTH_BURST_THRESHOLD + SWEEP_STEPS,
                                  "note": "Only thresholds at or above the current one can be evaluated: alerts below it "
-                                         "were never raised. This table does not change the rule."}
+                                         f"were never raised. At most {SWEEP_STEPS} thresholds are compared. "
+                                         "This table does not change the rule."}
         items.append(item)
     return {"evaluation_version": EVALUATION_VERSION, "min_labels": MIN_LABELS, "items": items, "caveats": CAVEATS}

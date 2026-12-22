@@ -117,7 +117,7 @@ export function Alerts({ me }: P) {
                 { h: "Threshold", r: (x: any) => `${x.threshold}${x.is_current ? " (current)" : ""}` }, { h: "Judged alerts kept", r: (x: any) => x.alerts_kept },
                 { h: "True positives kept", r: (x: any) => x.true_positives_kept }, { h: "True positives lost", r: (x: any) => x.true_positives_dropped },
                 { h: "Other alerts kept", r: (x: any) => x.not_true_positive_kept }, { h: "True-positive share", r: (x: any) => share(x) }]} />
-              <p className="muted small">{r.threshold.note}</p>
+              <p className="muted small">{r.threshold.note}{r.threshold.sweep_complete === false && ` The highest measured value is ${r.threshold.highest_measured}; thresholds above the last row were not compared.`}</p>
             </details>
           ))}
           <ul className="muted small">{d.caveats.map((c: string) => <li key={c}>{c}</li>)}</ul>

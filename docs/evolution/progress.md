@@ -1024,3 +1024,25 @@ Known and left:
   only. It needs a rule for sparse histories, which is a design choice.
 - Related records: each join keeps the oldest 100 without a flag; a run name shared by two collectors joins as exact.
 - Unbounded reads: collector coverage and first-seen dates scan all AI events; several lookups compare ids as text.
+
+## 64. Independent review of the incident workflow and the AI data security records (2026-12-22)
+
+Fixed, each with a test:
+- Incident status: two changes at once both passed the transition check on the same reading, so a closed incident
+  could end as "investigating" or be closed twice. The row is now locked for the change. The same lock is taken when
+  a memory revision or a component version is decided, where an approval and a rejection could both land.
+- Evidence could be added to a closed incident (409 now). An incident's disposition had no length limit.
+- Risk explanation: a small EPSS is printed with four decimals (0.004 was printed as 0.00). The threshold comparison
+  of a rule says when measured values lie above its last row.
+
+Known and left (the first three are questions of who may see or do what, so they are the owner's):
+- A person who may ask for a retrieval check can read the stored reason of a refusal afterwards: the list of checks
+  and a document's history need only `tenant.read`. The check's own answer stays `not_available`.
+- A memory proposal's answer names, per source document, whether it is unknown, revoked or trusted.
+- Restoring an earlier memory revision is done by one person, who may be the one who proposed that revision.
+- An alert can belong to several incidents, and the alert list then names one of them arbitrarily; a closed alert
+  can be reopened; changing only the note of a triaged alert writes no label.
+- Revoking a component overwrites who approved it and when (the audit log keeps both); a re-import replaces the
+  recorded importer, which is the person the self-approval check looks at.
+- The component and memory views are cut at 2,000 and 500 rows without saying so; timeline entries with the same
+  time have no fixed order.

@@ -272,6 +272,35 @@ def test_incident_workflow_and_timeline(tenant_a):
     assert tenant_a.post("/evidence", {"content_text": "x", "sha256": "b" * 64, "classification": "internal"}).status_code == 422
     listed = {e["id"]: e for e in tenant_a.get("/evidence").json()["items"]}
     assert listed[ev["id"]]["expired"] is True  # expired evidence is flagged; T15 itself is in test_compliance.py
+    # A closed incident takes no more evidence, and a disposition has a length.
+    late = tenant_a.post("/evidence", {"content_text": "synthetic late note", "classification": "synthetic", "incident_id": inc["id"]})
+    assert late.status_code == 409 and late.json()["error"]["code"] == "invalid_state"
+    inc2 = tenant_a.post("/incidents", {"title": "Second case", "severity": "low", "alert_ids": []}).json()
+    assert tenant_a.patch(f"/incidents/{inc2['id']}", {"status": "investigating", "disposition": "x" * 2001}).status_code == 422
+    # Two status changes at once: the second waits for the first and is judged on its result, so a closed case stays closed.
+    import threading
+
+    from packages.core import cases
+    assert tenant_a.patch(f"/incidents/{inc2['id']}", {"status": "investigating"}).status_code == 200
+    result = {}
+
+    def second():
+        try:
+            with tenant_a.conn() as c2:
+                cases.set_incident_status(c2, tenant_a.id, tenant_a.users["analyst"], inc2["id"], "contained_simulated", None)
+            result["second"] = "changed"
+        except cases.CaseError as e:
+            result["second"] = e.code
+
+    with tenant_a.conn() as c1:
+        cases.set_incident_status(c1, tenant_a.id, tenant_a.users["analyst"], inc2["id"], "closed", None)
+        t = threading.Thread(target=second)
+        t.start()
+        t.join(0.5)
+        assert t.is_alive()                                           # waiting on the first change
+    t.join(10)
+    assert result == {"second": "invalid_state"}
+    assert tenant_a.get(f"/incidents/{inc2['id']}").json()["status"] == "closed"
 
 
 def test_api_contract_errors_pagination_and_catalogs(tenant_a):

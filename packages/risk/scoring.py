@@ -53,7 +53,9 @@ def score(i: RiskInputs) -> dict[str, Any]:
         uncertainty = "medium"
     else:
         uncertainty = "high"
-    parts = [f"{k}={v:.2f} (weight {WEIGHTS[k]:.2f})" for k, v in present.items()]
+    # EPSS values are small: two decimals would print 0.004 as 0.00, a number that was not the one used.
+    parts = [f"{k}={v:.4f} (weight {WEIGHTS[k]:.2f})" if k == "exploitability" else f"{k}={v:.2f} (weight {WEIGHTS[k]:.2f})"
+             for k, v in present.items()]
     explanation = (
         f"Priority {value} from {', '.join(parts)}; weights renormalized over {coverage:.0%} coverage."
         if value is not None else

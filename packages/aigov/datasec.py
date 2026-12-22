@@ -236,7 +236,8 @@ def provenance(conn: Connection, source_kind: str, source_refs: list[str]) -> di
 
 
 def review_memory(conn: Connection, tenant_id: str, actor_id: str, revision_id: str, decision: str, expected_version: int) -> dict[str, Any]:
-    r = one(conn, "SELECT * FROM ai_memory_revisions WHERE id::text = :i", i=revision_id)
+    # Locked, so a second decision made at the same moment reads the first one's result and is refused.
+    r = one(conn, "SELECT * FROM ai_memory_revisions WHERE id::text = :i FOR UPDATE", i=revision_id)
     if r is None:
         raise AiError(404, "not_found", "Memory revision not found.")
     if decision == "revoke":
