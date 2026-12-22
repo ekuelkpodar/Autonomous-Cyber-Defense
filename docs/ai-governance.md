@@ -467,6 +467,29 @@ table above is more than fixture-only: nothing here has run against a real agent
 
 ## Measured, and not measured
 
+### Event intake
+
+Measured 2026-12-22 with `scripts/ai_intake_perf.py` (`make perf-ai-intake`), two runs on the same 4 vCPU container, a
+database migrated from empty to 0031, one synthetic tenant, one client in-process (no network hop, no TLS). Every
+event is new (the insert path). The two paths take turns batch by batch. The figures are the range of the two runs' medians.
+
+| Batch size | Imported by a signed-in person, median ms | Signed with a machine key, median ms | Events per second |
+|---|---|---|---|
+| 1 | 9.4 to 10.3 | 10.0 to 10.5 | about 100 |
+| 100 | 199 to 228 | 214 to 231 | 430 to 500 |
+| 2,000 (the limit of one batch) | 1,869 to 2,087 | 1,923 to 2,135 | 940 to 1,070 |
+
+- The signature check is not distinguishable from the noise: the two paths differ by less than the spread between
+  batches of one path (a 100-event batch took between 104 and 367 ms within one run).
+- The cost is the number of statements: five round trips to the database per new event (profiled: 2,504 statements for
+  500 events), about 1 to 2 ms per event. Sending them in sets, as finding alerts are since D-11, was not tried and would
+  need a decision because the order of merges into a run would have to be kept.
+- One batch of 2,000 took 8.7 s once (the others 1.8 to 2.2 s); the cause was not found.
+- Not measured: several clients at once, a network hop, duplicate or conflicting events, a tenant that already holds
+  millions of events, refused requests.
+
+### Authorization
+
 Measured 2026-12-20 with `scripts/ai_perf.py` (`make perf-ai`), results written to `var/ai_perf.json` (not committed).
 One run on one machine: 4 vCPU container, Python 3.13, PostgreSQL 16 on the same host with default settings, a
 database migrated from empty for the run, synthetic tenants holding the freight inventory (a dozen inventory rows

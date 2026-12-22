@@ -743,3 +743,12 @@ ordered list of what is left: [ai-governance-checkpoint.md](ai-governance-checkp
 - Not built, each needing a decision: a machine credential for decision requests, refusing unsigned batches, key
   expiry or rotation, a per-credential rate limit. The five-minute window is my default.
 - Not done: no run against a real collector; the route was not measured under load.
+
+## 53. Checked without a decision: migrations from empty at 0031, event intake measured (2026-12-22)
+
+- Migrations 0001 to 0031 applied to an empty database: 74 tables, 64 with forced row-level security.
+- `scripts/ai_intake_perf.py` (`make perf-ai-intake`): intake of new AI events, a person's import against a signed
+  batch, taking turns. About 100 events per second one at a time, 430 to 500 in batches of 100, 940 to 1,070 in
+  batches of 2,000. The signature check cannot be told apart from the noise. Figures in `docs/ai-governance.md`.
+- Found: five statements per new event; no single slow statement. Sending them in sets was not tried (needs a decision).
+- Not measured: several clients, a network hop, duplicates, a large tenant. One 8.7 s batch is unexplained.

@@ -160,7 +160,7 @@ def main() -> None:
         "rules_evaluate_24h": once("/ai/rules/evaluate?hours=24"),
         "what_if_paused_agent": once("/ai/simulations", "POST", {"scenario": {"kind": "paused_agent", "ref": "dispatch-assistant"}}),
         "dependencies": once("/ai/dependencies")}
-    result["not_measured"] = ["LOCAL_ENFORCE", "a network hop or TLS", "a tenant with a large inventory", "event import throughput",
+    result["not_measured"] = ["LOCAL_ENFORCE", "a network hop or TLS", "a tenant with a large inventory", "event import throughput (see scripts/ai_intake_perf.py)",
                               "precision and recall (no labelled data exists)"]
     print(json.dumps(result["single_calls_ms"]), json.dumps(result["rows_first_tenant"]))
     if args.out:
