@@ -38,9 +38,13 @@ def main(argv: list[str] | None = None) -> int:
         try:
             with tenant_conn(engine, tid) as conn:
                 report = run_retention(conn, tid, apply=args.apply)
-            remove_files(report, s.artifacts_dir, tid)            # only after the deletion has committed
         except Exception as e:  # noqa: BLE001 - one tenant's failure must not stop the others
             report, ok = {"error": type(e).__name__}, False
+        else:
+            try:
+                remove_files(report, s.artifacts_dir, tid)        # only after the deletion has committed
+            except Exception as e:  # noqa: BLE001 - what was deleted stays in the report; the file error is added to it
+                report, ok = {**report, "file_error": type(e).__name__}, False
         print(json.dumps({"tenant": t["slug"], **report}, sort_keys=True, default=str))
     return 0 if ok else 1
 

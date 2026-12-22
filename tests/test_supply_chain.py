@@ -151,6 +151,7 @@ def test_stale_pin_check_reports_moved_tags_and_never_calls_an_unresolved_tag_cu
     assert cid.exit_code(list(rows.values())) == 1                       # stale wins
     assert cid.exit_code([r for r in rows.values() if r["status"] != "stale"]) == 2
     assert cid.exit_code([rows["python:3.13-slim"]]) == 0
+    assert cid.exit_code([]) == 2 and "nothing was checked" in cid.markdown([])        # no pin found is not a pass
     text = cid.markdown(list(rows.values()))
     assert "1 of 5 pins are behind their tag: postgres:16." in text
     assert "says nothing about vulnerabilities" in text

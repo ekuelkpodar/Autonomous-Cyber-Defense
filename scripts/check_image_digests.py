@@ -81,6 +81,8 @@ def check(pinned: dict[str, dict], resolve: Callable[[str], str] = registry_dige
 def exit_code(rows: list[dict]) -> int:
     if any(r["status"] == "stale" for r in rows):
         return 1
+    if not rows:
+        return 2                                  # no pin was found, so nothing was checked: not a pass
     return 2 if any(r["status"] == "unresolved" for r in rows) else 0
 
 
@@ -93,6 +95,7 @@ def markdown(rows: list[dict]) -> str:
     lines.append("")
     lines.append(f"{len(stale)} of {len(rows)} pins are behind their tag: {', '.join(stale)}. Replace the digest everywhere "
                  "(docs/runbook.md, Container images)." if stale else
+                 "No pinned image was found in the files read, so nothing was checked. That is not a pass." if not rows else
                  f"No pin is behind its tag ({sum(r['status'] == 'current' for r in rows)} of {len(rows)} resolved).")
     lines.append("A current pin says only that the tag has not moved; it says nothing about vulnerabilities in the image.")
     return "\n".join(lines) + "\n"

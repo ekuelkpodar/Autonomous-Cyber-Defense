@@ -190,6 +190,8 @@ def test_worker_writes_anchors_on_its_interval_and_the_script_reports_what_it_ch
     assert audit_anchor.main(["verify"]) == 1 and "no anchor directory" in capsys.readouterr().out
     assert audit_anchor.main(["verify", "--dir", str(tmp_path), "--tenant", tenant_a.slug]) == 0
     assert json.loads(capsys.readouterr().out)["ok"] is True
+    assert audit_anchor.main(["verify", "--dir", str(tmp_path), "--tenant", tenant_a.slug, "--no-key"]) == 2   # HMACs not checked
+    capsys.readouterr()
     empty = tmp_path / "elsewhere"
     assert audit_anchor.main(["verify", "--dir", str(empty), "--tenant", tenant_a.slug]) == 2   # nothing to check is not a pass
     capsys.readouterr()

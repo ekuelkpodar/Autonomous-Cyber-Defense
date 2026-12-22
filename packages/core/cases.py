@@ -94,7 +94,8 @@ def incident_detail(conn: Connection, incident_id: str) -> dict[str, Any] | None
     timeline += [{"at": t["at"], "kind": t["kind"], "source_type": "recorded", "description": t["description"],
                   "ref_type": t["ref_type"], "ref_id": t["ref_id"], "evidence_ref": None}
                  for t in rows(conn, "SELECT * FROM incident_timeline WHERE incident_id = :i", i=inc["id"])]
-    timeline.sort(key=lambda x: x["at"])
+    # Entries with the same time keep one order between reads, and so between two exports of the same case.
+    timeline.sort(key=lambda x: (x["at"], x["kind"], x["ref_type"] or "", str(x["ref_id"] or ""), x["description"]))
     return {**inc, "alerts": alerts, "timeline": timeline,
             "evidence": rows(conn, "SELECT id, uri, sha256, collected_at, classification, description, valid_until, "
                                    "size_bytes FROM evidence WHERE incident_id = :i ORDER BY created_at", i=inc["id"]),

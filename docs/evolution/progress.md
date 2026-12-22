@@ -1046,3 +1046,25 @@ Known and left (the first three are questions of who may see or do what, so they
   recorded importer, which is the person the self-approval check looks at.
 - The component and memory views are cut at 2,000 and 500 rows without saying so; timeline entries with the same
   time have no fixed order.
+
+## 65. Independent review of pagination and the operator scripts (2026-12-22)
+
+Pagination: nothing found (cursor decoding, tie-breaks, limits, the bounded search and the pre-cut page all hold).
+
+Fixed in the scripts, each with a test unless noted:
+- `check_image_digests.py`: when no pinned image is found at all, the exit code is 2 and the summary says nothing was
+  checked (before: 0 and "no pin is behind its tag").
+- `audit_anchor.py`: `verify --no-key` exits 2, since the anchors' HMACs were not checked; `write` exits 1 when the
+  anchor file is ahead of the log (the log is shorter than what was anchored); a database with no tenant exits 2.
+  The last two are not covered by a test.
+- `verify_export.py`: the key can come from `ACIP_EXPORT_SIGNING_KEY`; an empty key is no key (before: an HMAC with an
+  empty key could pass). Not covered by a test.
+- `retention.py`: when removing files fails after the deletion has committed, the report of what was deleted is kept
+  and the file error added to it (before: the report was replaced by the error). Not covered by a test.
+- Incident timeline entries with the same time have one order; an alert in several incidents names the same one each time.
+
+Known and left:
+- `audit_anchor.py` uses the development key from the repository when `ACIP_AUDIT_ANCHOR_KEY` is not set and the
+  directory comes from `--dir`; the production check only looks at the configured directory.
+- `restore_drill.py` accepts the backup URL and a password on the command line (environment variables exist), and
+  `--no-graph` leaves out one comparison and still exits 0.

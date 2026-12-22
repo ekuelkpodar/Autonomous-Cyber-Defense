@@ -46,14 +46,20 @@ def main(argv: list[str] | None = None) -> int:
             with tenant_conn(engine, tid) as conn:
                 if args.command == "write":
                     report = write_anchor(conn, tid, directory, s.audit_anchor_key)
+                    if report.get("reason") == "newer_anchor_exists":
+                        codes.add(1)              # the log is shorter than what was anchored: the writer sees it first
                 else:
                     report = verify_anchors(conn, tid, directory, None if args.no_key else s.audit_anchor_key)
                     report.pop("note", None)
-                    codes.add(1 if report["ok"] is False else 2 if report["ok"] is None else 0)
+                    # Without the key the anchors' HMACs were not checked: matching entries alone are not a pass.
+                    codes.add(1 if report["ok"] is False else 2 if report["ok"] is None or args.no_key else 0)
         except Exception as e:  # noqa: BLE001 - one tenant's failure must not stop the others
             report = {"error": type(e).__name__}
             codes.add(1)
         print(json.dumps({"tenant": t["slug"], **report}, sort_keys=True, default=str))
+    if not tenants:
+        print(json.dumps({"error": "no tenant in this database: nothing was " + ("written" if args.command == "write" else "checked")}))
+        return 2
     return 1 if 1 in codes else 2 if 2 in codes else 0
 
 

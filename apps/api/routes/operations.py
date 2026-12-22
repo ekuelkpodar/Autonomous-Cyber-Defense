@@ -52,7 +52,7 @@ def list_alerts(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, 
     return paginate(ctx.conn, """
         SELECT al.*, a.name AS asset_name, a.external_id AS asset_external_id, a.criticality AS asset_criticality,
                (SELECT count(*) FROM alert_events ae WHERE ae.alert_id = al.id) AS event_count,
-               (SELECT ia.incident_id FROM incident_alerts ia WHERE ia.alert_id = al.id LIMIT 1) AS incident_id
+               (SELECT ia.incident_id FROM incident_alerts ia WHERE ia.alert_id = al.id ORDER BY ia.incident_id LIMIT 1) AS incident_id
         FROM {page} al JOIN assets a ON a.id = al.asset_id
         WHERE true""",
                     {"s": status, "sev": severity, "r": rule_id}, limit, cursor, alias="al", page_of="alerts",
