@@ -322,3 +322,29 @@ def test_ecosystem_ordering_in_matching(ecosystem, purl, events, version, expect
                                           "ranges": [{"type": "ECOSYSTEM", "events": events}]}]}
     m = match_component(comp(f"{purl}@1", version), {"affected": affected_from_osv(rec)})
     assert (m and (m["status"], m["match_basis"])) == expected
+
+
+def test_events_out_of_order_a_scoped_package_and_a_version_written_another_way():
+    from packages.connectors.osv import _intervals, package_key
+    from packages.connectors.sbom import purl_base
+    from packages.detection.matching import parse_version
+    # "introduced: 0" is read first wherever the file puts it: a fix listed before it is not "every version".
+    assert _intervals([{"fixed": "1.2.0"}, {"introduced": "0"}]) == [{"version_end_excluding": "1.2.0"}]
+    assert _intervals([{"introduced": "1.0"}, {"introduced": "0"}, {"fixed": "2.0"}]) == [{"version_end_excluding": "2.0"}]
+    assert _intervals([{"introduced": "0"}]) == [{"all_versions": True}]
+    late = {"affected": affected_from_osv(osv("TEST-9", "acip-test-a", [{"fixed": "1.2.0"}, {"introduced": "0"}]))}
+    assert match_component(comp("pkg:npm/acip-test-a@9.0.0", "9.0.0"), late) is None
+    assert match_component(comp("pkg:npm/acip-test-a@1.0.0", "1.0.0"), late)["status"] == "open"
+    # An npm scope is part of the name, with or without a version, encoded or not.
+    for written in ("pkg:npm/@acip-scope/pkg", "pkg:npm/@acip-scope/pkg@1.2.3", "pkg:npm/%40acip-scope/pkg@1.2.3"):
+        assert purl_base(written) == "pkg:npm/@acip-scope/pkg", written
+    assert package_key({"ecosystem": "npm", "name": "@acip-scope/pkg"}) == "pkg:npm/@acip-scope/pkg"
+    # A letter suffix is not a further number: 2.4a is not 2.4.1, and 1.0.1g lies between 1.0.1 and 1.0.2.
+    assert parse_version("2.4a") != parse_version("2.4.1")
+    assert parse_version("1.0.1") < parse_version("1.0.1g") < parse_version("1.0.2")
+    # A listed version written another way is the same version; no version at all is undecided.
+    listed = {"affected": affected_from_osv(osv("TEST-8", "acip-test-a", [], versions=["2.0", "v1.2.3"]))}
+    for v in ("2.0", "2.0.0", "v2.0", "1.2.3"):
+        assert match_component(comp(f"pkg:npm/acip-test-a@{v}", v), listed)["status"] == "open", v
+    assert match_component(comp("pkg:npm/acip-test-a@2.0.1", "2.0.1"), listed) is None
+    assert match_component(comp("pkg:npm/acip-test-a", None), listed)["status"] == "candidate"

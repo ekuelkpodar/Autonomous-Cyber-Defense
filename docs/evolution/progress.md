@@ -901,6 +901,53 @@ Known and left (each is a design choice, or cannot be shown here):
   events can raise two alerts until a later import merges them.
 - Retrieval: a claim's sentence is not bound by its checked facts beyond naming one value of the record, and
   `uncertainties` are passed on unchecked; safe only while the mock provider writes them. A record's own identifier
-  is put into the sentence as it is. Terms beyond twelve are dropped without saying so. Incidents, controls,
+  is put into the sentence as it is. Incidents, controls,
   obligations and evidence are word-matched without a window. Eight assets with long identifiers exceed the token budget.
 - Specialists: the time budget is measured, not enforced.
+
+## 61. Independent reviews of advisory matching, compliance and exports, the graph reads and the what-ifs (2026-12-22)
+
+Three more read-only reviews. Fixed, each with a test:
+- OSV: `introduced: 0` is read first wherever the file lists it. Before, a fix listed ahead of it made "every version
+  affected", and a later start listed ahead of it lost the versions below that start. Other orderings are still read
+  as given (see below).
+- A scoped npm name (`@scope/name`) without a version was read as a package with no name, so an OSV record that gave
+  ecosystem and name only was skipped without a finding.
+- A version's letter suffix became a further number: `2.4a` equalled `2.4.1`. It now lies between `2.4` and `2.4.1`.
+- A list of affected versions was compared as text only: `2.0.0` or `v2.0` did not match a listed `2.0`. Readable
+  versions are compared as versions; a component with no version is a candidate.
+- Export check: without the key the result is `ok: None` and exit code 2 (before: a pass, also for a bundle whose
+  files and manifest were rewritten together). A name that occurs twice in the archive is a problem. An artifact whose
+  content no longer has the hash it is filed under is a problem. The wording no longer suggests the HMAC shows who made it.
+- Compliance derivation: an evidence result, an applicability or a control status this code does not know is
+  `unknown`, never a pass (the database constraints already refuse them; this is the second line).
+- Graph impact: "only through a redundant dependency" was decided within the steps asked for, so a service one step
+  away over a fallback was marked although a longer route without one existed. The search without fallbacks now goes
+  as far as a path may; cut off at its limit, the mark is `null` ("not established"). More than 500 supported services
+  now say `truncated`.
+- Network measures: two services that depend on each other were listed as joined by a bridge. PageRank is declared
+  as computed by iteration to its tolerance, not `exact`.
+- Protection ranking: stated costs of 0.1 and 0.2 did not fit a budget of 0.3 (binary fractions).
+- AI what-if (`ai-whatif-1.1`): 1,200 chained delegations exhausted the stack; a chain longer than a decision accepts
+  was counted as usable. Both are now refused by name, a loop first.
+- Retrieval: the number of question words beyond the twelve searched is reported, and said in the abstention.
+- `Q_DELETE_UNREFERENCED` was missing from the list the tenant-binding test reads (it does bind the tenant).
+
+Known and left (each needs a decision, or more than a correction):
+- Matching: Debian and Ubuntu releases share one package URL, so a fixed build of one release can match the range of
+  another; an NVD record that becomes Rejected is quarantined and its earlier applicability stays; NVD and OSV
+  compare each other's modification times on a shared CVE row; a component CPE's update field (`rc1`) is ignored;
+  manually imported inventory never closes the old version's findings; a CVE dropped from KEV stays marked;
+  OSV events in an order other than "0 first" are read as written; a vendor-independent alias applies to a component
+  that names another vendor; the alias rule that removes a version suffix can join different product lines
+  (`windows 10` and `windows`), which a person must refuse.
+- Compliance: an obligation reads `pass` while a mapped control fails if the reviewer left that mapping a draft (the
+  drafts are in the reason; an existing test fixes this as intended); evidence that is a reference and a hash, with no
+  content held, counts once accepted; the person who registered evidence may accept it when another person linked it;
+  `valid_until` without a time zone is taken in the session's; an export holds audit rows and any holder of
+  `export.create` may download any export of the tenant, including a role without `audit.read`; exports and status
+  reads hold every accepted artifact in memory and re-hash them on each read; `/controls` and `/obligations` are not paged.
+- Graph and what-if: the AI what-if lists "affected" agents too widely for an unavailable tool and not at all for a
+  paused agent whose task another agent still meets (impact stays "unknown"); a delegation's own depth limit is not
+  in the snapshot; asset names break ties in a ranking and are not in the digest; the work limit of a simulation
+  counts assets and trials, not services and relationships.

@@ -50,7 +50,10 @@ def parse_purl(purl: str) -> dict[str, Any]:
     ptype = ptype.lower()
     if not sep or not _TYPE.match(ptype):
         raise ValueError("package URL has no valid type")
-    path, at, version = path.rpartition("@") if "@" in path else (path, "", "")
+    # The version follows the last "@", unless that "@" opens a path segment: "@angular/core" is an npm scope, not a
+    # package without a name followed by a version.
+    cut = path.rfind("@")
+    path, at, version = (path[:cut], "@", path[cut + 1:]) if cut > 0 and path[cut - 1] != "/" else (path, "", "")
     segments = [unquote(s) for s in path.strip("/").split("/")]
     if not segments or any(not s for s in segments):
         raise ValueError("package URL has no name")

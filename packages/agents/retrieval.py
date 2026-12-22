@@ -152,13 +152,22 @@ def select(found: list[dict[str, Any]], limit: int = MAX_PASSAGES) -> list[dict[
     return out
 
 
-def terms_of(question: str) -> list[str]:
-    """Search terms: lower-case words and identifiers, without filler words, in first-seen order."""
+def _all_terms(question: str) -> list[str]:
     seen: list[str] = []
     for t in _TOKEN.findall(question.lower()):
         if (len(t) >= 3 or any(c.isdigit() for c in t)) and t not in STOPWORDS and t not in seen:
             seen.append(t)
-    return seen[:MAX_TERMS]
+    return seen
+
+
+def terms_of(question: str) -> list[str]:
+    """Search terms: lower-case words and identifiers, without filler words, in first-seen order, at most MAX_TERMS."""
+    return _all_terms(question)[:MAX_TERMS]
+
+
+def terms_not_searched(question: str) -> int:
+    """How many further terms the question holds beyond the ones searched. Said in the answer, never passed over."""
+    return max(0, len(_all_terms(question)) - MAX_TERMS)
 
 
 def _data(kind: str, r: dict[str, Any]) -> dict[str, Any]:
@@ -340,7 +349,9 @@ def conflicts_of(output: AgentOutput, passages: list[dict[str, Any]]) -> list[di
 def answer(conn: Connection, tenant_id: str, actor_id: str, question: str, provider: Provider) -> dict[str, Any]:
     """Answer from retrieved records or abstain. Nothing is stored and nothing is acted on."""
     found = retrieve(conn, question)
+    skipped = terms_not_searched(question)
     base = {"retrieval": {"method": RETRIEVAL_VERSION, "terms": found["terms"], "unmatched_terms": found["unmatched_terms"],
+                          "terms_not_searched": skipped,
                           "matching_records": found.get("matching_records", 0), "passages_used": len(found["passages"]),
                           "candidates_limited": found["candidates_limited"],
                           "event_word_window": found.get("event_word_window", EVENT_WORD_WINDOW),
@@ -360,7 +371,9 @@ def answer(conn: Connection, tenant_id: str, actor_id: str, question: str, provi
     if not found["terms"]:
         return abstain("The question has no searchable words.")
     if not found["passages"]:
-        return abstain("No record of this tenant matches the words in the question.")
+        return abstain("No record of this tenant matches the words in the question." if not skipped else
+                       f"No record of this tenant matches the first {MAX_TERMS} words of the question; {skipped} further "
+                       "word(s) were not searched. Ask a shorter question.")
     ids = [p["id"] for p in found["passages"]]
     req = AgentRequest(tenant_id=tenant_id, request_id=str(uuid.uuid4()), actor_id=actor_id, task_type="grounded_answer",
                        question=question, allowed_read_scope=ids, evidence_ids=ids,

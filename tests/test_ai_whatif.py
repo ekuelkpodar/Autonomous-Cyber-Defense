@@ -243,3 +243,17 @@ def test_the_overview_counts_stored_rows_with_denominators_and_names_what_waits(
     assert all(a["view"] in {"response", "governance", "inventory", "cloud"} and a["why"] for a in o["needs_attention"])
     assert any("Cost" in x for x in o["not_shown"]) and "prevents nothing" in o["note"]
     assert tenant_b.get("/ai/overview").json()["counts"]["agents"]["of"] == 0
+
+
+def test_a_long_chain_is_not_usable_and_does_not_exhaust_the_stack():
+    from packages.aigov import decide
+    assert whatif.MAX_CHAIN == decide.MAX_CHAIN
+    # The leaf sorts first, so the walk starts at the deep end: 1,200 delegations, each narrowing the next.
+    n = 1200
+    chain = [deleg(f"d{i:04d}", "a", f"t{i}", parent=f"d{i + 1:04d}" if i + 1 < n else None) for i in range(n)]
+    out = whatif.baseline(snap([agent("a")], chain), AT)
+    assert out["usable"] == [f"d{i:04d}" for i in range(n - whatif.MAX_CHAIN, n)]         # the root and the four below it
+    assert set(out["unusable"].values()) == {"delegation_chain_too_long"}
+    # A long loop is still a loop, said as one, and also without recursion.
+    loop = [deleg(f"c{i:04d}", "a", "t", parent=f"c{(i + 1) % n:04d}") for i in range(n)]
+    assert set(whatif.baseline(snap([agent("a")], loop), AT)["unusable"].values()) == {"delegation_cycle"}

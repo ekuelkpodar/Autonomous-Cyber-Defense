@@ -112,10 +112,17 @@ def package_key(package: Any) -> str | None:
 
 
 def _intervals(events: Any) -> list[dict[str, Any]]:
-    """Turn an OSV event list into version intervals, in the order the events are given."""
+    """Turn an OSV event list into version intervals.
+
+    OSV evaluates events in version order, not file order. Sorting needs each ecosystem's own ordering, which is not
+    applied here; the one case that needs none is "introduced: 0", the lowest version in every scheme, which is
+    therefore read first wherever the file puts it. Without that, a file that lists a fix before it would be read as
+    "every version affected", and one that lists a later start before it would lose the versions below that start."""
     out: list[dict[str, Any]] = []
     start: str | None = None
-    for ev in events if isinstance(events, list) else []:
+    listed = events if isinstance(events, list) else []
+    zero_first = sorted(listed, key=lambda ev: not (isinstance(ev, dict) and str(ev.get("introduced", "")).strip() == "0"))
+    for ev in zero_first:
         if not isinstance(ev, dict) or len(ev) != 1:
             raise RecordRejected("a range event must have exactly one key")
         (kind, value), = ev.items()

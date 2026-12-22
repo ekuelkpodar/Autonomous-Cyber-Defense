@@ -501,3 +501,8 @@ def test_ranking_api_takes_a_budget_only_with_a_full_price_list(tenant_a):
     missing = tenant_a.post("/simulations/protection-options", {**body, "assumed_cost_by_asset": {idp: 5}})
     assert missing.status_code == 422 and missing.json()["error"]["code"] == "cost_missing"
     assert tenant_a.post("/simulations/protection-options", {**body, "cost_budget": 0}).status_code == 422
+
+
+def test_costs_that_add_up_to_the_budget_fit_it_whatever_binary_fractions_make_of_the_sum():
+    from packages.simulation import options
+    assert 0.1 + 0.2 > 0.3 and 0.1 + 0.2 <= 0.3 + options.COST_EPS      # the comparison the ranking makes

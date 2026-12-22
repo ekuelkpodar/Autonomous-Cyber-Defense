@@ -378,3 +378,18 @@ def test_reviewed_control_status_feeds_the_risk_score(tenant_a, tenant_b):
     tenant_a.drain()
     g = tenant_a.get("/graph/neighborhood", params={"node_key": f"Control:{controls['SB-02']['id']}", "hops": 1}).json()
     assert ("APPLIES_TO", f"Asset:{asset}") in {(e["rel"], e["dst_key"]) for e in g["edges"]}
+
+
+def test_a_value_the_derivation_does_not_know_is_never_read_as_a_pass():
+    from datetime import UTC, datetime, timedelta
+
+    from packages.compliance import status as S
+    now = datetime(2026, 12, 22, tzinfo=UTC)
+    link = {"review_status": "accepted", "integrity_ok": True, "valid_until": now + timedelta(days=30), "result": "pass"}
+    assert S.control_status([link], [], now)["status"] == "pass"
+    assert S.control_status([{**link, "result": "partial"}], [], now)["status"] == "unknown"
+    assert S.control_status([link, {**link, "result": "partial"}], [], now)["status"] == "unknown"
+    assert S.control_status([{**link, "result": "partial"}, {**link, "result": "fail"}], [], now)["status"] == "fail"
+    assert S.obligation_status("applicable", ["pass"], 0)["status"] == "pass"
+    assert S.obligation_status("weird", ["pass"], 0)["status"] == "unknown"
+    assert S.obligation_status("applicable", ["pass", "a-new-status"], 0)["status"] == "unknown"

@@ -33,10 +33,11 @@ class Measure:
     parameters: tuple[tuple[str, Any], ...] = ()
     max_nodes: int | None = None            # None: allowed up to the snapshot limit
     edge_attributes: tuple[str, ...] = ()   # declared attributes of a relationship the measure reads
+    exact: bool = True                      # False: computed by iteration to the stated tolerance, not in closed form
 
     def declaration(self) -> dict[str, Any]:
         return {"id": self.id, "title": self.title, "algorithm": self.algorithm, "library": LIBRARY, "directed": self.directed,
-                "weighted": False, "exact": True, "parameters": dict(self.parameters), "meaning": self.meaning,
+                "weighted": False, "exact": self.exact, "parameters": dict(self.parameters), "meaning": self.meaning,
                 "max_nodes": self.max_nodes, "edge_attributes_used": list(self.edge_attributes)}
 
 
@@ -123,7 +124,7 @@ MEASURES: tuple[Measure, ...] = (
             edge_attributes=("redundant",)),
     Measure("pagerank", "PageRank", "power iteration", True,
             "Relative weight of a node when importance flows along reliance: relied on by many nodes that are themselves relied on.",
-            pagerank, parameters=(("alpha", 0.85), ("tolerance", 1e-12), ("max_iterations", 500))),
+            pagerank, parameters=(("alpha", 0.85), ("tolerance", 1e-12), ("max_iterations", 500)), exact=False),
 )
 BY_ID = {m.id: m for m in MEASURES}
 
@@ -147,7 +148,8 @@ def structure(s: Snapshot, g: nx.DiGraph) -> dict[str, Any]:
     acyclic = not cycles and not loops
     chain = nx.dag_longest_path(g) if acyclic and len(g) else []
     cut = sorted(nx.articulation_points(u), key=lambda v: (str(s.nodes[v]["name"]), v))
-    bridges = sorted(tuple(sorted(e)) for e in nx.bridges(u))
+    # Two nodes that depend on each other are joined by two relationships; removing one of them splits nothing.
+    bridges = sorted(tuple(sorted(e)) for e in nx.bridges(u) if not (g.has_edge(e[0], e[1]) and g.has_edge(e[1], e[0])))
     n = len(g)
     hard = without_fallback(g)
     hu = hard.to_undirected(as_view=True)
@@ -172,7 +174,7 @@ def structure(s: Snapshot, g: nx.DiGraph) -> dict[str, Any]:
             "components": nx.number_connected_components(hu),
             "cut_points": {"count": len(hard_cut),
                            "items": [{**_label(s, v), "also_with_fallbacks": v in in_full} for v in hard_cut[:MAX_TOP]]},
-            "bridges": sum(1 for _ in nx.bridges(hu)),
+            "bridges": sum(1 for a, b in nx.bridges(hu) if not (hard.has_edge(a, b) and hard.has_edge(b, a))),
             "algorithm": "components, articulation points and bridges, direction ignored, leaving out relationships declared redundant",
             "meaning": "The same facts when a dependency declared redundant is not counted as a connection. A cut point listed "
                        "here and not above is one whose other connections are all declared fallbacks. Redundancy is taken as "

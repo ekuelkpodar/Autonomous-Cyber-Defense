@@ -31,7 +31,7 @@ MAX_PATHS = 20
 PATH_ROOT_LABELS = ("Asset", "BusinessService")
 PATH_BASIS = ("Declared SUPPORTS and DEPENDS_ON relationships only. Reachability, not a prediction: a dependency "
               "nobody declared is not in the graph. A service marked as reached only through a redundant dependency "
-              "is one whose every declared route passes a dependency someone declared redundant; whether that "
+              f"is one whose every declared route of up to {MAX_PATH_HOPS} steps passes a dependency someone declared redundant; whether that "
               "redundancy works is not known here.")
 RELIES_BASIS = ("What the imported inventory declares: which assets support this service or the services it depends on, "
                 "the open findings and alerts recorded on those assets, and the identities declared as authorized for "
@@ -110,7 +110,8 @@ def impact(tenant_id: str, node_key: str, hops: int = DEFAULT_PATH_HOPS, limit: 
         return None
     found: dict[str, dict[str, Any]] = {}
     if node_label(node_key) == "Asset":
-        first = store.read(tenant_id, Q_SUPPORTED, TIMEOUT_S, k=node_key, lim=MAX_LIMIT)
+        first = store.read(tenant_id, Q_SUPPORTED, TIMEOUT_S, k=node_key, lim=MAX_LIMIT + 1)
+        many_supported, first = len(first) > MAX_LIMIT, first[:MAX_LIMIT]
         for s in first:
             step = {"rel": "SUPPORTS", "confidence": s["confidence"], "asserted": s["asserted"],
                     "src_key": node_key, "dst_key": s["node_key"]}
@@ -118,14 +119,16 @@ def impact(tenant_id: str, node_key: str, hops: int = DEFAULT_PATH_HOPS, limit: 
         roots, lead = [s["node_key"] for s in first], 1
     else:
         roots, lead = [node_key], 0
-    truncated, hard = False, set()
+    truncated, hard, hard_complete = lead == 1 and many_supported, set(), True
     if roots and hops > lead:
         got = store.read(tenant_id, Q_DEPENDENTS, TIMEOUT_S, roots=roots, h=hops - lead, lim=MAX_LIMIT + 1, hard=False)
         truncated = len(got) > MAX_LIMIT
         # A second search that may not cross a dependency declared redundant: what it still reaches
         # depends on the node without any declared fallback.
-        hard = {r["node_key"] for r in store.read(tenant_id, Q_DEPENDENTS, TIMEOUT_S, roots=roots, h=hops - lead,
-                                                  lim=MAX_LIMIT + 1, hard=True)}
+        # It looks as far as a path may go, not only as far as was asked: a service one step away over a fallback
+        # may also be reached over a longer route without one, and then it is not "only through a fallback".
+        hard_rows = store.read(tenant_id, Q_DEPENDENTS, TIMEOUT_S, roots=roots, h=MAX_PATH_HOPS, lim=MAX_LIMIT + 1, hard=True)
+        hard, hard_complete = {r["node_key"] for r in hard_rows}, len(hard_rows) <= MAX_LIMIT
         for r in got[:MAX_LIMIT]:
             # Paths come back as dependent -> ... -> root; show them from the failing node outwards.
             prefix = found[r["path"][-1]] if lead else None
@@ -140,7 +143,9 @@ def impact(tenant_id: str, node_key: str, hops: int = DEFAULT_PATH_HOPS, limit: 
     items = items[:limit]
     for i in items:
         i["weakest_confidence"] = _weakest(i["steps"])
-        i["only_through_redundant_dependency"] = i["distance"] > lead and i["node_key"] not in hard
+        # None: the search without fallbacks was cut off, so "no route without one" was not established.
+        i["only_through_redundant_dependency"] = (False if i["distance"] <= lead or i["node_key"] in hard
+                                                  else True if hard_complete else None)
     keys = sorted({node_key} | {k for i in items for k in i["path"]})
     nodes = {n["node_key"]: n for n in (_node(r) for r in store.read(tenant_id, Q_NODES, TIMEOUT_S, keys=keys))}
     for i in items:

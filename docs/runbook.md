@@ -59,6 +59,9 @@ The initial migration creates the `acip_app` role using `ACIP_APP_DB_PASSWORD`, 
 9. Sign in as `analyst@demo-b.example`: none of tenant A's data is visible. Drafting any isolation plan
    against the PLC there is denied (`safety_observation_only`).
 10. Verify the export: `.venv/bin/python scripts/verify_export.py <bundle.zip> --key <ACIP_EXPORT_SIGNING_KEY>`.
+    Exit 0 means every file and the manifest's HMAC match. Without `--key` the script exits 2: the files were only compared
+    with the manifest inside the same archive, which someone who rewrote both would also pass. The HMAC uses a shared key,
+    so it shows the bundle was made by a holder of that key, not by whom.
 11. `make reset-demo` wipes and re-seeds only tenants flagged `is_demo`.
 
 ## Troubleshooting

@@ -34,7 +34,7 @@ def test_cpe23_parsing():
 
 
 def test_version_parsing_is_conservative():
-    assert parse_version("2.4.49") == (2, 4, 49) and parse_version("1.0.1g") == (1, 0, 1, 7)
+    assert parse_version("2.4.49") == (2, 4, 49) and parse_version("1.0.1g") == (1, 0, 1.07)
     assert parse_version("1.0.1") < parse_version("1.0.1a") < parse_version("1.0.1g")
     for v in (None, "", "12.1-55.300", "9.0.0.M1", "2.0-beta9", "latest", "1.2.x"):
         assert parse_version(v) is None

@@ -312,3 +312,13 @@ def test_retrieved_records_that_disagree_with_a_stated_fact_are_flagged_not_reso
     assert retrieval.conflicts_of(out, [a, b, c]) == [{"claim": 0, "field": "status", "stated": "open", "cited": "finding:1",
                                                        "other_record": "finding:2", "other_value": "resolved"}]
     assert retrieval.conflicts_of(out, [a, c]) == []         # another vulnerability is not a disagreement
+
+
+def test_words_beyond_the_limit_are_counted_and_said_not_passed_over(tenant_a):
+    tenant_a.seed()
+    long = " ".join(f"zzword{i}" for i in range(15)) + " CVE-2021-41773"
+    assert len(retrieval.terms_of(long)) == retrieval.MAX_TERMS and retrieval.terms_not_searched(long) == 4
+    assert retrieval.terms_not_searched("what is on demo-web-01") == 0
+    out = tenant_a.post("/assistant/answers", {"question": long}).json()
+    assert out["status"] == "abstained" and out["retrieval"]["terms_not_searched"] == 4
+    assert "4 further word(s) were not searched" in out["reason"]

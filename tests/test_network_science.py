@@ -149,7 +149,7 @@ def test_structure_and_betweenness_without_fallback_on_a_square_with_one_declare
 def test_every_measure_is_declared_and_a_measure_over_its_limit_is_not_computed_rather_than_sampled():
     for m in M.MEASURES:
         d = m.declaration()
-        assert d["algorithm"] and d["meaning"] and d["library"].startswith("networkx ") and d["weighted"] is False and d["exact"] is True
+        assert d["algorithm"] and d["meaning"] and d["library"].startswith("networkx ") and d["weighted"] is False and d["exact"] is (m.id != "pagerank")
     limit = M.BY_ID["betweenness"].max_nodes
     big = net(nodes=tuple(f"n{i:05d}" for i in range(limit + 1)))
     out = M.analyse(big, only=["betweenness", "direct_dependents"])
@@ -220,3 +220,15 @@ def test_network_api_is_read_only_declared_and_bounded(tenant_a, monkeypatch):
     monkeypatch.setattr(S, "MAX_NODES", 3)
     big = tenant_a.get("/network/analysis")
     assert big.status_code == 413 and big.json()["error"]["code"] == "network_too_large" and big.json()["error"]["details"]["limit"] == 3
+
+
+def test_two_nodes_that_depend_on_each_other_are_not_joined_by_a_bridge():
+    """Removing one of the two relationships between them splits nothing; the one-way link to a third node does."""
+    import networkx as nx
+    g = nx.DiGraph()
+    g.add_edge("a", "b", redundant=False)
+    g.add_edge("b", "a", redundant=False)
+    g.add_edge("b", "c", redundant=False)
+    snap = type("S", (), {"nodes": {v: {"name": v, "kind": "service", "external_id": v, "criticality": 3} for v in "abc"}})()
+    out = M.structure(snap, g)
+    assert out["bridges"]["count"] == 1 and out["without_fallback"]["bridges"] == 1

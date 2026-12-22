@@ -437,6 +437,19 @@ def test_impact_separates_redundant_dependencies_and_relies_on_lists_what_is_ope
     assert got == {"svc-red-2": (1, True), "svc-red-4": (1, False), "svc-red-3": (2, True), "svc-red-5": (2, False)}
     assert any(st["redundant"] is True for s in imp["services"] if s["name"] == "svc-red-2" for st in s["steps"])
     assert "redundant" in imp["basis"]
+    # A service one step away over a fallback that also has a longer route without one is not "only through a fallback",
+    # however few steps were asked for.
+    r = tenant_a.post("/imports/assets", {
+        "data_label": "synthetic", "source": "synthetic-fixture:redundancy-test",
+        "services": [{"external_id": "svc-red-6", "name": "svc-red-6", "owner": "test", "criticality": 3}],
+        "dependencies": [{"service": "svc-red-6", "depends_on": "svc-red-1", "dependency_type": "runtime", "redundant": True, "confidence": 1.0},
+                         {"service": "svc-red-6", "depends_on": "svc-red-5", "dependency_type": "runtime", "redundant": False,
+                          "confidence": 1.0}]})
+    assert r.status_code == 201, r.text
+    tenant_a.drain()
+    near = tenant_a.get("/graph/impact", params={"node_key": svc["svc-red-1"], "hops": 1}).json()
+    flags = {s["name"]: s["only_through_redundant_dependency"] for s in near["services"]}
+    assert flags == {"svc-red-2": True, "svc-red-4": False, "svc-red-6": False}
     # The demo dependency is not redundant, and an asset's own service never is.
     idp = f"Asset:{tenant_a.asset_id('demo-idp-01')}"
     assert [s["only_through_redundant_dependency"] for s in tenant_a.get("/graph/impact", params={"node_key": idp}).json()["services"]] == [False, False]

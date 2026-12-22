@@ -135,7 +135,7 @@ export function Network(_: P) {
                   </select></label>
                 </div>
                 <p data-testid="network-declaration" className="muted small">
-                  {m.meaning} Computed by {m.algorithm} ({m.library}), {m.directed ? "using direction" : "ignoring direction"}, unweighted, exact
+                  {m.meaning} Computed by {m.algorithm} ({m.library}), {m.directed ? "using direction" : "ignoring direction"}, unweighted, {m.exact ? "exact" : "computed by iteration to the stated tolerance, not sampled"}
                   {Object.keys(m.parameters).length > 0 && `; ${Object.entries(m.parameters).map(([k, v]) => `${k} ${v}`).join(", ")}`}.
                 </p>
                 {!m.computed ? <div className="banner warn" role="status">Not computed: the network has more than {m.max_nodes} nodes, the limit for this measure. Nothing was sampled or estimated.</div>
@@ -367,6 +367,7 @@ export function Ask({ me }: P) {
           )}
           <p className="muted small">
             Words searched: {out.retrieval.terms.join(", ") || "none"}.
+            {out.retrieval.terms_not_searched > 0 && ` ${out.retrieval.terms_not_searched} further word(s) of the question were not searched: ask a shorter question to include them.`}
             {out.retrieval.unmatched_terms.length > 0 && ` Found in no record used: ${out.retrieval.unmatched_terms.join(", ")}.`}
             {` ${out.retrieval.matching_records} matching record(s), ${out.retrieval.passages_used} used.`}
             {out.retrieval.candidates_limited.length > 0 && ` Only the newest 50 were read for: ${out.retrieval.candidates_limited.join(", ")}.`}

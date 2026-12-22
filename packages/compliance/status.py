@@ -33,6 +33,10 @@ def control_status(links: list[dict[str, Any]], exceptions: list[dict[str, Any]]
     intact = [li for li in accepted if li.get("integrity_ok") is not False]
     current = [li for li in intact if li["valid_until"] is not None and li["valid_until"] > now]
     failing = [li for li in current if li["result"] == "fail"]
+    # Only a recorded pass counts towards a pass. A result this code does not know is named, never read as one.
+    odd = [li for li in current if li["result"] not in ("pass", "fail")]
+    if odd and not failing:
+        return _out("unknown", f"{len(odd)} accepted evidence item(s) record a result that is not pass or fail" + note)
     if failing:
         return _out("fail", f"{len(failing)} accepted, current evidence item(s) record a failure" + note,
                     min(li["valid_until"] for li in failing))
@@ -59,10 +63,14 @@ def obligation_status(applicability: str, reviewed_control_statuses: list[str], 
     if applicability == "not_applicable":
         return {"status": "not_applicable", "reason": "reviewed as not applicable to this tenant",
                 "control_counts": counts}
+    if applicability != "applicable":
+        return {"status": "unknown", "reason": "applicability has a value this version does not know", "control_counts": counts}
     if not reviewed_control_statuses:
         why = (f"{draft_mappings} control mapping(s) are still drafts" if draft_mappings
                else "no controls are mapped to this obligation")
         return {"status": "not_assessed", "reason": why, "control_counts": counts}
+    if any(s not in WORST_FIRST for s in reviewed_control_statuses):
+        return {"status": "unknown", "reason": "a mapped control has a status this version does not know", "control_counts": counts}
     worst = next(s for s in WORST_FIRST if s in reviewed_control_statuses)
     reason = f"worst status among {len(reviewed_control_statuses)} reviewed control mapping(s)"
     if draft_mappings:

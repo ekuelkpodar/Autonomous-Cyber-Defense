@@ -1,5 +1,7 @@
 """T11 / T12 / T13 / T16: policy denial, approval integrity, idempotent plans, evidence export."""
+import hashlib
 import io
+import json
 import zipfile
 
 import pytest
@@ -205,7 +207,7 @@ def test_t16_export_manifest_verifies_and_contains_no_other_tenant_data(tenant_a
     dl = tenant_a.get(f"/exports/{exp.json()['id']}/download")
     assert dl.status_code == 200 and dl.headers["content-type"] == "application/zip"
     res = verify_bundle(dl.content, DEV_EXPORT_KEY)
-    assert res == {"ok": True, "problems": [], "signature_checked": True, "files": 7, "tenant_id": tenant_a.id}
+    assert res == {"ok": True, "problems": [], "signature_checked": True, "note": None, "files": 7, "tenant_id": tenant_a.id}
     z = zipfile.ZipFile(io.BytesIO(dl.content))
     everything = b"".join(z.read(n) for n in z.namelist()).decode()
     assert tenant_b.id not in everything and tenant_b.slug not in everything and inc_b["id"] not in everything
@@ -217,6 +219,35 @@ def test_t16_export_manifest_verifies_and_contains_no_other_tenant_data(tenant_a
             out.writestr(n, z.read(n).replace(b"high", b"low ") if n == "incident.json" else z.read(n))
     assert verify_bundle(buf.getvalue(), DEV_EXPORT_KEY)["problems"] == ["hash mismatch incident.json"]
     assert verify_bundle(dl.content, "wrong-key")["problems"] == ["manifest signature invalid"]
+    # Without the key nothing was shown about who made it: that is not a pass, even with every file matching.
+    unkeyed = verify_bundle(dl.content)
+    assert unkeyed["ok"] is None and unkeyed["problems"] == [] and "Not a pass" in unkeyed["note"]
+    # A rewritten bundle (file and manifest changed together) is exactly what the key is for.
+    manifest = json.loads(z.read("manifest.json"))
+    forged_file = z.read("incident.json").replace(b"high", b"low ")
+    manifest["files"]["incident.json"]["sha256"] = hashlib.sha256(forged_file).hexdigest()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as out:
+        for n in z.namelist():
+            out.writestr(n, forged_file if n == "incident.json" else json.dumps(manifest).encode() if n == "manifest.json" else z.read(n))
+    assert verify_bundle(buf.getvalue())["ok"] is None and verify_bundle(buf.getvalue(), DEV_EXPORT_KEY)["ok"] is False
+    # A second entry under a name already present, a file the manifest does not list, and a removed file are each found.
+    import warnings
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as out, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        out.writestr("incident.json", forged_file)
+        for n in z.namelist():
+            out.writestr(n, z.read(n))
+        out.writestr("added.txt", b"x")
+    found = verify_bundle(buf.getvalue(), DEV_EXPORT_KEY)
+    assert found["ok"] is False and found["problems"] == ["file occurs more than once incident.json", "unlisted file added.txt"]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as out:
+        for n in z.namelist():
+            if n != "events.json":
+                out.writestr(n, z.read(n))
+    assert verify_bundle(buf.getvalue(), DEV_EXPORT_KEY)["problems"] == ["missing file events.json"]
     # Other tenants cannot download it; viewers cannot export.
     assert tenant_b.get(f"/exports/{exp.json()['id']}/download").status_code == 404
     assert tenant_a.post("/exports", {"incident_id": inc_a["id"]}, role="viewer").status_code == 403

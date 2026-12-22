@@ -18,6 +18,7 @@ from packages.network_science.snapshot import Snapshot
 from packages.simulation import outage
 
 MODEL_VERSION = "protection-options-1.3"      # 1.1: pairs, greedy, partial protection; 1.2: per-asset effectiveness, cost; 1.3: budget
+COST_EPS = 1e-9                               # 0.1 + 0.2 must fit a budget of 0.3: sums of stated costs are compared with this slack
 MAX_CANDIDATES = 200                          # options evaluated in one exhaustive ranking
 MAX_GREEDY_STEPS = 5
 
@@ -120,7 +121,7 @@ def rank(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: floa
     single = {o["asset_id"]: o["reduction"] for o in evaluated if o["asset_id"]}
     # Without a budget: sets of exactly the size asked for. With one: every single asset and pair that fits it,
     # ranked together, because a pair can be out of reach where one of its assets is not.
-    options = [o for o in evaluated if (len(o["asset_ids"]) == set_size if cost_budget is None else o["assumed_cost"] <= cost_budget)]
+    options = [o for o in evaluated if (len(o["asset_ids"]) == set_size if cost_budget is None else o["assumed_cost"] <= cost_budget + COST_EPS)]
     over_budget = 0 if cost_budget is None else len(evaluated) - len(options)
     for o in options:
         if len(o["asset_ids"]) == 2:           # how far the pair is from the sum of its two single effects
@@ -138,7 +139,7 @@ def rank(s: Snapshot, *, trials: int, seed: int, asset_failure_probability: floa
             trial_sets = []
             spent = sum(cost[i] for i in picked) if cost_budget is not None else 0.0
             for c in chosen:
-                if c in picked or (cost_budget is not None and spent + cost[c] > cost_budget):
+                if c in picked or (cost_budget is not None and spent + cost[c] > cost_budget + COST_EPS):
                     continue
                 o = runs.option(tuple(sorted((*picked, c)))) | {"_added": c}
                 # What this asset adds to the set so far, per trial; per unit of its own assumed cost when ordered so.

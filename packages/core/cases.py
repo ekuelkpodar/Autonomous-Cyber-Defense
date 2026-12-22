@@ -211,12 +211,19 @@ def verify_bundle(zip_bytes: bytes, signing_key: str | None = None) -> dict[str,
         manifest_bytes = z.read("manifest.json")
         manifest = json.loads(manifest_bytes)
         problems = []
-        names = set(z.namelist()) - {"manifest.json", "manifest.sig"}
+        listed = z.namelist()
+        # A name that occurs twice: this reader would take the last entry and another tool the first.
+        problems += [f"file occurs more than once {n}" for n in sorted({n for n in listed if listed.count(n) > 1})]
+        names = set(listed) - {"manifest.json", "manifest.sig"}
         for name, meta in manifest["files"].items():
             if name not in names:
                 problems.append(f"missing file {name}")
             elif sha256_bytes(z.read(name)) != meta["sha256"]:
                 problems.append(f"hash mismatch {name}")
+            elif name.startswith("artifacts/") and name.removeprefix("artifacts/") != meta["sha256"]:
+                # An artifact is filed under the hash recorded when it was registered. Content that no longer has that
+                # hash was changed where it was stored, before the bundle was made.
+                problems.append(f"artifact content does not match its recorded hash {name}")
         for extra in names - set(manifest["files"]):
             problems.append(f"unlisted file {extra}")
         sig_ok = None
@@ -224,5 +231,10 @@ def verify_bundle(zip_bytes: bytes, signing_key: str | None = None) -> dict[str,
             sig_ok = hmac.compare_digest(z.read("manifest.sig").decode(), sign_manifest(manifest_bytes, signing_key))
             if not sig_ok:
                 problems.append("manifest signature invalid")
-    return {"ok": not problems, "problems": problems, "signature_checked": sig_ok is not None,
+    # Without the key only the files were compared with the manifest inside the same archive: someone who rewrote both
+    # would pass. That is not a pass; it is "nothing found, origin not checked".
+    ok = False if problems else True if sig_ok else None
+    return {"ok": ok, "problems": problems, "signature_checked": sig_ok is not None,
+            "note": None if sig_ok is not None else "The manifest's HMAC was not checked (no key given). The files match the manifest "
+                    "in this archive, which someone who rewrote both would also achieve. Not a pass.",
             "files": len(manifest["files"]), "tenant_id": manifest["tenant_id"]}

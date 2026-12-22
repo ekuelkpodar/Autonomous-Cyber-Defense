@@ -22,7 +22,8 @@ from packages.core.db import one, rows
 from packages.core.hashing import sha256_json
 
 AI_SNAPSHOT_VERSION = "ai-inventory-snapshot-1.0"
-MODEL_VERSION = "ai-whatif-1.0"
+MODEL_VERSION = "ai-whatif-1.1"   # 1.1: a chain longer than the decision allows is not usable; long chains no longer recurse
+MAX_CHAIN = 5                     # the same number as decide.MAX_CHAIN (a test compares them); decide is not imported here
 MAX_RECORDS = 5000          # per kind; above it a snapshot is refused, never cut short
 MAX_SNAPSHOTS = 50          # retained per tenant; snapshots are kept only when a person asks
 SCENARIOS = {
@@ -95,6 +96,17 @@ def _state(content: dict[str, Any], at: datetime, removed: tuple[str, str] | Non
     delegations = {d["ref"]: d for d in content["delegations"]}
     why: dict[str, str | None] = {}
 
+    def shape(ref: str) -> str | None:
+        """Walk up from a delegation without recursion: a cycle, or more links than a decision would accept."""
+        seen, cur, links = {ref}, ref, 1
+        while delegations[cur]["parent_ref"] in delegations:
+            cur = delegations[cur]["parent_ref"]
+            if cur in seen:
+                return "delegation_cycle"
+            seen.add(cur)
+            links += 1
+        return "delegation_chain_too_long" if links > MAX_CHAIN else None
+
     def check(ref: str, trail: tuple[str, ...]) -> str | None:
         if ref in why:
             return why[ref]
@@ -116,6 +128,8 @@ def _state(content: dict[str, Any], at: datetime, removed: tuple[str, str] | Non
         elif d["parent_ref"]:
             if d["parent_ref"] not in delegations:
                 reason = "parent_missing"
+            elif shape(ref):
+                reason = shape(ref)
             else:
                 up = check(d["parent_ref"], (*trail, ref))
                 reason = None if up is None else ("delegation_cycle" if up == "delegation_cycle" else "parent_not_usable")
@@ -196,7 +210,9 @@ def evaluate(content: dict[str, Any], at: datetime, scenario: dict[str, str]) ->
         "estimated_recovery": None,
         "assumptions": ["A delegation needs its agent active and approved, the identities it names active, and the delegation "
                         "it narrows usable.", "A task is met while one delegation recorded for it is usable.",
-                        "Only tools with an approved version and destinations with status approved count as available."],
+                        "Only tools with an approved version and destinations with status approved count as available.",
+                        f"A chain of more than {MAX_CHAIN} delegations is not usable, as a decision would refuse it. A delegation's "
+                        "own lower depth limit is not in the snapshot: a decision may refuse a chain this result counts as usable."],
         "unknowns": UNKNOWNS,
     }
 

@@ -115,7 +115,7 @@ function Impact({ root }: { root: string }) {
               { h: "Steps away", r: (s: any) => s.distance },
               { h: "Shortest declared path", r: (s: any) => <PathText item={s} nodes={d.nodes} /> },
               { h: "Weakest link confidence", r: (s: any) => num(s.weakest_confidence, 2) },
-              { h: "Declared fallback", r: (s: any) => s.only_through_redundant_dependency ? <span className="tag" title="Every declared route to this service passes a dependency declared redundant. Whether the redundancy works is not known here.">only via a redundant dependency</span> : <span className="muted">none declared</span> }]} />
+              { h: "Declared fallback", r: (s: any) => s.only_through_redundant_dependency ? <span className="tag" title="Every declared route to this service passes a dependency declared redundant. Whether the redundancy works is not known here.">only via a redundant dependency</span> : s.only_through_redundant_dependency === null ? <span className="muted" title="The search for a route without a fallback was cut off at its limit.">not established</span> : <span className="muted">none declared</span> }]} />
           )}
         </>
       )}</Async>

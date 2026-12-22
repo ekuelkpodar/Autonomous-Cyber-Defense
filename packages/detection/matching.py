@@ -39,7 +39,9 @@ def parse_version(v: str | None) -> tuple[int, ...] | None:
     if not m:
         return None
     nums = tuple(int(p) for p in m.group(1).split("."))
-    return (*nums, ord(m.group(2)) - 96) if m.group(2) else nums
+    # The letter makes the last number a little larger: 1.0.1g is after 1.0.1 and before 1.0.2. It must not become a
+    # further number, or 2.4a would be the same version as 2.4.1.
+    return (*nums[:-1], nums[-1] + (ord(m.group(2)) - 96) / 100) if m.group(2) else nums
 
 
 def _norm(s: str | None) -> str | None:
@@ -129,7 +131,20 @@ def _match_purl(c_version: str | None, ver: tuple[int, ...] | None, rng: dict[st
     if c_version and c_version.strip() in (rng.get("versions") or ()):
         return {"status": "open", "match_basis": "purl+listed_version", "confidence": 0.9}
     if not rng.get("all_versions") and not any(rng.get(k) is not None for k in (*_BOUNDS, "version_exact")):
-        return None  # a list of versions only, and this one is not on it
+        # A list of versions only. The same version may be written another way (v1.2.3, 2.0 for 2.0.0): compare as
+        # versions where both can be read. A component without any version is undecided, not "not affected"; one whose
+        # version is simply not on the list is not matched by this entry.
+        listed = [str(x) for x in rng.get("versions") or ()]
+        if not listed:
+            return None
+        if not c_version or not c_version.strip():
+            return {"status": "candidate", "match_basis": "purl, version_unparseable", "confidence": 0.4}
+        mine = ver if ver is not None else parse_version(c_version.strip().lstrip("vV"))
+        for x in listed:
+            theirs = parse_version(x.strip().lstrip("vV"))
+            if theirs is not None and mine is not None and _pad(mine, theirs)[0] == _pad(mine, theirs)[1]:
+                return {"status": "open", "match_basis": "purl+listed_version", "confidence": 0.85}
+        return None  # this version is not on the list
     if rng.get("all_versions") and not any(rng.get(k) is not None for k in _BOUNDS):
         # Every version is affected, so the component's version does not need to be understood.
         return {"status": "open", "match_basis": "purl+all_versions", "confidence": 0.8}
