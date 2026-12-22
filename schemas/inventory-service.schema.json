@@ -40,6 +40,7 @@
   "rpo_minutes": {
    "anyOf": [
     {
+     "maximum": 5256000,
      "minimum": 0,
      "type": "integer"
     },
@@ -53,6 +54,7 @@
   "rto_minutes": {
    "anyOf": [
     {
+     "maximum": 5256000,
      "minimum": 0,
      "type": "integer"
     },

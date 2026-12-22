@@ -7,7 +7,7 @@ from sqlalchemy import Connection
 
 from packages.connectors.sbom import _conflict as hash_conflict
 from packages.connectors.sbom import parse_sbom
-from packages.core import telemetry
+from packages.core import storable, telemetry
 from packages.core.audit import audit
 from packages.core.db import execute, execute_many, jdump, one, rows, scalar
 from packages.core.hashing import sha256_json
@@ -34,7 +34,7 @@ def _quarantine(conn: Connection, tenant_id: str, kind: str, reason: str, raw: A
         return False
     execute(conn, """INSERT INTO quarantine (tenant_id, kind, reason, raw, raw_sha256, import_job_id)
                      VALUES (:t, :k, :r, CAST(:raw AS jsonb), :h, :j)""",
-            t=tenant_id, k=kind, r=reason[:1000], raw=jdump(raw), h=h, j=job_id)
+            t=tenant_id, k=kind, r=storable.text(reason[:1000]), raw=jdump(storable.scrub(raw)), h=h, j=job_id)
     return True
 
 

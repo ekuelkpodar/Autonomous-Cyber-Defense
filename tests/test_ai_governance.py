@@ -80,6 +80,9 @@ POLICY_TABLE = [
     ("available tool, not delegated for this task", {"grant": grant(allowed_tools=frozenset({"other"}))}, "DENY", "tool_outside_delegation"),
     ("action outside the grant", {"grant": grant(allowed_actions=frozenset({"draft.store"}))}, "DENY", "action_outside_delegation"),
     ("unknown resource", {"resource": None}, "DENY", "resource_unknown"),
+    ("resource left out of the request", {"resource": None, "resource_requested": False}, "DENY", "resource_not_named"),
+    ("grant revoked at a time the application's clock has not reached", {"grant": grant(revoked_at=NOW + timedelta(minutes=5))}, "DENY",
+     "delegation_revoked"),
     ("resource outside the grant", {"resource": {"ref": "elsewhere", "classification": "public"}}, "DENY", "resource_outside_delegation"),
     ("unknown classification", {"resource": RES["unlabelled"]}, "DENY", "classification_unknown"),
     ("classification above the grant's ceiling", {"grant": grant(classification_ceiling="public")}, "DENY", "classification_above_delegation_ceiling"),
@@ -317,6 +320,33 @@ def test_concurrent_requests_at_the_last_budget_unit_let_exactly_one_through(ten
         assert scalar(c, "SELECT count(*) FROM ai_fixture_effects WHERE request_id LIKE 'race-%'") == 1
 
 
+@pytest.mark.security
+def test_a_request_id_used_again_for_a_different_request_is_refused_and_charges_and_runs_nothing(tenant_a):
+    """Answered as a repeat, the second request would be allowed on the first one's budget unit, without limit."""
+    seed(tenant_a, gateway="OBSERVE")
+    with mode(tenant_a, "LOCAL_ENFORCE"):
+        first = tenant_a.post("/ai/decisions", proposal("req-1", request_id="same-id")).json()
+        assert first["outcome"] == "ALLOW" and first["local_effect"]["kind"]
+        with tenant_a.conn() as c:
+            used = scalar(c, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'")
+            decisions = scalar(c, "SELECT count(*) FROM ai_decisions")
+        for other in (proposal("req-2", request_id="same-id"),                               # another tool and action
+                      proposal("req-1", request_id="same-id", resource_ref="rate-sheet-public"),  # another resource
+                      proposal("req-3", request_id="same-id")):                              # one that would be held for review
+            r = tenant_a.post("/ai/decisions", other)
+            assert (r.status_code, r.json()["error"]["code"]) == (409, "request_id_reused")
+        # The identical request is still a repeat: answered, not run again, not charged again.
+        again = tenant_a.post("/ai/decisions", proposal("req-1", request_id="same-id")).json()
+        assert again["outcome"] == "ALLOW" and "already_performed" in again["reason_codes"]
+        # Leaving the resource out does not get past the grant's resources.
+        bare = {k: v for k, v in proposal("req-1", request_id="no-resource").items() if k != "resource_ref"}
+        assert tenant_a.post("/ai/decisions", bare).json()["reason_codes"] == ["resource_not_named"]
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'") == used
+        assert scalar(c, "SELECT count(*) FROM ai_fixture_effects WHERE request_id IN ('same-id', 'no-resource')") == 1
+        assert scalar(c, "SELECT count(*) FROM ai_decisions") == decisions + 2
+
+
 # ---- review ----------------------------------------------------------------------------------------------
 @pytest.mark.security
 def test_review_releases_one_identical_request_once_and_never_the_reviewers_own(tenant_a):
@@ -337,7 +367,9 @@ def test_review_releases_one_identical_request_once_and_never_the_reviewers_own(
         with tenant_a.conn() as c:                                          # the approval itself ran nothing
             assert scalar(c, "SELECT count(*) FROM ai_fixture_effects") == 0
         # A changed destination is a different request: the approval does not cover it.
-        moved = tenant_a.post("/ai/decisions", proposal("req-3", destination_ref="recipient-unknown")).json()
+        # Under the same id it is refused outright; under a new id it is decided by itself.
+        assert tenant_a.post("/ai/decisions", proposal("req-3", destination_ref="recipient-unknown")).json()["error"]["code"] == "request_id_reused"
+        moved = tenant_a.post("/ai/decisions", proposal("req-3", request_id="req-3-moved", destination_ref="recipient-unknown")).json()
         assert moved["outcome"] == "DENY" and moved["reason_codes"] == ["destination_not_approved"]
         other_id = tenant_a.post("/ai/decisions", proposal("req-3", request_id="req-3-again")).json()
         assert other_id["outcome"] == "REQUIRE_REVIEW"

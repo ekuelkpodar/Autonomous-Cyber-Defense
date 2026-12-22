@@ -44,8 +44,10 @@ BATCH = 5000
 MAX_ROWS_PER_RUN = 100_000
 
 
-def get_settings(conn: Connection) -> dict[str, Any]:
-    row = one(conn, f"SELECT {', '.join((*FIELDS, *_STATE))}, updated_at, version FROM retention_settings")  # noqa: S608
+def get_settings(conn: Connection, lock: bool = False) -> dict[str, Any]:
+    """``lock`` holds the row until the transaction ends: a hold or a period set meanwhile waits for it."""
+    row = one(conn, f"SELECT {', '.join((*FIELDS, *_STATE))}, updated_at, version FROM retention_settings"  # noqa: S608
+                    f"{' FOR UPDATE' if lock else ''}")
     return row or {**dict.fromkeys((*FIELDS, *_STATE)), "legal_hold": False, "updated_at": None, "version": 0}
 
 
@@ -99,7 +101,9 @@ def run_retention(conn: Connection, tenant_id: str, apply: bool = False, now: da
     with ``remove_files`` only after the transaction has committed, so a rollback leaves no row
     pointing at a missing file."""
     now = now or datetime.now(UTC)
-    s = get_settings(conn)
+    # A run that deletes holds the settings row: a legal hold placed meanwhile is answered only after the run has
+    # ended, and a run that starts after a hold sees it. Without this a hold could be confirmed while a run went on.
+    s = get_settings(conn, lock=apply)
     held = bool(s["legal_hold"])
     requested, apply = apply, apply and not held          # under legal hold a run is always a dry run
     report: dict[str, Any] = {"retention_version": RETENTION_VERSION, "applied": apply, "as_of": now.isoformat(),

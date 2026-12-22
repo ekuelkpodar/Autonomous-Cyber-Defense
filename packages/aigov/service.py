@@ -19,7 +19,7 @@ from sqlalchemy.exc import OperationalError
 
 from packages.aigov import decide as D
 from packages.aigov.contracts import AiEventIn, AiInventoryImport, AiReviewDecision, ProposalIn
-from packages.core import telemetry
+from packages.core import storable, telemetry
 from packages.core.audit import audit
 from packages.core.db import execute, jdump, one, rows, scalar
 from packages.core.hashing import sha256_json
@@ -313,9 +313,11 @@ def _alert(conn: Connection, tenant_id: str, agent: dict[str, Any], p: ProposalI
     alert_id = scalar(conn, """INSERT INTO alerts (tenant_id, rule_id, rule_version, dedup_key, severity, asset_id, title, reasons,
                                  evidence, window_start, window_end, provenance)
                                VALUES (:t, :r, :v, :k, :s, :a, :ti, CAST(:re AS jsonb), CAST(:ev AS jsonb), now(), now(), CAST(:p AS jsonb))
-                               RETURNING id""",
+                               ON CONFLICT (tenant_id, dedup_key) DO NOTHING RETURNING id""",
                       t=tenant_id, r=rule_id, v=version, k=key, s=severity, a=agent["asset_id"], ti=title, re=jdump(reasons),
                       ev=jdump(evidence), p=jdump({"rule": f"{rule_id}@{version}", "source": "ai_decision", "inferred": False}))
+    if alert_id is None:      # another request raised the same alert in this moment (it has committed by now): add to it
+        return _alert(conn, tenant_id, agent, p, decision_id, reason, mode, facts)
     audit(conn, tenant_id=tenant_id, actor_id=None, action="alert.created", object_type="alert", object_id=str(alert_id),
           reason=f"rule {rule_id}@{version}", evidence_refs=[decision_id])
     return str(alert_id)
@@ -335,6 +337,11 @@ def evaluate(conn: Connection, tenant_id: str, actor_id: str | None, mode: str, 
     except OperationalError as e:
         telemetry.count("acip.policy.decisions", kind="ai_action", outcome="unavailable", rule="facts_unavailable")
         raise AiUnavailable from e
+    # A request id names one request. The same id with other content is refused outright: answered as a repeat it would
+    # be allowed without being charged, and an approval given for the first could release the second.
+    if scalar(conn, "SELECT 1 FROM ai_decisions WHERE request_id = :r AND request_digest <> :d LIMIT 1", r=p.request_id, d=ctx["digest"]):
+        telemetry.count("acip.policy.decisions", kind="ai_action", outcome="refused", rule="request_id_reused")
+        raise AiError(409, "request_id_reused", "This request id was already used for a different request. Use a new id; nothing was decided.")
     out = D.decide(facts)
     outcome, codes = out.outcome, list(out.reason_codes)
     done = one(conn, "SELECT id, decision_id, kind, summary FROM ai_fixture_effects WHERE request_id = :r", r=p.request_id)
@@ -425,7 +432,7 @@ def import_events(conn: Connection, tenant_id: str, collector_id: str | None, ra
             e = AiEventIn.model_validate(raw)
         except ValidationError as err:
             safe = {"event_id": _storable(str(raw.get("event_id"))[:200]) if isinstance(raw, dict) else None,
-                    "fields": sorted({".".join(str(x) for x in i["loc"])[:100] for i in err.errors()})[:20]}
+                    "fields": sorted({_storable(".".join(str(x) for x in i["loc"])[:100]) for i in err.errors()})[:20]}
             _quarantine(conn, tenant_id, "invalid_ai_event", safe)
             counts["quarantined"] += 1
             continue
@@ -468,7 +475,7 @@ def import_events(conn: Connection, tenant_id: str, collector_id: str | None, ra
 
 def _storable(text: str) -> str:
     """Text PostgreSQL can hold in a jsonb value: without NUL, and with any half of a surrogate pair replaced."""
-    return text.replace("\x00", "\ufffd").encode("utf-8", "replace").decode("utf-8")
+    return storable.text(text)
 
 
 def _quarantine(conn: Connection, tenant_id: str, kind: str, safe: dict[str, Any]) -> None:

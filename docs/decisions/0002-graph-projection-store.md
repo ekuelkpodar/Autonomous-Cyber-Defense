@@ -54,7 +54,10 @@ once all nodes exist, every edge batch; removals follow in one session, in order
 the edge phase the batches are committed in no fixed order, which is what this amendment gives up. What is kept:
 a reader never sees less than before, every batch is idempotent, and a stop part-way is reported by reconcile and
 repaired by a replay. A batch that Neo4j refuses after the driver's own retries (a lock wait between sessions) is
-written again afterwards in one session; if that fails too the projection fails and the message is retried.
+written again afterwards in one session; if that fails too the projection fails and the message is retried. Since
+2026-12-22 only a transient error counts as such a refusal: any other error stops the write at once, the other
+sessions take no further batch, and the message is retried, so a fault that will not go away is reported without
+first being tried on every batch.
 Setting the value to 1 gives the earlier behaviour exactly. Differences up to 5,000 rows are unaffected: one
 transaction (`test_large_projection_over_several_sessions_gives_the_same_graph_and_a_stop_is_repaired`).
 

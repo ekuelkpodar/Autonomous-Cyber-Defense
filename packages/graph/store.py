@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from neo4j import GraphDatabase, Query
-from neo4j.exceptions import Neo4jError, ServiceUnavailable
+from neo4j.exceptions import Neo4jError, ServiceUnavailable, TransientError
 
 _NAME = re.compile(r"[A-Za-z][A-Za-z_]{0,40}")
 _drivers: dict[tuple[str, str], Any] = {}
@@ -207,7 +207,8 @@ class GraphStore:
         """Write groups of statements over up to ``sessions`` sessions at once (owner decision D-12). Each statement commits
         by itself; the statements of one group run in order in one session, and groups run in no fixed order, so
         every group must be idempotent and independent of the others. A group that Neo4j refuses after the
-        driver's own retries (a lock wait between sessions) is written again afterwards in one session, in order.
+        driver's own retries with a transient error (a lock wait between sessions) is written again afterwards in one
+        session, in order. Any other error stops the write: the other sessions finish the group they are on and take no more.
         Returns the number of committed statements and the number of groups that needed that second pass."""
         if not groups:
             return 0, 0
@@ -216,10 +217,11 @@ class GraphStore:
             pending.put(g)
         again: list[list[tuple[str, dict[str, Any]]]] = []
         done = [0]
+        stop = threading.Event()
 
         def worker() -> None:
             with self.driver.session() as s:
-                while True:
+                while not stop.is_set():
                     try:
                         group = pending.get_nowait()
                     except queue.Empty:
@@ -229,9 +231,12 @@ class GraphStore:
                             s.execute_write(lambda tx, q=query, p=params: tx.run(q, t=str(tenant_id), **p).consume())
                             with _lock:
                                 done[0] += 1
-                    except Neo4jError:
+                    except TransientError:
                         with _lock:
                             again.append(group)
+                    except BaseException:
+                        stop.set()
+                        raise
 
         n = max(1, min(sessions, len(groups)))
         with ThreadPoolExecutor(max_workers=n, thread_name_prefix="graph-write") as pool:

@@ -128,6 +128,8 @@ def ml_bom_import(body: MlBomIn, ctx: Ctx = Depends(get_ctx, scope="function")):
         read = mlbom.read(body.document)
     except SbomError as e:
         raise ApiError(422, "not_an_ml_bom", str(e)) from None
+    except (TypeError, AttributeError, KeyError):
+        raise ApiError(422, "not_an_ml_bom", "A field of the document has a type the format does not allow.") from None
     if not read["components"]:
         raise ApiError(422, "nothing_usable", "The document lists no machine-learning component that can be recorded.",
                        details={"rejected": read["rejected"], "ignored_not_ml": read["ignored_not_ml"]})
@@ -147,6 +149,8 @@ def spdx_ai_import(body: MlBomIn, ctx: Ctx = Depends(get_ctx, scope="function"))
         read = spdx_ai.read(body.document)
     except SbomError as e:
         raise ApiError(422, "not_an_spdx_ai_document", str(e)) from None
+    except (TypeError, AttributeError, KeyError):
+        raise ApiError(422, "not_an_spdx_ai_document", "A field of the document has a type the format does not allow.") from None
     if not read["components"]:
         raise ApiError(422, "nothing_usable", "The document lists no AI or dataset package that can be recorded.",
                        details={"rejected": read["rejected"], "ignored_not_ai": read["ignored_not_ai"]})

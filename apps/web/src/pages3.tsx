@@ -226,6 +226,7 @@ export function Audit(_: P) {
   const [f, setF] = useSession("audit", { action: "" });
   const q = useFetch(`/audit${qs(f)}`);
   // The server checks a bounded number of entries per request; follow next_after_seq until it is complete or broken.
+  // A continued reply never says "ok" by itself: the pass is concluded here, having followed every window from the start.
   const [v, setV] = useState<{ data?: any }>({});
   useEffect(() => {
     let live = true;
@@ -235,8 +236,9 @@ export function Audit(_: P) {
         const r: any = await api(`/audit/verify${after === null ? "" : `?after_seq=${after}`}`);
         entries += r.entries;
         if (!live) return;
-        setV({ data: { ...r, entries } });
-        if (r.ok !== null || r.next_after_seq === null) return;
+        const ok = r.ok === false ? false : r.complete ? true : null;
+        setV({ data: { ...r, ok, entries } });
+        if (ok !== null || r.next_after_seq === null) return;
         after = r.next_after_seq;
       }
     })().catch(() => live && setV({}));

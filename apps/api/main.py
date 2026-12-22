@@ -13,6 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import DataError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from apps.api.deps import ApiError
@@ -147,6 +148,17 @@ def create_app() -> FastAPI:
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, e: StarletteHTTPException):
         return JSONResponse(error_body(request, "http_error", str(e.detail)), e.status_code)
+
+    @app.exception_handler(DataError)
+    @app.exception_handler(UnicodeEncodeError)
+    @app.exception_handler(RecursionError)
+    async def _unstorable(request: Request, e: Exception):
+        """A value the database cannot hold (a NUL character, a number out of range, text that is not Unicode) or a
+        document nested too deep. The request's transaction was rolled back; this is the caller's input, not a fault."""
+        log.warning("unstorable input request_id=%s kind=%s", getattr(request.state, "request_id", None), type(e).__name__)
+        return JSONResponse(error_body(request, "unstorable_input", "The request holds a value that cannot be stored "
+                                       "(for example a NUL character, a number out of range, or nesting that is too deep). "
+                                       "Nothing was stored."), 422)
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, e: Exception):

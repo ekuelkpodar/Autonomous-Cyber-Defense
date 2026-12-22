@@ -2,7 +2,9 @@
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+
+from packages.core import storable
 
 Uuid = Annotated[str, StringConstraints(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")]
 
@@ -11,8 +13,31 @@ EVENT_CLASSES = ("authentication", "config_drift", "network", "process", "file",
 SEVERITIES = ("info", "low", "medium", "high", "critical")
 
 
+YEARS = (1970, 2200)
+
+
 class Strict(BaseModel):
+    """Unknown fields are refused, and so is what the database could not hold or give back: NUL and halves of surrogate
+    pairs anywhere in the document, numbers that are not finite, and a time outside ``YEARS`` (a time near year 1 or
+    9999 overflows when it is converted to UTC, and one PostgreSQL stores beyond year 9999 cannot be read again)."""
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _storable(cls, data: Any) -> Any:
+        if isinstance(data, (dict, list, str, float)):
+            why = storable.problem(data)
+            if why:
+                raise ValueError(why)
+        return data
+
+    @model_validator(mode="after")
+    def _times_in_range(self) -> "Strict":
+        for name in type(self).model_fields:
+            v = getattr(self, name, None)
+            if isinstance(v, (datetime, date)) and not YEARS[0] <= v.year <= YEARS[1]:
+                raise ValueError(f"{name}: a time must be between the years {YEARS[0]} and {YEARS[1]}")
+        return self
 
 
 class AssetIn(Strict):
@@ -34,8 +59,8 @@ class ServiceIn(Strict):
     name: str
     owner: str | None = None
     criticality: int | None = Field(default=None, ge=1, le=5)
-    rto_minutes: int | None = Field(default=None, ge=0)
-    rpo_minutes: int | None = Field(default=None, ge=0)
+    rto_minutes: int | None = Field(default=None, ge=0, le=5_256_000)     # ten years
+    rpo_minutes: int | None = Field(default=None, ge=0, le=5_256_000)
 
 
 class DependencyIn(Strict):

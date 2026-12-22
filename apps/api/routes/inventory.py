@@ -9,6 +9,7 @@ from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
 from packages.connectors import telemetry as tparse
 from packages.connectors.ingest import import_events, import_inventory, import_sbom, match_findings
 from packages.connectors.sbom import SbomError, file_sha256
+from packages.core import storable
 from packages.core.audit import audit
 from packages.core.db import execute, one, rows, scalar
 from packages.core.outbox import enqueue
@@ -64,10 +65,14 @@ async def post_inventory(request: Request, ctx: Ctx = Depends(get_ctx, scope="fu
             recs = list(csv.DictReader(io.StringIO(raw.decode("utf-8"))))
         except UnicodeDecodeError:
             raise ApiError(400, "invalid_body", "CSV must be UTF-8.") from None
+        except csv.Error:
+            raise ApiError(400, "invalid_body", "The CSV cannot be read (a field is too long or a quote is not closed).") from None
         for r in recs:
+            if r.pop(None, None) is not None:           # more values than the header has columns
+                r["unexpected_extra_columns"] = True    # an unknown field: the record is rejected with that reason
             for k in ("criticality",):
                 if r.get(k):
-                    r[k] = int(r[k]) if r[k].isdigit() else r[k]
+                    r[k] = int(r[k]) if r[k].isascii() and r[k].isdigit() else r[k]
             if r.get("internet_exposed") not in (None, ""):
                 r["internet_exposed"] = {"true": True, "false": False}.get(str(r["internet_exposed"]).lower(), r["internet_exposed"])
             for k in ("tags", "services"):
@@ -78,7 +83,7 @@ async def post_inventory(request: Request, ctx: Ctx = Depends(get_ctx, scope="fu
     elif ctype == "application/json":
         try:
             bundle = json.loads(raw)
-        except ValueError:
+        except (ValueError, RecursionError):
             raise ApiError(400, "invalid_body", "Body is not valid JSON.") from None
         if not isinstance(bundle, dict) or any(not isinstance(bundle.get(k, []), list) for k in
                                                ("assets", "services", "dependencies", "identities", "components")):
@@ -87,6 +92,9 @@ async def post_inventory(request: Request, ctx: Ctx = Depends(get_ctx, scope="fu
             raise ApiError(422, "validation_error", "data_label must be 'synthetic' or 'imported'.")
     else:
         raise ApiError(415, "unsupported_media_type", "Use application/json or text/csv.")
+    why = storable.problem(bundle)
+    if why:
+        raise ApiError(422, "unstorable_input", f"Nothing was imported: {why}.")
     return import_inventory(ctx.conn, ctx.tenant_id, ctx.user_id, bundle, ctx.request_id)
 
 
@@ -108,11 +116,16 @@ async def post_sbom(request: Request, asset: str = Query(min_length=1, max_lengt
         doc = json.loads(raw)
     except (ValueError, RecursionError):
         raise ApiError(400, "invalid_body", "Body is not valid JSON.") from None
+    why = storable.problem(doc)
+    if why:
+        raise ApiError(422, "unstorable_input", f"Nothing was imported: {why}.")
     try:
         job = import_sbom(ctx.conn, ctx.tenant_id, ctx.user_id, asset, doc, ctx.request_id,
                           file_sha256=digest, digest_checked=sha256 is not None)
     except SbomError as e:
         raise ApiError(422, "invalid_sbom", str(e)) from None
+    except (TypeError, AttributeError):
+        raise ApiError(422, "invalid_sbom", "A field of the document has a type the format does not allow.") from None
     if job is None:
         raise ApiError(404, "not_found", "Asset not found.")
     return job

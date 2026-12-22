@@ -224,7 +224,20 @@ def test_a_partial_chain_check_is_not_a_pass_and_continuing_it_checks_every_link
     while nxt is not None:
         last = tenant_a.get("/audit/verify", role="auditor", params={"after_seq": nxt}).json()
         total, nxt = total + last["entries"], last["next_after_seq"]
-    assert last["ok"] is True and last["continued"] and total >= 7
+    # The last window reaches the end without a break, but a continued reply is never a pass by itself: only the
+    # caller that followed every window from the start may conclude one.
+    assert last["ok"] is None and last["ok_after_seq"] is True and last["complete"] is True and last["continued"] and total >= 7
+    # Why: an entry changed in place before the given sequence is not seen by a call that starts after it.
+    with tenant_a.conn() as c:
+        seqs_now = [r["seq"] for r in rows(c, "SELECT seq FROM audit_log ORDER BY seq")]
+    with _owner(tenant_a) as c:
+        was = scalar(c, "SELECT reason FROM audit_log WHERE seq = :s", s=seqs_now[1])
+        execute(c, "UPDATE audit_log SET reason = 'changed afterwards' WHERE seq = :s", s=seqs_now[1])
+    tail = tenant_a.get("/audit/verify", role="auditor", params={"after_seq": seqs_now[-1]}).json()
+    assert tail["ok"] is None and tail["entries"] == 0
+    assert tenant_a.get("/audit/verify", role="auditor").json()["broken_at_seq"] == seqs_now[1]
+    with _owner(tenant_a) as c:        # put it back: the rest of this test, and the restore drill, read this chain
+        execute(c, "UPDATE audit_log SET reason = :r WHERE seq = :s", r=was, s=seqs_now[1])
     # A sequence that is not this tenant's cannot be continued from, and another tenant's entry is not readable that way.
     with tenant_b.conn() as c:
         other = scalar(c, "SELECT min(seq) FROM audit_log")

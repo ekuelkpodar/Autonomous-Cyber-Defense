@@ -133,6 +133,10 @@
   projection's transaction, could drop a change.
 - A list whose joins add at most one row per record passes `page_of=` to `paginate`, so the page is cut from its
   own table before anything is joined. Put filters in `page_where` (constant text); never join the inventory first.
+- A continued `GET /audit/verify` reply is never `ok: true` (it trusted the stored hash it started from): keep `ok_after_seq`.
+  The audit hash takes its time in UTC. A request id names one AI request: keep the 409 for the same id with other content.
+  Contracts refuse what PostgreSQL cannot hold (`packages/core/storable.py`); a new raw-body route must check `storable.problem`
+  itself, and a copy kept in quarantine goes through `storable.scrub`.
 - `GET /audit/verify` checks at most `AUDIT_VERIFY_WINDOW` entries per request. A partial check is `ok: None`
   with `next_after_seq`, never a pass; a continuation must chain to the stored hash of the entry it continues from.
   `GET /audit/anchors` bounds its chain part by the same window and is `ok: None` when the log is longer and

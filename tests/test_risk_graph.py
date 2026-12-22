@@ -737,3 +737,47 @@ def test_node_search_for_one_label_gives_what_the_unlabelled_search_gives_for_it
     assert len(gq.search_nodes(tenant_a.id, "Asset", None, 1)) == 1
     mine = {n["node_key"] for n in gq.search_nodes(tenant_a.id, "Asset", None, 200)}
     assert mine and not mine & {n["node_key"] for n in gq.search_nodes(tenant_b.id, "Asset", None, 200)}
+
+
+def test_only_a_transient_refusal_is_written_again_and_any_other_error_stops_every_session():
+    """No database: a driver that refuses chosen statements. A fault that will not go away must not be retried group by group."""
+    import threading
+    import time
+
+    from neo4j.exceptions import ClientError, TransientError
+
+    from packages.graph import store as gs
+    ran, lock = [], threading.Lock()
+
+    class Session:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute_write(self, fn):
+            class Tx:
+                def run(self, q, **p):
+                    if p["kind"] == "broken":
+                        raise ClientError("the database is read-only (test)")
+                    if p["kind"] == "busy" and threading.current_thread().name.startswith("graph-write"):
+                        raise TransientError("lock wait (test)")
+                    time.sleep(0.002)                          # a statement takes time, so the stop is seen
+                    with lock:
+                        ran.append(p["n"])
+                    return type("R", (), {"consume": lambda self: None})()
+            return fn(Tx())
+
+    store = object.__new__(gs.GraphStore)
+    store.driver = type("D", (), {"session": lambda self: Session()})()
+    groups = [[("Q", {"kind": "busy" if i == 3 else "ok", "n": i})] for i in range(12)]
+    assert store.write_groups("t", groups, 4) == (12, 1) and sorted(ran) == list(range(12))   # the refused one written again
+    ran.clear()
+    groups = [[("Q", {"kind": "broken" if i == 0 else "ok", "n": i})] for i in range(400)]
+    with pytest.raises(ClientError):
+        store.write_groups("t", groups, 1)
+    assert ran == []                                           # one session: nothing after the fault
+    with pytest.raises(ClientError):
+        store.write_groups("t", groups, 4)
+    assert len(ran) < 200                                      # the other sessions stopped instead of draining the queue

@@ -333,6 +333,11 @@ def audit_verify(after_seq: int | None = Query(None, ge=0), ctx: Ctx = Depends(g
         out = verify_chain(ctx.conn, after_seq=after_seq, limit=AUDIT_VERIFY_WINDOW)
     except LookupError:
         raise ApiError(422, "unknown_sequence", "No audit entry with that sequence in this tenant.") from None
+    if after_seq is not None and out["ok"] is True:
+        # This call rehashed only what follows after_seq and trusted that entry's stored hash. By itself that is not a
+        # pass for the log: only a caller that followed every window from the start may conclude one.
+        out = {**out, "ok": None, "ok_after_seq": True,
+               "note": "No break after the given sequence, up to the end of the log. Entries up to that sequence were not checked by this call."}
     return {**out, "window": AUDIT_VERIFY_WINDOW, "continued": after_seq is not None}
 
 

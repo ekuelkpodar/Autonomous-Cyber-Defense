@@ -3,6 +3,7 @@
 The application role has INSERT and SELECT only on ``audit_log``. The hash chain makes
 some tampering detectable; it does not make storage immutable (see docs/threat-model.md).
 """
+from datetime import UTC
 from typing import Any
 
 from sqlalchemy import Connection
@@ -40,7 +41,7 @@ def _body(tenant_id: str, at: Any, *, actor_id: str | None = None, action: str, 
         "after_hash": sha256_json(after) if after is not None else None,
         "evidence_refs": [str(e) for e in (evidence_refs or [])],
         "correlation_id": correlation_id,
-        "at": at.isoformat(),
+        "at": at.astimezone(UTC).isoformat(),      # always in UTC: the hash must not depend on a session's time zone
     }
 
 
@@ -132,7 +133,7 @@ def verify_chain(conn: Connection, after_seq: int | None = None, limit: int | No
                 "after_hash": r["after_hash"],
                 "evidence_refs": r["evidence_refs"],
                 "correlation_id": r["correlation_id"],
-                "at": r["at"].isoformat(),
+                "at": r["at"].astimezone(UTC).isoformat(),
             }
             if r["prev_hash"] != prev or r["entry_hash"] != _entry_hash(prev, body):
                 return {"ok": False, "entries": count, "broken_at_seq": r["seq"], "complete": False, "through_seq": last, "next_after_seq": None}

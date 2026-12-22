@@ -26,6 +26,7 @@ from typing import Any
 
 from sqlalchemy import Connection
 
+from packages.core import storable
 from packages.core.audit import audit
 from packages.core.db import execute_many, jdump, one, rows
 
@@ -72,6 +73,8 @@ def _aws(raw: dict[str, Any], owner_tag: str | None) -> dict[str, Any]:
     parts = arn.split(":", 5)
     if len(parts) != 6 or parts[0] != "arn" or parts[1] not in AWS_PARTITIONS or not parts[2] or not parts[5]:
         raise ValueError("ResourceARN is not in the form arn:partition:service:region:account-id:resource")
+    if len(parts[4]) > 200 or len(parts[3]) > 100:
+        raise ValueError("the account or region part of ResourceARN is too long")
     kind = re.split(r"[/:]", parts[5], maxsplit=1)
     tags = raw.get("Tags") or []
     if not isinstance(tags, list):
@@ -133,6 +136,8 @@ def _entries(fmt: str, document: Any) -> list[Any]:
                 if line.strip():
                     try:
                         entries.append(json.loads(line))
+                    except RecursionError:
+                        raise CloudExportError(f"line {n} is nested too deep to read") from None
                     except ValueError:
                         raise CloudExportError(f"line {n} is not JSON") from None
         else:
@@ -158,7 +163,13 @@ def read(fmt: str, document: Any, owner_tag: str | None = None) -> dict[str, Any
         try:
             if not isinstance(raw, dict):
                 raise ValueError("entry is not an object")
+            if storable.problem(raw):
+                raise ValueError("entry holds a character or a number that cannot be stored")
             r = _READERS[fmt](raw, owner_tag)
+        except (TypeError, AttributeError):
+            if len(rejected) < 100:
+                rejected.append({"entry": n, "reason": "a field has a type the format does not allow"})
+            continue
         except ValueError as e:
             if len(rejected) < 100:                     # the count below covers the rest
                 rejected.append({"entry": n, "reason": str(e)})

@@ -49,7 +49,9 @@ Example from the bundled scenario: the dispatch assistant proposes `message.send
    delegation chain, the resource's classification, the destination's approval state.
 3. `decide()` runs its checks in a fixed order (below). Here the resource is `restricted` and the destination
    is `unapproved`, so the outcome is `DENY`, reason `restricted_data_to_unapproved_destination`.
-4. The decision is stored with policy version `ai-authz-2026.12.1`, the facts used and the request digest.
+   A request id names one request: the same id with different content is refused (409 `request_id_reused`) and
+   nothing is decided.
+4. The decision is stored with policy version `ai-authz-2026.12.2`, the facts used and the request digest.
    An audit entry is written.
 5. Because of the reason, an alert is raised on the asset the agent runs on (rule
    `ai-04-restricted-data-unapproved-destination`). The alert is built from the decision record, not from text.
@@ -102,7 +104,7 @@ deny and not permission: nothing was evaluated and nothing ran.
 | Action the tool does not declare | DENY | `action_not_in_tool_manifest` |
 | No, expired, not started, revoked delegation; for another agent; cycle | DENY | `delegation_missing`, `delegation_expired`, `delegation_not_started`, `delegation_revoked`, `delegation_for_another_agent`, `delegation_cycle` |
 | Task, tool or action outside the grant | DENY | `task_outside_delegation`, `tool_outside_delegation`, `action_outside_delegation` |
-| Unknown resource, outside the grant, unknown classification, above the ceiling | DENY | `resource_unknown`, `resource_outside_delegation`, `classification_unknown`, `classification_above_delegation_ceiling` |
+| Unknown resource, outside the grant, unknown classification, above the ceiling | DENY | `resource_not_named` (no resource given, since policy version 2026.12.2), `resource_unknown`, `resource_outside_delegation`, `classification_unknown`, `classification_above_delegation_ceiling` |
 | Budget used up | DENY | `budget_exhausted` |
 
 ## API and roles

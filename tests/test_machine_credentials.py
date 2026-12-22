@@ -117,12 +117,14 @@ def test_everything_else_is_refused_with_one_answer_and_writes_nothing(tenant_a,
     # A correctly signed body that is not a batch is refused as such and stores nothing, however it is malformed.
     for bad in (b'{"events": "x"}', b"not json", b"[1, 2]", b"\xff\xfe", b"[" * 100_000, b'{"events": []}'):
         assert send(tenant_a, key, cred, bad).status_code == 422, bad[:20]
-    # An unreadable event inside a signed batch is set aside, whatever its id holds; it is not a server error.
-    odd = send(tenant_a, key, cred, json.dumps({"events": [{"event_id": "nul-\u0000-\ud800-id", "nonsense": 1}]}).encode())
+    # A signed batch holding a character no record could keep is refused whole; an unreadable event without one is set aside.
+    assert send(tenant_a, key, cred, json.dumps({"events": [{"event_id": "nul-\u0000-\ud800-id", "nonsense": 1}]}).encode()).status_code == 422
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM ai_event_batches") == 0
+    odd = send(tenant_a, key, cred, json.dumps({"events": [{"event_id": "unreadable", "nonsense": 1}]}).encode())
     assert odd.status_code == 201 and odd.json()["quarantined"] == 1
     with tenant_a.conn() as c:
-        assert scalar(c, "SELECT count(*) FROM ai_events WHERE event_id LIKE 'bad-%'") == 0
-        assert scalar(c, "SELECT count(*) FROM ai_event_batches") == 1
+        assert scalar(c, "SELECT count(*) FROM ai_events") == 0 and scalar(c, "SELECT count(*) FROM ai_event_batches") == 1
     # A body sent in pieces without a length is cut off at the limit, and a request with a stale time is refused before
     # its body is read at all (the generator is never asked for a second piece).
     limit = tenant_a.client.app.dependency_overrides.get(get_settings, get_settings)().max_request_bytes

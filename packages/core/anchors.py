@@ -63,8 +63,7 @@ def _lines(path: Path) -> list[str]:
 def write_anchor(conn: Connection, tenant_id: str, directory: str | Path, key: str) -> dict[str, Any]:
     """Append one anchor for the tenant's current chain head. Writes nothing when the log is empty or
     the head is the one already anchored."""
-    head = chain_head(conn)
-    if head is None:
+    if chain_head(conn) is None:
         return {"written": False, "reason": "empty_log"}
     path = anchor_path(directory, tenant_id)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -72,6 +71,10 @@ def write_anchor(conn: Connection, tenant_id: str, directory: str | Path, key: s
         fcntl.flock(fh, fcntl.LOCK_EX)                                     # two workers must not interleave lines
         fh.seek(0)
         existing = [ln for ln in fh.read().splitlines() if ln.strip()]
+        # Read the head only now, under the file lock: a writer that read it earlier could append an older head after
+        # a newer one, and the file would report "out of order" for good.
+        head = chain_head(conn)
+        assert head is not None
         prev = GENESIS
         if existing:
             prev = sha256_bytes(existing[-1].encode())
@@ -81,6 +84,8 @@ def write_anchor(conn: Connection, tenant_id: str, directory: str | Path, key: s
                 last = {}
             if last.get("seq") == head["seq"] and last.get("entry_hash") == head["entry_hash"]:
                 return {"written": False, "reason": "unchanged", "seq": head["seq"]}
+            if isinstance(last.get("seq"), int) and last["seq"] > head["seq"]:
+                return {"written": False, "reason": "newer_anchor_exists", "seq": head["seq"]}
         body = {"v": ANCHOR_VERSION, "tenant_id": str(tenant_id), "seq": head["seq"], "entries": head["entries"],
                 "entry_hash": head["entry_hash"], "anchored_at": datetime.now(UTC).isoformat(timespec="seconds"), "prev": prev}
         fh.write(jdump({**body, "sig": _sign(body, key)}) + "\n")

@@ -125,7 +125,7 @@ def retention_put(body: RetentionSettings, ctx: Ctx = Depends(get_ctx, scope="fu
 def retention_preview(ctx: Ctx = Depends(get_ctx, scope="function")):
     """What the retention job would delete now. A dry run: nothing is deleted from a request."""
     ctx.require("tenant.admin")
-    report = retention.run_retention(ctx.conn, ctx.tenant_id, apply=False, max_rows=10_000)
+    report = retention.run_retention(ctx.conn, ctx.tenant_id, apply=False)
     report.pop("files")
     return report
 

@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from packages.core import storable
+
 PARSER_VERSION = "telemetry-parsers-1.0"
 MAX_LINES = 20_000
 MAX_LINE_CHARS = 20_000
@@ -77,7 +79,10 @@ def _iso(value: Any) -> str:
         raise Reject("timestamp is not ISO 8601") from None
     if dt.tzinfo is None:
         raise Reject("timestamp has no time zone")
-    return dt.astimezone(UTC).isoformat()
+    try:
+        return dt.astimezone(UTC).isoformat()
+    except OverflowError:
+        raise Reject("timestamp is out of range") from None
 
 
 def _epoch(value: Any) -> str:
@@ -95,6 +100,10 @@ def _asset(asset_map: dict[str, str], *keys: Any) -> str:
         if k in asset_map:
             return asset_map[k]
     raise Reject("no asset mapped for " + (" or ".join(tried[:3]) if tried else "a record without an address or agent"))
+
+
+def _plain(v: Any) -> bool:
+    return isinstance(v, str | int | float | bool) and not (isinstance(v, int) and not isinstance(v, bool) and abs(v) > 2**63)
 
 
 def _kept(pairs: dict[str, Any]) -> dict[str, Any]:
@@ -218,19 +227,30 @@ def parse(fmt: str, text: str, asset_map: dict[str, str], classification: str = 
             continue
         try:
             rec = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             out.reject(n, "not JSON")
             continue
         if not isinstance(rec, dict):
             out.reject(n, "not a JSON object")
+            continue
+        if storable.problem(rec):
+            out.reject(n, "holds a character or a number that cannot be stored")
             continue
         try:
             ev = parser(rec, line, asset_map)
         except Reject as e:
             out.reject(n, str(e))
             continue
+        except (TypeError, AttributeError, ValueError, OverflowError):
+            out.reject(n, "a field has a type the format does not allow")
+            continue
         if isinstance(ev, str):
             out.skip(ev)
+            continue
+        # The allow-list names fields; it must also hold for what is in them. A kept field is a text, a number, or
+        # a short list of those: an object or a nested list there would be a way to store what was not allow-listed.
+        if not all(_plain(v) or (isinstance(v, list) and all(_plain(i) for i in v)) for v in ev["attributes"].values()):
+            out.reject(n, "a field has a type the format does not allow")
             continue
         if ev["event_id"] in seen:
             out.skip("repeated in this file")

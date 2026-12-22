@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-AI_POLICY_VERSION = "ai-authz-2026.12.1"
+AI_POLICY_VERSION = "ai-authz-2026.12.2"
 MODES = ("OBSERVE", "SHADOW", "LOCAL_ENFORCE")
 CLASS_RANK = {"public": 0, "internal": 1, "restricted": 2}
 MAX_CHAIN = 5
@@ -142,7 +142,8 @@ def decide(f: Facts) -> Outcome:   # noqa: C901, PLR0911, PLR0912 - one ordered 
     links = chain(f.grant)
     if len(links) > min(MAX_CHAIN, links[-1].max_depth if links else 1):
         return _deny("delegation_chain_too_long")
-    if any(g.revoked_at is not None and g.revoked_at <= f.now for g in links):
+    # Revoked is revoked, whatever either clock says: the time is the database's and `now` is the application's.
+    if any(g.revoked_at is not None for g in links):
         return _deny("delegation_revoked")
     eff = effective_grant(f.grant)
     if not (eff["starts_at"] <= f.now < eff["expires_at"]):
@@ -171,6 +172,9 @@ def decide(f: Facts) -> Outcome:   # noqa: C901, PLR0911, PLR0912 - one ordered 
             return _deny("classification_above_delegation_ceiling", **shown)
     elif f.action in DESTINATION_ACTIONS:
         return _deny("classification_unknown", **shown)          # sending something we cannot classify
+    else:
+        # Every action is on a resource. Leaving it out must not skip the scope and the ceiling of the grant.
+        return _deny("resource_not_named", **shown)
     # 4. Where the data would go.
     review = False
     if f.action in DESTINATION_ACTIONS or f.destination_requested:

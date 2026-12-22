@@ -822,3 +822,47 @@ Known and left, because the fix is a design choice or cannot be shown here:
   would differ. Not reachable with the one finding rule that exists; matters if a second rule is routed through it.
 - D-12: every Neo4j error, not only a lock refusal, sends a group to the second pass, so a persistent fault is
   reported late; workers have no stop flag; the returned statistics are not recorded by the worker.
+
+## 59. Independent reviews of the AI decision path, the audit and retention checks, and every import (2026-12-22)
+
+Three more read-only reviews. Fixed, each with a test unless noted:
+
+AI decision path (policy version is now `ai-authz-2026.12.2`):
+- A request id used again for a different request was answered as a repeat: allowed, not charged, without limit, and
+  an approval for the first could release the second. It is now refused (409 `request_id_reused`), nothing decided.
+- Leaving the resource out of a request skipped the grant's resource list and classification ceiling. Now
+  `DENY resource_not_named`.
+- A revoked grant was compared with the application's clock, so a clock behind the database's, or a request waiting
+  while the revocation committed, could still be allowed. Revoked is now revoked whatever the time.
+- Two denied requests raising the same alert in the same moment gave one a server error. (No test: needs a race.)
+- A graph write group refused for a reason other than a lock wait is no longer tried again group by group.
+
+Audit and retention:
+- `GET /audit/verify?after_seq=N` answered `ok: true` for a check of only what follows N, so an entry changed before
+  N was not seen by that call. A continued reply is now `ok: null` with `ok_after_seq`; the console concludes a pass
+  only after following every window from the start.
+- A legal hold placed while a retention run was deleting was confirmed although the run went on. A deleting run now
+  holds the settings row, so the hold waits for it and a later run sees it. (No test: needs two transactions in step.)
+- The audit hash used the session's time zone; a changed server default would have shown every entry as broken. Now UTC.
+- Two anchor writers could append an older head after a newer one, leaving the file "out of order" for good. The head
+  is now read under the file lock. (No test.)
+- The retention preview counted up to 10,000 rows while a run deletes up to 100,000; both use the run's limit now.
+
+Imports (new `packages/core/storable.py`, `tests/test_unstorable_input.py`):
+- Valid JSON can carry what PostgreSQL cannot hold or give back: a NUL character, half a surrogate pair, NaN, a time
+  near year 1 or 9999. Each of these ended as a server error, in some cases after part of the work, and a stored time
+  beyond year 9999 would have made a list unreadable for good. Every contract now refuses them; quarantined copies are
+  stored with the characters replaced; the sensor parsers, SBOM, ML-BOM, SPDX, inventory and cloud readers answer
+  wrong types, deep nesting and over-long fields with a rejection; what still reaches the database is answered 422.
+- The sensor parsers kept some fields without checking their type, so an object could be stored in an allow-listed
+  field. A kept field must now be a text, a number or a short list of those.
+
+Known and left:
+- AI decisions: a repeat of a request is decided again and stored as a new decision, not answered from the first;
+  a second person re-sending an identical held request lets the first person approve that copy; `_reserve` does not
+  look at revocation again between the read and the charge (the request lock covers one request id only).
+- Audit: `GET /audit/anchors` still counts over the whole log per request; an export file can outlive its row if its
+  removal fails after commit; a `retention.run` message queued before the schedule was switched off still runs.
+- Imports: `/imports/assets` and `/imports/sbom` do their database work on the event loop and the inventory sections
+  have no item limit; the body limit trusts `Content-Length` except on the signed intake; an evidence file is written
+  before its row.
