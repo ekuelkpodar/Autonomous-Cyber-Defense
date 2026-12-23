@@ -126,9 +126,10 @@ def detect_events(conn: Connection, tenant_id: str, import_job_id: str) -> dict[
     # settings are read once, and only when the import holds a record the rule could judge.
     if any(e["event_class"] == "network" and e["source"] in destinations.SOURCES for e in evs):
         stored = destinations.get_settings(conn)
-        # Settings that cannot be read stop this rule only, never the import or the other rules; the settings view says so.
-        inside = destinations.networks(stored["internal_ranges"], "internal", False) if stored["usable"] else []
-        listed = destinations.networks(stored["allowed_destinations"], "listed", False) if stored["usable"] else []
+        # A stored entry that cannot be used is left out, never an error here: it must not stop the import or the other
+        # rules. The settings view names each such entry.
+        inside, _ = destinations.stored_networks(stored["internal_ranges"], "internal")
+        listed, _ = destinations.stored_networks(stored["allowed_destinations"], "listed")
         for e in evs:
             cand = R.eval_unlisted_destination(tenant_id, e, inside, listed)
             if cand:

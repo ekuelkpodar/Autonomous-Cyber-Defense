@@ -6,7 +6,7 @@ from pathlib import Path
 
 from packages.aigov import demo, service
 from packages.aigov.contracts import ProposalIn
-from packages.aigov.projected import COMPONENT_STATE
+from packages.aigov.projected import COMPONENT_STATE, RESOURCE_LABEL
 from packages.core.db import rows, scalar
 from packages.graph.projection import EDGE_QUERIES, NODE_QUERIES, project_tenant, reconcile
 
@@ -50,8 +50,9 @@ def test_ai_inventory_is_projected_as_declared_edges_and_can_be_rebuilt(tenant_a
 
 def test_ai_node_queries_carry_no_free_text_columns():
     for label in ("AiAgent", "AiTool", "AiDestination", "AiDelegation", "AiComponent", "AiDocument", "AiCloudResource"):
-        # The approval state is derived by comparing two digests; that one constant aside, no query may name one.
-        sql = NODE_QUERIES[label].replace(COMPONENT_STATE, "")
+        # The approval state is derived by comparing two digests and a resource is named by the start of the digest of
+        # its identifier; those two constants aside, no query may name a digest.
+        sql = NODE_QUERIES[label].replace(COMPONENT_STATE, "").replace(RESOURCE_LABEL, "")
         assert "purpose" not in sql and "manifest" not in sql and "task_ref" not in sql and "NULL::uuid AS owner" in sql
         for kept_out in ("digest", "sha256", "supplier", "training_provenance", "source_ref", "license", "account_ref", "r.owner", " owner,"):
             assert kept_out not in sql, (label, kept_out)
@@ -101,11 +102,17 @@ def test_components_documents_linked_cloud_resources_and_requested_edges_are_pro
             assert n["data_label"] == "synthetic" and "sha256" not in text and "digest" not in text and "owner" not in text
     # The resource's full identifier holds the account; the graph shows its type and last segment only.
     with tenant_a.conn() as c:
-        listed = rows(c, "SELECT resource_id, account_ref, resource_type FROM ai_cloud_resources WHERE id = :i", i=res[0])[0]
+        listed = rows(c, "SELECT resource_id, account_ref, resource_type, resource_id_sha256 FROM ai_cloud_resources WHERE id = :i", i=res[0])[0]
     node = nodes[f"AiCloudResource:{res[0]}"]
     assert listed["account_ref"] and listed["account_ref"] in listed["resource_id"]            # the fixture does carry one
     assert listed["account_ref"] not in json.dumps(node) and listed["resource_id"] not in json.dumps(node)
-    assert listed["resource_type"] + " " in json.dumps(node), sorted(node)
+    assert f"{listed['resource_type']} {listed['resource_id_sha256'][:12]}" in json.dumps(node), sorted(node)
+    # The links view gives the same label next to the full identifier, so a person can tell which node is which resource.
+    with tenant_a.conn() as c:
+        assert [x["graph_label"] for x in cloud.links(c)["items"]] == [f"{listed['resource_type']} {listed['resource_id_sha256'][:12]}"]
+    # No segment of the identifier is shown either: any of them can hold an account, a subscription or a project.
+    assert not [seg for seg in listed["resource_id"].replace(":", "/").split("/") if len(seg) > 5 and seg in json.dumps(node)
+                and seg not in listed["resource_type"] and seg != node["props"].get("region")]      # the region is its own property
     # The RDF view of the same tenant: the linked resource and its stated link, without the account.
     from packages.semantic import export as sem
     with tenant_a.conn() as c:

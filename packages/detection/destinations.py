@@ -32,36 +32,56 @@ class SettingsConflict(ValueError):
     """The stored settings changed since the caller read them."""
 
 
+NAT64 = ipaddress.ip_network("64:ff9b::/96")          # RFC 6052: an IPv4 address reached from an IPv6-only network
+MAPPED = ipaddress.ip_network("::ffff:0:0/96")        # an IPv4 address written inside IPv6
+THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")      # RFC 1122: "this network", never a destination outside
+
+
+def _network(item: Any, what: str) -> Any:
+    """One stored or supplied entry as a network, or ``RangeInputError`` with the reason it cannot be used."""
+    if "%" in str(item):
+        raise RangeInputError(f"a {what} range names an interface zone (%); a zone belongs to one host and matches no record")
+    try:
+        n = ipaddress.ip_network(str(item).strip(), strict=False)
+    except ValueError:
+        raise RangeInputError(f"a {what} range is not an address or a network in CIDR form") from None
+    # Each of these would be stored and shown as a working setting while it cannot decide what it seems to.
+    if n.prefixlen == 0:
+        raise RangeInputError(f"a {what} range covers every address; with it the rule could decide nothing")
+    if n.version == 6 and (n.overlaps(NAT64) or n.overlaps(MAPPED)):
+        # Addresses in these two blocks are judged as the IPv4 address they hold, so an IPv6 range over them matches nothing.
+        raise RangeInputError(f"a {what} range covers IPv4 addresses written inside IPv6; write the IPv4 range instead")
+    return n
+
+
 def networks(items: list[str], what: str, required: bool) -> list[Any]:
     if required and not items:
         raise RangeInputError(f"at least one {what} range is needed")
     if len(items) > MAX_NETWORKS:
         raise RangeInputError(f"more than {MAX_NETWORKS} {what} ranges")
-    if any("%" in str(i) for i in items):
-        raise RangeInputError(f"a {what} range names an interface zone (%); a zone belongs to one host and matches no record")
-    try:
-        nets = [ipaddress.ip_network(str(i).strip(), strict=False) for i in items]
-    except ValueError:
-        raise RangeInputError(f"a {what} range is not an address or a network in CIDR form") from None
-    for n in nets:
-        # Each of these would be stored and shown as a working setting while it can never decide what it seems to.
-        if n.prefixlen == 0:
-            raise RangeInputError(f"a {what} range covers every address; with it the rule could decide nothing")
-        if n.version == 6 and (n.network_address.ipv4_mapped is not None or n.subnet_of(NAT64)):
-            raise RangeInputError(f"a {what} range is an IPv4 range written inside IPv6; write it as the IPv4 range")
-    return nets
+    return [_network(i, what) for i in items]
 
 
-NAT64 = ipaddress.ip_network("64:ff9b::/96")          # RFC 6052: an IPv4 address reached from an IPv6-only network
-THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")      # RFC 1122: "this network", never a destination outside
+def stored_networks(items: list[Any], what: str) -> tuple[list[Any], list[dict[str, str]]]:
+    """Stored entries as networks, and the ones that cannot be used, each with its reason. A stored entry this module
+    would refuse today (written before a check existed, or by a restore) is left out and named; the others still count."""
+    nets, unused = [], []
+    for item in items[:MAX_NETWORKS]:
+        try:
+            nets.append(_network(item, what))
+        except RangeInputError as e:
+            unused.append({"entry": str(item)[:60], "reason": str(e)})
+    return nets, unused
 
 
 def address(value: Any) -> Any:
     try:
-        # A zone (fe80::1%eth0) names an interface of the sensor's host, not another address.
-        addr = ipaddress.ip_address(str(value).strip().split("%", 1)[0])
+        addr = ipaddress.ip_address(str(value).strip())
     except ValueError:
         return None
+    if addr.version == 6 and addr.scope_id is not None:
+        # A zone (fe80::1%eth0) names an interface of the sensor's host, not another address.
+        addr = ipaddress.IPv6Address(int(addr))
     if addr.version == 6 and addr in NAT64:
         return ipaddress.ip_address(int(addr) & 0xFFFFFFFF)
     # An IPv4 address written inside IPv6 (::ffff:10.0.0.5) is that IPv4 address.
@@ -102,8 +122,8 @@ def classify(source: str, attrs: dict[str, Any] | None, inside: list[Any], liste
 # ---- the tenant's settings for the shipped rule ------------------------------------------------------------------
 NOT_CONFIGURED = ("No internal range is set for this tenant, so the rule decides nothing and raises nothing. "
                   "That is not a clean result: no record is being judged.")
-UNUSABLE = ("The stored settings cannot be read as networks, so the rule decides nothing and raises nothing until they are "
-            "stored again. That is not a clean result: no record is being judged.")
+UNUSED = ("Some stored entries are not used by the rule (see unused_entries, each with its reason). The rule judges with the "
+          "other entries; store the settings again without them.")
 SETTINGS_NOTE = ("A record is judged once, when detection runs for its import (normally seconds after the import), with the "
                  "settings stored at that moment. Records already judged are not judged again and alerts already raised stay. "
                  "The replay under detection candidates shows what other ranges would give on stored records, without storing them.")
@@ -113,13 +133,11 @@ def get_settings(conn: Connection) -> dict[str, Any]:
     """The connection's tenant's ranges and list, as stored. ``configured`` is false until an internal range is set."""
     row = one(conn, "SELECT internal_ranges, allowed_destinations, updated_at, updated_by, version FROM destination_rule_settings") or {}
     internal, allowed = list(row.get("internal_ranges") or []), list(row.get("allowed_destinations") or [])
-    try:
-        networks(internal, "internal", False), networks(allowed, "listed", False)
-        usable = True
-    except RangeInputError:           # a stored value this module did not write (a restore, a manual change)
-        usable = False
-    return {"internal_ranges": internal, "allowed_destinations": allowed, "configured": bool(internal) and usable, "usable": usable,
-           
+    inside, unused_i = stored_networks(internal, "internal")
+    _listed, unused_a = stored_networks(allowed, "listed")
+    unused = unused_i + unused_a
+    return {"internal_ranges": internal, "allowed_destinations": allowed, "configured": bool(inside), "usable": not unused,
+            "unused_entries": unused,
             "updated_at": row.get("updated_at"), "updated_by": row.get("updated_by"), "version": row.get("version", 0)}
 
 

@@ -62,7 +62,7 @@
   record through `destinations.classify`; keep every record in exactly one group ("could not be decided" is not clean), keep it
   unmapped to a technique, and keep the wording that a sensor record is not a connection log and shows no transfer. A settings
   change applies to records judged afterwards (a record is judged once, when detection runs for its import): never re-judge
-  stored records or close alerts from it. Settings that cannot be read stop this rule only (`usable`), never the import.
+  stored records or close alerts from it. A stored entry that cannot be used is left out and named (`stored_networks`), never an error in detection.
 - Candidate replay (`packages/detection/candidates.py`): read-only, ranges from the request. Never import the module from the
   detection engine and never store the ranges or list of a replay. Making any other candidate a rule needs an owner decision.
 - Rule replay (`packages/detection/replay.py`) is read-only: it must never write an alert, a label or a
@@ -180,8 +180,8 @@
   2026-12-22 components, document records, cloud resources with a standing link, and the two "requested" edges. Every edge
   is declared (`asserted`, `core:Declared`) except `REQUESTED_TOOL` / `REQUESTED_DESTINATION`, which are derived from stored
   decisions (`asserted` false, `core:Inferred`): keep them worded "requested", never "used", with no count and no outcome,
-  and never `Observed`. Tenant-wide owner (`NULL::uuid`). A cloud resource is shown through `projected.RESOURCE_LABEL` (the
-  full identifier holds the account) and a component's approval through `projected.COMPONENT_STATE`; a first request queues a
+  and never `Observed`. Tenant-wide owner (`NULL::uuid`). A cloud resource is shown through `projected.RESOURCE_LABEL` (type and
+  digest prefix; never any part of the identifier, which can hold the account) and a component's approval through `projected.COMPONENT_STATE`; a first request queues a
   projection only for a pair the inventory holds. Never project a run, event, decision, check or memory as a node, or
   a purpose, prompt, digest, supplier, source reference, account or owner tag, and never let a decision read the graph.
   Snapshots and what-if still read the four declared kinds only; widening them needs an owner decision.

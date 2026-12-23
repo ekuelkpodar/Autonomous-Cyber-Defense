@@ -1171,8 +1171,9 @@ Fixed, each with a test:
 - Agent runtime credential: a tenant administrator could register a key, sign a request with it and approve the review
   it caused, alone. `decide_review` now refuses the person who registered the signing credential.
 - Graph and RDF: a linked cloud resource was named by its full identifier, which holds the account, subscription or
-  project. Both now show its type and last segment (`packages/aigov/projected.py`); `projection-3.6`,
-  `semantic-mapping-1.5`.
+  project. Both now show its type and the first characters of the digest of the identifier
+  (`packages/aigov/projected.py`); `projection-3.6`, `semantic-mapping-1.5`. A first fix showed the last segment; a
+  check of that fix found identifier shapes whose last segment is itself the account, so no part is shown now.
 - Graph and RDF: a component whose digest changed after approval still read "approved". Both now read
   `approval_outdated`, derived as the API derives it; no digest is shown.
 - A first request queued a whole-tenant projection for any new tool version or destination text, also one the
@@ -1182,13 +1183,16 @@ Fixed, each with a test:
 - Destination rule, version 2: a NAT64 destination is judged as its IPv4 address; `0.0.0.0/8` is not a destination
   outside; an interface zone is dropped from an address.
 - Destination settings: a range covering every address, an IPv4 range written inside IPv6 and a zoned range are refused.
-  Stored settings that cannot be read stop this rule only, shown as "unusable", instead of failing the import's detection.
+  So is any IPv6 range over the two blocks that hold IPv4 addresses. A stored entry that cannot be used is left out and
+  named in the settings view while the rest decide, instead of failing the import's detection or switching the rule off.
 - The settings note said a change applies to records imported afterwards; a record is judged when detection runs, and
   the note, the runbook and the console now say that.
 - Console: after a refused save the stored settings are read again, so a version conflict can be retried.
 - `expected_version: true` was accepted as 1.
 - The document shape required a classification, which a document record may lack.
-- Migration 0033 could not be applied a second time after a downgrade with a runtime credential present.
+- Migration 0033 could not be applied a second time after a downgrade with a runtime credential present. The database
+  now only requires that a collector names no agent, so such a credential can still be revoked.
+- Rule version 2 has its own alert keys: one duplicate per asset and destination is possible on the upgrade day (runbook).
 - A revoked runtime key used within an hour of a wrong-kind refusal left no revoked entry.
 
 Found and left, because each is a choice and not a defect (listed for the owner):

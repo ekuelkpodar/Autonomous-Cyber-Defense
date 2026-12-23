@@ -657,8 +657,9 @@ Nodes carry identifiers, versions, states, labels and limits only: no purpose, t
 digest, supplier, license, provenance text, source reference, account, owner tag or model field, and no document
 content. A component's approval state reads `approval_outdated` once its stated digest is no longer the approved one,
 as in the API. A cloud resource is a node only while a person's link to an agent stands; the rest of a listing stays in
-the inventory view. Such a node is named by its type and the last segment of its identifier, because the full
-identifier holds the account, subscription or project. Runs, events, decisions, retrieval checks and memory are not nodes. A decision never reads the
+the inventory view. Such a node is named by its type and the first characters of the digest of its identifier; no part
+of the identifier is shown, because any segment of it can hold an account, a subscription or a project. The cloud
+links view shows the same label next to the full identifier. Runs, events, decisions, retrieval checks and memory are not nodes. A decision never reads the
 graph; it reads PostgreSQL, so a late projection cannot grant anything. Changes to these records queue a
 whole-tenant projection.
 

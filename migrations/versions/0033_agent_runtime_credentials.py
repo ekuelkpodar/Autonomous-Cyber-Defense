@@ -22,10 +22,11 @@ def upgrade() -> None:
     op.execute("ALTER TABLE machine_credentials DROP CONSTRAINT machine_credentials_kind_check")
     op.execute("ALTER TABLE machine_credentials ADD CONSTRAINT machine_credentials_kind_check CHECK (kind IN ('collector', 'agent_runtime'))")
     op.execute("ALTER TABLE machine_credentials ADD COLUMN agent_ref text CHECK (length(agent_ref) BETWEEN 1 AND 200)")
+    # Only a runtime credential names an agent. That a runtime credential names one is checked at registration, not
+    # here: after a downgrade and a second upgrade a runtime credential has lost its agent, and it must stay a row that
+    # can still be revoked (it can ask nothing, because it names no agent).
     op.execute("ALTER TABLE machine_credentials ADD CONSTRAINT machine_credentials_agent_ref_kind "
-               "CHECK ((kind = 'agent_runtime') = (agent_ref IS NOT NULL)) NOT VALID")
-    # NOT VALID: checked for every new or changed row. After a downgrade and a second upgrade, a runtime credential
-    # registered before the downgrade has lost its agent; it stays as a row that no request can use (it names no agent).
+               "CHECK (kind = 'agent_runtime' OR agent_ref IS NULL)")
     op.execute("ALTER TABLE ai_decisions ADD COLUMN machine_credential_id uuid REFERENCES machine_credentials(id)")
     op.execute("ALTER TABLE ai_decisions ADD COLUMN request_signature_sha256 text CHECK (length(request_signature_sha256) = 64)")
     op.execute("ALTER TABLE ai_decisions ADD CONSTRAINT ai_decisions_signed_pair "

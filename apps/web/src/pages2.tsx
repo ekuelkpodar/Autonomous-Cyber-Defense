@@ -194,8 +194,10 @@ function DestinationRuleSettings({ can }: { can: boolean }) {
           });
         };
         return (<>
-          <p><strong>Rule unlisted-destination:</strong> <span className="tag">{d.configured ? "Configured: raises alerts" : d.usable === false ? "Stored settings unusable: raises nothing" : "Not configured: raises nothing"}</span></p>
+          <p><strong>Rule unlisted-destination:</strong> <span className="tag">{d.configured ? "Configured: raises alerts" : "Not configured: raises nothing"}</span></p>
           {d.state_note && <p className="small">{d.state_note}</p>}
+          {d.unused_entries?.length > 0 && <ul className="small" aria-label="Stored entries the rule does not use">
+            {d.unused_entries.map((u: any) => <li key={u.entry}><code>{u.entry}</code>: not used, {u.reason}</li>)}</ul>}
           <KV items={[["Internal ranges", d.internal_ranges.join(", ") || "None set"], ["Allowed destinations", d.allowed_destinations.join(", ") || "None set"],
             ["Last changed", d.updated_at ? when(d.updated_at) : "Never"]]} />
           {can ? <form className="card inline" onSubmit={submit} key={d.version}>

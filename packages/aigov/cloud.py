@@ -26,6 +26,7 @@ from typing import Any
 
 from sqlalchemy import Connection
 
+from packages.aigov.projected import RESOURCE_LABEL
 from packages.core import storable
 from packages.core.audit import audit
 from packages.core.db import execute_many, jdump, one, rows
@@ -251,6 +252,7 @@ _LINKS = """
     SELECT l.id, l.created_at AS declared_at, l.declared_by, l.relation, l.withdrawn_at, l.withdrawn_by,
            l.agent_id, g.external_id AS agent_external_id, g.name AS agent_name, g.status AS agent_status,
            l.resource_id, r.provider, r.account_ref, r.resource_id AS resource_identifier, r.resource_type, r.owner AS resource_owner,
+           """ + RESOURCE_LABEL + """ AS graph_label,
            r.last_exported_at AS resource_last_exported_at,
            r.last_exported_at < (SELECT max(o.last_exported_at) FROM ai_cloud_resources o
                                  WHERE o.provider = r.provider AND o.account_ref = r.account_ref) AS resource_not_in_newest_export,

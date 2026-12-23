@@ -363,3 +363,39 @@ def test_a_signed_decision_request_is_refused_for_another_agent_another_kind_of_
                 (collector, denies[1]["reason"].split(";")[0]), (cred, "credential revoked")]
             assert scalar(c, "SELECT count(*) FROM ai_decisions") == before[1]
             assert scalar(c, "SELECT count(*) FROM ai_events WHERE event_id LIKE 'from-runtime%'") == 0
+        # The collector's key was refused above for its kind. Revoked within the same hour, its next use is recorded
+        # as revoked all the same: the two refusals are throttled apart.
+        assert tenant_a.post(f"/machine-credentials/{collector}/revoke", {}, role="tenant_admin").status_code == 200
+        assert decide(tenant_a, collector_key, collector, body).status_code == 401
+        with tenant_a.conn() as c:
+            assert scalar(c, """SELECT count(*) FROM audit_log WHERE action = 'ai.propose_signed' AND actor_id = CAST(:c AS uuid)
+                                AND reason LIKE 'credential revoked%'""", c=collector) == 1
+
+
+@pytest.mark.security
+def test_a_signed_request_in_shadow_runs_nothing_and_a_request_without_its_headers_gets_the_one_answer(tenant_a):
+    with tenant_a.conn() as c:
+        demo.seed_freight(c, tenant_a.id, tenant_a.users["analyst"], "SHADOW")
+    key = Ed25519PrivateKey.generate()
+    cred = runtime(tenant_a, key)
+    with gateway(tenant_a, "SHADOW"):
+        out = decide(tenant_a, key, cred, ask("req-1", "req-shadow-1")).json()
+        # SHADOW says what would happen and runs nothing, for a machine as for a person.
+        assert (out["outcome"], out["what_happened"], out["local_effect"], out["mode"]) == ("ALLOW", "would allow", None, "SHADOW")
+        held = decide(tenant_a, key, cred, ask("req-3", "req-shadow-3")).json()
+        # A machine is told that a review exists and until when, and nothing else about it: not who asked or decides.
+        assert held["outcome"] == "REQUIRE_REVIEW" and set(held["review"]) == {"id", "status", "expires_at"}
+        with tenant_a.conn() as c:
+            assert scalar(c, "SELECT count(*) FROM ai_fixture_effects WHERE request_id LIKE 'req-shadow-%'") == 0
+            counted = (scalar(c, "SELECT count(*) FROM ai_decisions"), scalar(c, "SELECT count(*) FROM audit_log"))
+        # Each header missing in turn, and none at all: one answer, nothing decided, nothing recorded.
+        body = ask("req-1", "req-shadow-headers")
+        full = {**machine.sign(key, tenant_a.id, cred, datetime.now(UTC).isoformat(), body, machine.DECISION_MESSAGE_VERSION),
+                "Content-Type": "application/json"}
+        answers = [tenant_a.client.post(DECIDE, content=body, headers={k: v for k, v in full.items() if k != gone})
+                   for gone in ("X-ACIP-Tenant", "X-ACIP-Credential", "X-ACIP-Sent-At", "X-ACIP-Signature")]
+        answers.append(tenant_a.client.post(DECIDE, content=body, headers={"Content-Type": "application/json"}))
+        assert {(r.status_code, r.json()["error"]["code"], r.json()["error"]["message"]) for r in answers} == \
+            {(401, "unauthenticated", "A valid request signature is required.")}
+        with tenant_a.conn() as c:
+            assert counted == (scalar(c, "SELECT count(*) FROM ai_decisions"), scalar(c, "SELECT count(*) FROM audit_log"))

@@ -473,7 +473,7 @@ function CloudLinks({ provider, account, resources, can }: { provider: string; a
               : <Table caption="Declared links between agents and the selected account's identifiers" rows={mine} cols={[
                 { h: "Agent", r: (l: any) => <>{l.agent_name}<div className="small"><code>{l.agent_external_id}</code>, {l.agent_status}</div></> },
                 { h: "Statement", r: (l: any) => RELATIONS[l.relation] ?? l.relation },
-                { h: "Identifier", r: (l: any) => <><code>{l.resource_identifier}</code>{l.resource_not_in_newest_export && <div className="small">Not in the newest export of this account</div>}</>, w: "34%" },
+                { h: "Identifier", r: (l: any) => <><code>{l.resource_identifier}</code>{l.graph_label && <div className="small">In the graph as: {l.graph_label}</div>}{l.resource_not_in_newest_export && <div className="small">Not in the newest export of this account</div>}</>, w: "34%" },
                 { h: "Declared", r: (l: any) => when(l.declared_at) },
                 { h: "State", r: (l: any) => l.state === "withdrawn" ? `Withdrawn ${when(l.withdrawn_at)}` : "Standing (declared, not observed)" },
                 { h: "Data", r: (l: any) => <Label v={l.data_label} /> },

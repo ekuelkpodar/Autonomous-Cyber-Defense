@@ -177,6 +177,11 @@ def test_the_rule_is_a_pure_function_of_the_record_and_the_settings():
         assert R.eval_unlisted_destination("t", {**ev, "attributes": attrs}, inside, listed) is None, attrs
     other_day = R.eval_unlisted_destination("t", {**ev, "observed_at": datetime(2026, 11, 11, 0, 0, tzinfo=UTC)}, inside, listed)
     assert other_day["dedup_key"] != hit["dedup_key"] and other_day["evidence"]["day"] == "2026-11-11"
+    # The day is the UTC day, whatever offset the sensor wrote its time with: 23:30 at -02:00 is 01:30 the next day.
+    from datetime import timedelta, timezone
+    offset = R.eval_unlisted_destination("t", {**ev, "observed_at": datetime(2026, 11, 10, 23, 30, tzinfo=timezone(timedelta(hours=-2)))},
+                                         inside, listed)
+    assert offset["evidence"]["day"] == "2026-11-11" and offset["dedup_key"] == other_day["dedup_key"]
 
 
 def test_an_ipv4_address_written_inside_ipv6_is_that_address_and_non_routable_destinations_are_their_own_group():
@@ -201,14 +206,16 @@ def test_addresses_that_hide_an_ipv4_destination_are_read_as_that_address_and_un
     # A zone names an interface of the sensor's host: the same address with and without it is one destination.
     assert str(judge("2001:db8::1%eth0")[1]) == "2001:db8::1" == str(judge("2001:db8::1")[1])
     assert judge("0.5.5.5")[0] == "destination_not_routable"                      # "this network" is not a destination outside
+    assert judge("8.8.8.8%x y")[0] == "no_usable_addresses"                       # only an IPv6 address has a zone
     # A range that would be stored and shown as working while it decides nothing is refused, for both lists and the replay.
-    for bad in ("0.0.0.0/0", "::/0", "::ffff:10.0.0.0/104", "64:ff9b::/96", "fe80::%eth0/64"):
+    for bad in ("0.0.0.0/0", "::/0", "::ffff:10.0.0.0/104", "64:ff9b::/96", "fe80::%eth0/64", "64:ff9b::/64", "64:ff9b::/32", "::/1",
+                "::fffe:0:0/95"):
         with pytest.raises(D.RangeInputError):
             D.networks([bad], "internal", False)
     assert [str(n) for n in D.networks(["10.1.2.3/8", " 192.0.2.7 "], "internal", False)] == ["10.0.0.0/8", "192.0.2.7/32"]
 
 
-def test_unusable_ranges_are_refused_by_the_api_and_stored_ones_that_cannot_be_read_stop_this_rule_only(tenant_a):
+def test_unusable_ranges_are_refused_by_the_api_and_a_stored_one_is_left_out_and_named_while_the_rest_decide(tenant_a):
     tenant_a.seed()
     path = URL
     for bad in (["0.0.0.0/0"], ["::ffff:10.0.0.0/104"]):
@@ -219,20 +226,24 @@ def test_unusable_ranges_are_refused_by_the_api_and_stored_ones_that_cannot_be_r
                         role="tenant_admin").status_code == 422                   # a version is a number, not "true"
     assert tenant_a.put(path, {"internal_ranges": ["10.0.0.0/8"], "allowed_destinations": [], "expected_version": 0},
                         role="tenant_admin").status_code == 200
-    # A value this service would not have written (a restore, a manual change). The rule raises nothing and says so;
-    # the import and the other rules are not stopped by it.
+    # Entries this service would not store today (written before a check existed, by a restore or by hand). Each is left
+    # out and named with its reason; the rule goes on judging with the others, and the import and the other rules run.
     with tenant_a.conn() as c:
-        c.exec_driver_sql("UPDATE destination_rule_settings SET internal_ranges = '[\"not-a-network\"]'::jsonb")
+        c.exec_driver_sql("""UPDATE destination_rule_settings SET internal_ranges = '["not-a-network", "10.20.0.0/16"]'::jsonb,
+                             allowed_destinations = '["0.0.0.0/0", "198.51.100.0/24"]'::jsonb""")
     shown = tenant_a.get(path).json()
-    assert shown["usable"] is False and shown["configured"] is False and shown["state"] == "unusable" and "not a clean result" in shown["state_note"]
+    assert shown["usable"] is False and shown["configured"] is True and shown["state"] == "configured" and "not used" in shown["state_note"]
+    assert [(u["entry"], u["reason"].split(";")[0]) for u in shown["unused_entries"]] == [
+        ("not-a-network", "a internal range is not an address or a network in CIDR form"),
+        ("0.0.0.0/0", "a listed range covers every address")]
     body = {"format": "suricata-eve", "content": "\n".join(LINES), "asset_map": MAP, "classification": "synthetic"}
     assert tenant_a.post("/imports/telemetry", body).status_code == 201
     tenant_a.drain()
-    assert _mine(tenant_a) == []
+    # The usable entries decide: the same three alerts as with clean settings, and the unusable allow-all entry allowed nothing.
+    assert len(_mine(tenant_a)) == 3
     with tenant_a.conn() as c:
-        assert scalar(c, "SELECT count(*) FROM events WHERE source = 'suricata-eve'") == len(LINES)      # the import itself went through
-        assert scalar(c, "SELECT count(*) FROM outbox WHERE processed_at IS NULL") == 0                  # and detection finished
-    # Storing usable settings again brings the rule back, for records judged from then on.
-    again = tenant_a.put(path, {"internal_ranges": ["10.20.0.0/16"], "allowed_destinations": [], "expected_version": shown["version"]},
-                         role="tenant_admin")
-    assert again.status_code == 200 and again.json()["state"] == "configured" and _mine(tenant_a) == []
+        assert scalar(c, "SELECT count(*) FROM events WHERE source = 'suricata-eve'") == len(LINES)
+        assert scalar(c, "SELECT count(*) FROM outbox WHERE processed_at IS NULL") == 0
+    again = tenant_a.put(path, {"internal_ranges": ["10.20.0.0/16"], "allowed_destinations": ["198.51.100.0/24"],
+                                "expected_version": shown["version"]}, role="tenant_admin")
+    assert again.status_code == 200 and again.json()["usable"] is True and again.json()["unused_entries"] == []
