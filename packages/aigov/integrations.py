@@ -8,10 +8,12 @@ it rejected, record by record. It stores nothing. Everything is off unless ``ACI
 The proposal export goes the other way: one response plan as an inert document for a person to carry elsewhere.
 It holds no credential, no endpoint and no instruction a machine could act on, and exporting changes nothing.
 """
-from datetime import date
-from typing import Any, Literal
+import json
+from datetime import UTC, date, datetime
+from typing import Annotated, Any, Literal
+from uuid import UUID
 
-from pydantic import AwareDatetime, Field, ValidationError
+from pydantic import AwareDatetime, Field, StringConstraints, ValidationError
 from sqlalchemy import Connection
 
 from packages.aigov.sectors import BY_ID as SECTORS
@@ -24,6 +26,8 @@ INTEGRATIONS_VERSION = "integration-contracts-2026.12.1"
 MAX_RECORDS = 1000
 Evidence = Literal["declared", "observed", "inferred", "simulated"]
 Ref = str
+# An https address on one line, of a length a record can keep.
+Url = Annotated[str, StringConstraints(pattern=r"^https://[^\s]{1,490}$", max_length=500)]
 
 
 class _Rec(Strict):
@@ -40,7 +44,7 @@ class NetworkMeasure(_Rec):
 
 
 class SectorIndicator(_Rec):
-    sector_id: Ref
+    sector_id: Ref = Field(min_length=1, max_length=100)
     indicator: Ref = Field(min_length=1, max_length=100)
     value: float
     unit: Literal["count", "ratio", "minutes", "percent"]
@@ -52,7 +56,7 @@ class RegulatoryItem(_Rec):
     obligation_ref: Ref = Field(min_length=1, max_length=200)
     jurisdiction: Ref = Field(min_length=2, max_length=100)
     title: Ref = Field(min_length=1, max_length=300)
-    source_url: Ref = Field(pattern=r"^https://")
+    source_url: Url
     source_version: Ref = Field(min_length=1, max_length=100)
     effective_from: date | None = None
 
@@ -61,8 +65,8 @@ class AiIncidentRef(_Rec):
     incident_ref: Ref = Field(min_length=1, max_length=200)
     title: Ref = Field(min_length=1, max_length=300)
     occurred_at: AwareDatetime | None = None
-    categories: list[Ref] = Field(default=[], max_length=20)
-    source_url: Ref = Field(pattern=r"^https://")
+    categories: list[Annotated[str, StringConstraints(min_length=1, max_length=100)]] = Field(default=[], max_length=20)
+    source_url: Url
 
 
 class CloudResource(_Rec):
@@ -139,30 +143,30 @@ def read(document: dict[str, Any], tenant_slug: str) -> dict[str, Any]:
             x = e.errors()[0]
             rejected.append({"index": i, "reason": f"{'.'.join(str(p) for p in x['loc'])}: {x['msg']}"})
             continue
-        key = tuple(str(getattr(rec, k)) for k in contract["key"])
+        # A time is compared as an instant: the same moment written with another offset is the same key.
+        key = tuple(v.astimezone(UTC).isoformat() if isinstance(v, datetime) else str(v) for v in (getattr(rec, k) for k in contract["key"]))
         if isinstance(rec, SectorIndicator) and rec.sector_id not in SECTORS:
             rejected.append({"index": i, "reason": "sector_id: not one of this platform's sector profiles"})
         elif key in seen:
-            rejected.append({"index": i, "reason": "duplicate key " + "|".join(key)})
+            rejected.append({"index": i, "reason": "duplicate key " + json.dumps(list(key))})
         else:
             seen.add(key)
-            accepted.append({"key": "|".join(key), **plain(rec.model_dump(mode="json"))})
+            accepted.append({"key": list(key), **plain(rec.model_dump(mode="json"))})
     return {"contract": env.contract, "contract_version": contract["version"], "document_version": env.contract_version,
             "source_system": env.source_system, "data_label": env.data_label, "generated_at": env.generated_at.isoformat(),
             "received": len(env.records), "accepted": accepted, "rejected": rejected, "stored": 0,
             "note": "Validated only. Nothing was stored, and an accepted record keeps the evidence status its source gave it."}
 
 
-PROPOSAL_VERSION = "0.1"
+PROPOSAL_VERSION = "0.2"       # 0.2: no token or dispatch slot; "reviewed" means a person's recorded review of this content
 
 
 class Proposal(Strict):
-    """The whole export. There is deliberately no field for a credential, an endpoint or a command."""
+    """The whole export. There is deliberately no field for a credential, a token, an endpoint or a command, not even
+    an empty one: a slot that is always empty still tells a reader where one would go."""
     contract: Literal["aegis-t2a-proposal"] = "aegis-t2a-proposal"
     contract_version: str = PROPOSAL_VERSION
     inert: Literal[True] = True
-    execution_token: None = None
-    dispatch: Literal["none"] = "none"
     tenant_ref: str
     plan_id: str
     plan_state: str
@@ -179,19 +183,29 @@ class Proposal(Strict):
 
 def export_proposal(conn: Connection, tenant_slug: str, plan_id: str) -> dict[str, Any]:
     """One plan as an inert document. Read-only: the plan, its state and its review are not touched."""
+    try:
+        UUID(str(plan_id))
+    except ValueError:
+        raise AiError(404, "not_found", "Plan not found.") from None
+    # "Reviewed" means that a person recorded a review of the plan as it stands (the digest it has now). A plan that was
+    # only simulated carries a digest too, waiting for its review; that is not a review.
     p = one(conn, """SELECT p.id, p.state, p.action_type, p.rationale, p.policy_version, p.policy_decision, p.simulation_summary,
-                            p.approval_digest,
+                            EXISTS (SELECT 1 FROM plan_reviews r WHERE r.plan_id = p.id AND r.digest = p.approval_digest) AS reviewed,
                             (SELECT coalesce(jsonb_agg(a.external_id ORDER BY a.external_id), '[]'::jsonb) FROM assets a
                              WHERE a.id::text IN (SELECT jsonb_array_elements_text(p.target_asset_ids))) AS targets
-                     FROM action_plans p WHERE p.id::text = :i""", i=plan_id)
+                     FROM action_plans p WHERE p.id = CAST(:i AS uuid)""", i=str(plan_id))
     if p is None:
         raise AiError(404, "not_found", "Plan not found.")
+    simulated = bool(p["simulation_summary"])
     body = {"tenant_ref": tenant_slug, "plan_id": str(p["id"]), "plan_state": p["state"], "action_type": p["action_type"],
             "target_asset_refs": list(p["targets"]), "rationale_sha256": sha256_json(p["rationale"]),
             "policy_version": p["policy_version"], "policy_allowed": (p["policy_decision"] or {}).get("allowed"),
-            "simulation": "simulated" if p["simulation_summary"] else "not_simulated",
-            "review": "reviewed" if p["approval_digest"] else "not_reviewed"}
+            "simulation": "simulated" if simulated else "not_simulated",
+            "review": "reviewed" if p["reviewed"] else "not_reviewed"}
+    notice = ("A record of a proposal that was simulated inside this platform. " if simulated else
+              "A record of a proposal drafted inside this platform. It was not simulated. ")
+    notice += ("A person's review of it is on record; that is a review of the proposal and its simulation only, whatever it decided. "
+               if p["reviewed"] else "No review of it is on record. ")
     return Proposal(**body, content_sha256=sha256_json(body),
-                    notice="A record of a proposal that was simulated inside this platform. It authorizes nothing, carries no "
-                           "credential and is not sent anywhere by this platform. A review recorded here is a review of the "
-                           "simulation only.").model_dump()
+                    notice=notice + "It authorizes nothing, carries no credential and is not sent anywhere by this platform."
+                    ).model_dump()

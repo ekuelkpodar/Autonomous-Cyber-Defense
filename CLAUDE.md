@@ -216,4 +216,5 @@
   `exercised` only when a test runs the exercise with synthetic records; otherwise
   `template`. No real facility data. Integration contracts (`integrations.py`) are proposals, off by default: an
   adapter validates a local document and stores nothing, never fetches, and the proposal export must stay inert (no
-  token, endpoint or command field, nothing sent).
+  token, endpoint or command field, not even an empty one, and nothing sent). In the export "reviewed" means a person's
+  recorded review of the plan's current digest, never that the plan was simulated.

@@ -1202,3 +1202,27 @@ Found and left, because each is a choice and not a defect (listed for the owner)
   signed routes share a rate limit per address; reason codes tell a runtime whether a named record exists.
 - A decision stored before its agent was imported gives no requested edge; a first-request projection can be missed
   when it coincides with a running one.
+
+## 70. Review of sector profiles, integration contracts, framework references and two read-only views (2026-12-23)
+
+The one area no independent review had covered. Fixed, each with a test:
+- Proposal export: a plan read "reviewed" as soon as it had been simulated, because simulation gives it the digest a
+  review is later made against. "Reviewed" now needs a recorded review of that digest. The notice no longer says
+  "simulated" for a plan that was not. Export version 0.2.
+- Proposal export: the fields `execution_token` (always empty) and `dispatch` (always "none") are gone. The rule is no
+  token or command field; an empty slot still shows where one would go.
+- Related records of an AI alert: each list is cut at 100. A list that was cut is now named (`complete: None`,
+  `cut_short`) and the console says so; an empty result has its own line. Lookups compare ids as ids.
+- Adapter: the same instant written with another offset was accepted as a second record; a key is shown as a list,
+  not joined with a character a value may hold; a sector id, an address and a category have a length, and an address
+  is one line.
+- ATLAS tactic names come from the derived file, not from a second copy in code.
+- Critical-manufacturing exercise: it records its fixture without a named importer so that its one actor can approve
+  it. The result now says that the two-person rule is not exercised there.
+
+Left as it is, for the owner:
+- The energy and water exercises pass fixed roles to the plan service. No route runs an exercise, so nobody can use
+  that today; it would matter if exercises were ever exposed.
+- Two agents that reuse one run id are joined as "exact" in related records.
+- The granted-against-requested view reads whole decision rows up to its cap.
+- Records an exercise leaves (plans, a pending review, decisions) carry "synthetic" in their text, not in a label column.

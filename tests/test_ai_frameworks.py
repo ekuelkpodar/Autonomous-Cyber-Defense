@@ -78,6 +78,8 @@ def test_atlas_identifiers_are_the_recorded_derived_file_and_links_point_at_list
     assert atlas["version"] == data["version"] == "5.6.0"
     items = {i["id"]: i for i in atlas["items"]}
     tactics = {t["id"] for t in data["tactics"]}
+    # The tactic names shown are the file's, not a second copy kept in code.
+    assert all(items[t["id"]]["title"] == t["name"] for t in data["tactics"]) and len(tactics) == 16
     assert tactics <= set(items) and len(tactics) == 16
     for t in data["techniques"]:
         shown = items[t["id"]]

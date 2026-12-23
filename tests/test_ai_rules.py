@@ -193,6 +193,17 @@ def test_related_records_keep_exact_and_inferred_joins_apart_and_add_nothing_to_
         other = scalar(c, "SELECT id FROM alerts WHERE rule_id NOT LIKE 'ai-%' LIMIT 1")
     assert tenant_b.get(f"/ai/alerts/{alert}/related").status_code == 404
     assert tenant_a.get("/ai/alerts/not-an-id/related").status_code == 404 and other is None
+    # Nothing was cut here, and the answer says so; a list cut at its limit is named instead of read as all there is.
+    assert out["complete"] is True and out["cut_short"] == []
+    from packages.aigov import correlate
+    monkey = (correlate.LIMIT, correlate.NAMED)
+    try:
+        correlate.LIMIT = 1
+        with tenant_a.conn() as c:
+            cut = correlate.related(c, alert)
+    finally:
+        correlate.LIMIT, correlate.NAMED = monkey
+    assert cut["complete"] is None and cut["cut_short"] and cut["limit"] == 1 and len(cut["related"]) < len(rel)
 
 
 def test_what_cannot_be_compared_is_insufficient_evidence_and_a_cut_off_window_is_never_no_finding(tenant_a, monkeypatch):

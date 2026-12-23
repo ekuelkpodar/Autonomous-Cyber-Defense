@@ -48,7 +48,29 @@ def test_fixture_adapter_accounts_for_every_record(name):
 
 def test_same_resource_name_in_two_accounts_stays_two_records():
     out = integrations.read(doc("cloud_ontology_resources", "t"), "t")
-    assert [r["key"] for r in out["accepted"]] == ["aws|synthetic-account-a|bucket-shared-name", "aws|synthetic-account-b|bucket-shared-name"]
+    assert [r["key"] for r in out["accepted"]] == [["aws", "synthetic-account-a", "bucket-shared-name"],
+                                                   ["aws", "synthetic-account-b", "bucket-shared-name"]]
+
+
+def test_a_key_is_compared_as_a_value_and_what_a_record_could_not_keep_is_rejected():
+    env = {"contract": "ci-intelligence-indicators", "contract_version": "0.1", "tenant_ref": "t", "source_system": "fixture",
+           "data_label": "synthetic", "generated_at": "2026-12-01T00:00:00Z"}
+    rec = {"evidence_status": "declared", "sector_id": "energy", "indicator": "synthetic-indicator", "value": 1.0, "unit": "count",
+           "source_ref": "fixture"}
+    # The same instant written with another offset is the same record, not a second one.
+    out = integrations.read({**env, "records": [{**rec, "as_of": "2026-12-01T12:00:00Z"}, {**rec, "as_of": "2026-12-01T13:00:00+01:00"},
+                                                {**rec, "as_of": "2026-12-01T13:00:00Z"}]}, "t")
+    assert len(out["accepted"]) == 2 and [r["reason"].split(" [")[0] for r in out["rejected"]] == ["duplicate key"]
+    assert out["accepted"][0]["key"] == ["energy", "synthetic-indicator", "2026-12-01T12:00:00+00:00"]
+    # A sector id of any length, and an address that runs over a line, are not records this platform would keep.
+    out = integrations.read({**env, "records": [{**rec, "as_of": "2026-12-01T12:00:00Z", "sector_id": "e" * 101}]}, "t")
+    assert out["accepted"] == [] and out["rejected"][0]["reason"].startswith("sector_id")
+    reg = {"evidence_status": "declared", "obligation_ref": "FIXTURE-1", "jurisdiction": "synthetic", "title": "Synthetic item",
+           "source_version": "1"}
+    out = integrations.read({**env, "contract": "regulatory-graph-obligations", "records": [
+        {**reg, "source_url": "https://example.invalid/a"}, {**reg, "obligation_ref": "FIXTURE-2", "source_url": "https://example.invalid/a\nX: y"},
+        {**reg, "obligation_ref": "FIXTURE-3", "source_url": "https://" + "a" * 600}]}, "t")
+    assert len(out["accepted"]) == 1 and [r["reason"].split(":")[0] for r in out["rejected"]] == ["source_url", "source_url"]
 
 
 @pytest.mark.parametrize("change,code", [
@@ -98,7 +120,9 @@ def test_proposal_export_is_inert_reads_only_and_stays_inside_the_tenant(tenant_
         audits = scalar(c, "SELECT count(*) FROM audit_log")
     with enabled(tenant_a):
         out = tenant_a.get(f"/ai/integrations/aegis-t2a/proposals/{pid}").json()
-        assert out["inert"] is True and out["execution_token"] is None and out["dispatch"] == "none"
+        # No slot for a token or a dispatch instruction, not even an empty one.
+        assert out["inert"] is True and not {"execution_token", "dispatch", "token", "endpoint"} & set(out)
+        assert "was not simulated" in out["notice"] and "No review of it is on record" in out["notice"] and out["simulation"] == "not_simulated"
         assert out["target_asset_refs"] == ["demo-web-01"] and out["review"] == "not_reviewed" and out["tenant_ref"] == tenant_a.slug
         assert "Synthetic export test" not in json.dumps(out) and len(out["rationale_sha256"]) == 64
         assert out == tenant_a.get(f"/ai/integrations/aegis-t2a/proposals/{pid}").json()
@@ -108,4 +132,25 @@ def test_proposal_export_is_inert_reads_only_and_stays_inside_the_tenant(tenant_
         assert audits == scalar(c, "SELECT count(*) FROM audit_log")
     fields = set(integrations.Proposal.model_fields)
     assert not [f for f in fields if any(w in f for w in ("url", "endpoint", "secret", "credential", "command", "callback"))]
-    assert integrations.Proposal.model_fields["execution_token"].annotation is type(None)
+    assert not [f for f in fields if any(w in f for w in ("token", "dispatch", "execut"))]
+
+
+def test_an_exported_plan_is_reviewed_only_once_a_person_reviewed_it(tenant_a):
+    tenant_a.seed()
+    new = {"action_type": "recommend_isolation_review", "target_asset_ids": [tenant_a.asset_id("demo-web-01")], "rationale": "Synthetic export review test.",
+           "expected_outcome": "A ticket is drafted in simulation.", "rollback_description": "No external change is made; nothing to roll back.",
+           "idempotency_key": "export-test-0002"}
+    plan = tenant_a.post("/plans", new).json()
+    plan = tenant_a.post(f"/plans/{plan['id']}/simulate").json()
+    assert plan["state"] == "REVIEW_REQUIRED" and plan["approval_digest"]
+    url = f"/ai/integrations/aegis-t2a/proposals/{plan['id']}"
+    with enabled(tenant_a):
+        # Simulated and waiting for its review: the plan carries a digest, and nobody has reviewed it.
+        waiting = tenant_a.get(url).json()
+        assert (waiting["simulation"], waiting["review"]) == ("simulated", "not_reviewed") and "No review of it is on record" in waiting["notice"]
+        r = tenant_a.post(f"/plans/{plan['id']}/review", {"decision": "approve", "digest": plan["approval_digest"]}, role="approver")
+        assert r.status_code == 200, r.text
+        done = tenant_a.get(url).json()
+        assert done["review"] == "reviewed" and "review of the proposal and its simulation only" in done["notice"]
+        assert "authorizes nothing" in done["notice"] and done["content_sha256"] != waiting["content_sha256"]
+        assert tenant_a.get("/ai/integrations/aegis-t2a/proposals/not-an-id").status_code == 422

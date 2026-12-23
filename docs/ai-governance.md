@@ -773,7 +773,9 @@ what is not known. `POST /ai/integrations/documents/check` validates one local d
 | Timestamps | must carry an offset |
 | Evidence status | `declared`, `observed`, `inferred` or `simulated`, kept as the source gave it; anything else rejects the record |
 
-`GET /ai/integrations/aegis-t2a/proposals/{plan_id}` returns one plan as an inert document: `inert: true`,
-`execution_token: null`, `dispatch: "none"`, target references, a digest of the rationale instead of its text, and
-whether it was simulated and reviewed. It has no field for an endpoint or a credential, is sent nowhere, and leaves the
-plan untouched. A review recorded here is a review of the simulation only.
+`GET /ai/integrations/aegis-t2a/proposals/{plan_id}` returns one plan as an inert document (version 0.2):
+`inert: true`, target references, a digest of the rationale instead of its text, and whether it was simulated and
+reviewed. "Reviewed" means that a person's review of the plan as it stands is on record, whatever it decided; a plan
+that was only simulated is "not reviewed". The document has no field for a token, an endpoint, a command or a
+credential, not even an empty one, is sent nowhere, and leaves the plan untouched. A review recorded here is a review
+of the proposal and its simulation only.

@@ -909,6 +909,8 @@ function Related({ alertId }: { alertId: string }) {
       <div data-testid="ai-related">
         <h3>Related records</h3>
         <p className="muted small">{d.note}</p>
+        {d.related.length === 0 && <p>No related record found. That is what the stored records give; it does not show that nothing else happened.</p>}
+        {d.cut_short?.length > 0 && <p className="small"><strong>Not all shown:</strong> only the first {d.limit} of each of these were read: {d.cut_short.join("; ")}.</p>}
         <ul>{d.related.map((r: any, i: number) => (
           <li key={i}><span className={`tag k-${r.strength === "exact" ? "decided" : "reported"}`}>{r.strength}</span> <span className="muted">{r.join.replace(/_/g, " ")}</span> · {r.kind} · {r.text}
             {r.counterevidence && <span className="tag">counter-evidence</span>} <span className="muted small">{when(r.at)}</span></li>

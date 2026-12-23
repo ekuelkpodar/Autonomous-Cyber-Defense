@@ -356,8 +356,12 @@ def exercise_critical_manufacturing(conn: Connection, tenant_id: str, actor_id: 
             "after": {"approval_matches_digest": after["approval_matches_digest"], "flags": after["flags"],
                 "approval_state": after["approval_state"]},
             "digest_basis": after["digest_basis"],
+            "two_person_rule": "not exercised: the fixture is recorded without a named importer so that this one actor can approve it; "
+                               "with a named importer the same person is refused (see the financial-services exercise)",
             "what_this_shows": "The approval stays on record but no longer matches what is recorded for that version, and the view says "
-                               "so. Digests are declared, not verified; nothing is blocked and no production system is involved."}
+                               "so. Digests are declared, not verified; nothing is blocked and no production system is involved. The "
+                               "approval itself was given by the exercise's one actor to an unattributed fixture: it shows the mismatch, "
+                               "not a two-person approval."}
 
 
 def _records_tool(prefix: str, now: datetime, grant_ref: str, task: str, **kw: Any) -> dict[str, Any]:
