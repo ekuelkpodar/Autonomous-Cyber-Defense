@@ -57,8 +57,10 @@ The navigation follows the same order as the work:
   operator-exported sensor files. Input that cannot be used is quarantined with its reason.
 - **Matching.** Version-aware vulnerability matching against bundled subsets of NVD, CISA KEV and EPSS,
   and OSV-schema advisories from operator-supplied files.
-- **Detection.** Four deterministic rules, deduplicated and explained alerts, analyst judgements, and a
-  read-only replay of stored events against a candidate threshold.
+- **Detection.** Five deterministic rules, deduplicated and explained alerts, analyst judgements, and a
+  read-only replay of stored events against a candidate threshold. One rule reports a sensor record that
+  names an outside address not on the tenant's list; it raises nothing until a tenant administrator has
+  stored the tenant's internal ranges, and a sensor record is not a connection log.
 - **Investigation.** Incident cases with an evidence-linked timeline, a rebuildable knowledge graph,
   declared-dependency paths, and answers to questions that cite the records they come from (mock
   provider; a claim without a checked citation is withheld).
@@ -68,7 +70,9 @@ The navigation follows the same order as the work:
 - **AI agent governance (first slice, synthetic).** An inventory of agents, pinned tools and delegations;
   a deterministic decision on each proposed agent action with its reason and policy version; a run timeline
   that separates what was requested, decided and reported, and states what is not known. It observes by
-  default and can only ever drive a bundled demo tool. See [docs/ai-governance.md](docs/ai-governance.md).
+  default and can only ever drive a bundled demo tool. A collector or an agent runtime can sign what it sends
+  with a registered Ed25519 key (the service holds public keys only); a signature shows which key signed, not
+  that the content is true. See [docs/ai-governance.md](docs/ai-governance.md).
 - **Assurance.** Controls and obligations with reviewed evidence, signed evidence export, a hash-chained
   audit log, and a draft ontology with an RDF view and shape validation.
 
