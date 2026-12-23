@@ -2,7 +2,7 @@
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, StringConstraints, field_validator, model_validator
 
 from packages.core import storable
 
@@ -295,7 +295,7 @@ class DestinationRuleSettings(Strict):
     """The tenant's settings of the rule ``unlisted-destination``. An empty internal list leaves the rule not configured."""
     internal_ranges: list[Annotated[str, StringConstraints(min_length=2, max_length=50)]] = Field(max_length=50)
     allowed_destinations: list[Annotated[str, StringConstraints(min_length=2, max_length=50)]] = Field(default_factory=list, max_length=50)
-    expected_version: int = Field(ge=0)
+    expected_version: StrictInt = Field(ge=0)
 
 
 class RuleProposalCreate(RuleReplay):

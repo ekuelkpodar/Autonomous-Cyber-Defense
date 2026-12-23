@@ -89,7 +89,7 @@ def test_shapes_accept_the_example_reject_every_invalid_case_and_the_competency_
 
 def test_mapping_keeps_claim_kinds_apart_and_gives_stable_identifiers():
     d = mp.describe()
-    assert d["version"] == "semantic-mapping-1.4"
+    assert d["version"] == "semantic-mapping-1.5"
     kinds = {r["name"]: r["assertion_kind"] for r in d["relationships"]}
     assert kinds == {"hosts": "core:ImportedClaim", "supports": "core:Declared", "depends_on": "core:Declared",
                      "applies_to": "core:Declared", "evidence_supports": "core:Declared", "evidence_contradicts": "core:Declared",

@@ -32,8 +32,8 @@ shp:AiDocumentShape a sh:NodeShape ;
     sh:targetClass ai:Document ;
     sh:property [ sh:path core:externalIdentifier ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
     sh:property [ sh:path ai:documentVersion ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
-    sh:property [ sh:path ai:documentClassification ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
-                  sh:message "A document record has exactly one classification." ] ;
+    sh:property [ sh:path ai:documentClassification ; sh:maxCount 1 ; sh:datatype xsd:string ;
+                  sh:message "A document record has at most one classification; a record may have none." ] ;
     sh:property [ sh:path ai:documentStatus ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] .
 
 shp:AiCloudResourceShape a sh:NodeShape ;

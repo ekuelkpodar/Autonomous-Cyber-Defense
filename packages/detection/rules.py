@@ -53,7 +53,7 @@ SENSOR_ALERT = Rule("sensor-high-severity", "1", "A sensor reported a high-sever
                     "the sensor's number (docs/integrations/telemetry-parsers.md).",
                     technique_note="Deliberately not mapped. A sensor signature can concern any technique or none, and "
                                    "this rule does not read what the signature means.")
-UNLISTED_DESTINATION = Rule("unlisted-destination", "1", "A sensor record names an outside address that is not on the tenant's list",
+UNLISTED_DESTINATION = Rule("unlisted-destination", "2", "A sensor record names an outside address that is not on the tenant's list",
                             "event/1.0 network from an imported Suricata or Zeek file, with a source and a destination address", 86400,
                             "A sensor record whose source address is inside the ranges the tenant calls internal and whose "
                             "destination address is outside them, outside the tenant's list of allowed destinations, and "

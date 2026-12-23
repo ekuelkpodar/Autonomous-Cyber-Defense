@@ -40,7 +40,7 @@ def test_the_candidate_is_replayed_on_stored_records_accounts_for_each_and_write
     tenant_a.drain()
     listed = tenant_a.get("/detection-candidates", role="viewer").json()
     assert [c["id"] for c in listed["items"]] == ["unlisted-destination"] and listed["items"][0]["mode"] == "replay_only"
-    assert listed["items"][0]["status"] == "shipped_as_rule" and listed["items"][0]["shipped_as"] == "unlisted-destination@1"
+    assert listed["items"][0]["status"] == "shipped_as_rule" and listed["items"][0]["shipped_as"] == "unlisted-destination@2"
     shipped = {r["id"]: r for r in tenant_a.get("/detection-rules").json()["items"]}["unlisted-destination"]
     assert shipped["techniques"] == [] and "Deliberately not mapped" in shipped["technique_note"]
     assert "not a connection log" in shipped["description"]
@@ -54,7 +54,7 @@ def test_the_candidate_is_replayed_on_stored_records_accounts_for_each_and_write
     r = tenant_a.post("/detection-candidates/unlisted-destination/replay", BODY)
     assert r.status_code == 200, r.text
     out = r.json()
-    assert out["changes_rule"] is False and out["writes_alerts"] is False and out["shipped"] == "unlisted-destination@1"
+    assert out["changes_rule"] is False and out["writes_alerts"] is False and out["shipped"] == "unlisted-destination@2"
     # Every record read is in exactly one group, and one that cannot be decided is not counted as clean.
     assert out["events_replayed"] == 9 == sum(out["records"].values())
     assert out["records"] == {"candidate": 4, "no_usable_addresses": 1, "source_not_internal": 1, "destination_internal": 1,
@@ -131,7 +131,7 @@ def test_the_shipped_rule_raises_one_alert_per_asset_destination_and_day_from_th
     # Records 1 and 2 share asset, destination and day; record 3 is another day; record 7 another destination.
     assert [(a["evidence"]["destination"], a["evidence"]["day"], a["event_count"]) for a in alerts] == [
         ("2001:db8::5", "2026-11-10", 1), ("203.0.113.9", "2026-11-10", 2), ("203.0.113.9", "2026-11-11", 1)]
-    assert all(a["severity"] == "low" and a["rule_version"] == "1" for a in alerts)
+    assert all(a["severity"] == "low" and a["rule_version"] == "2" for a in alerts)
     assert all(any("not a connection log" in x for x in a["reasons"]) for a in alerts)
     assert all("transferred" in " ".join(a["reasons"]) and "exfiltrat" not in json.dumps(a).lower() for a in alerts)
     assert _mine(tenant_b) == []
@@ -187,3 +187,52 @@ def test_an_ipv4_address_written_inside_ipv6_is_that_address_and_non_routable_de
         assert C._not_routable(C._address(a)), a
     for a in ("203.0.113.9", "8.8.8.8", "10.0.0.5", "2001:db8::5"):
         assert not C._not_routable(C._address(a)), a
+
+
+def test_addresses_that_hide_an_ipv4_destination_are_read_as_that_address_and_unusable_ranges_are_refused():
+    import pytest
+
+    from packages.detection import destinations as D
+    inside, listed = D.networks(["10.0.0.0/8"], "internal", True), D.networks(["8.8.4.0/24"], "listed", False)
+    judge = lambda dst, src="10.1.1.1": D.classify("suricata-eve", {"src_ip": src, "dest_ip": dst}, inside, listed)   # noqa: E731
+    # NAT64 (RFC 6052): how an IPv6-only network reaches an IPv4 address. It is judged as that IPv4 address.
+    assert judge("64:ff9b::808:808")[0] == "candidate" and str(judge("64:ff9b::808:808")[1]) == "8.8.8.8"
+    assert judge("64:ff9b::808:404")[0] == "destination_listed" and judge("64:ff9b::a00:1")[0] == "destination_internal"
+    # A zone names an interface of the sensor's host: the same address with and without it is one destination.
+    assert str(judge("2001:db8::1%eth0")[1]) == "2001:db8::1" == str(judge("2001:db8::1")[1])
+    assert judge("0.5.5.5")[0] == "destination_not_routable"                      # "this network" is not a destination outside
+    # A range that would be stored and shown as working while it decides nothing is refused, for both lists and the replay.
+    for bad in ("0.0.0.0/0", "::/0", "::ffff:10.0.0.0/104", "64:ff9b::/96", "fe80::%eth0/64"):
+        with pytest.raises(D.RangeInputError):
+            D.networks([bad], "internal", False)
+    assert [str(n) for n in D.networks(["10.1.2.3/8", " 192.0.2.7 "], "internal", False)] == ["10.0.0.0/8", "192.0.2.7/32"]
+
+
+def test_unusable_ranges_are_refused_by_the_api_and_stored_ones_that_cannot_be_read_stop_this_rule_only(tenant_a):
+    tenant_a.seed()
+    path = URL
+    for bad in (["0.0.0.0/0"], ["::ffff:10.0.0.0/104"]):
+        assert tenant_a.put(path, {"internal_ranges": bad, "allowed_destinations": [], "expected_version": 0}, role="tenant_admin").status_code == 422
+    assert tenant_a.put(path, {"internal_ranges": ["10.0.0.0/8"], "allowed_destinations": ["0.0.0.0/0"], "expected_version": 0},
+                        role="tenant_admin").status_code == 422
+    assert tenant_a.put(path, {"internal_ranges": ["10.0.0.0/8"], "allowed_destinations": [], "expected_version": True},
+                        role="tenant_admin").status_code == 422                   # a version is a number, not "true"
+    assert tenant_a.put(path, {"internal_ranges": ["10.0.0.0/8"], "allowed_destinations": [], "expected_version": 0},
+                        role="tenant_admin").status_code == 200
+    # A value this service would not have written (a restore, a manual change). The rule raises nothing and says so;
+    # the import and the other rules are not stopped by it.
+    with tenant_a.conn() as c:
+        c.exec_driver_sql("UPDATE destination_rule_settings SET internal_ranges = '[\"not-a-network\"]'::jsonb")
+    shown = tenant_a.get(path).json()
+    assert shown["usable"] is False and shown["configured"] is False and shown["state"] == "unusable" and "not a clean result" in shown["state_note"]
+    body = {"format": "suricata-eve", "content": "\n".join(LINES), "asset_map": MAP, "classification": "synthetic"}
+    assert tenant_a.post("/imports/telemetry", body).status_code == 201
+    tenant_a.drain()
+    assert _mine(tenant_a) == []
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM events WHERE source = 'suricata-eve'") == len(LINES)      # the import itself went through
+        assert scalar(c, "SELECT count(*) FROM outbox WHERE processed_at IS NULL") == 0                  # and detection finished
+    # Storing usable settings again brings the rule back, for records judged from then on.
+    again = tenant_a.put(path, {"internal_ranges": ["10.20.0.0/16"], "allowed_destinations": [], "expected_version": shown["version"]},
+                         role="tenant_admin")
+    assert again.status_code == 200 and again.json()["state"] == "configured" and _mine(tenant_a) == []

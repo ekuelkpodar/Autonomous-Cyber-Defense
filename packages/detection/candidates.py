@@ -21,7 +21,7 @@ from packages.detection.destinations import ADDRESS_FIELDS, MAX_NETWORKS, SOURCE
 CANDIDATE_VERSION = "candidate-replay-1.0"
 MAX_EVENTS = 200_000
 SAMPLE = 20
-SHIPPED_AS = "unlisted-destination@1"
+SHIPPED_AS = "unlisted-destination@2"
 UNLISTED_DESTINATION = {
     "id": "unlisted-destination", "status": "shipped_as_rule", "shipped_as": SHIPPED_AS, "mode": "replay_only", "decision": "D-10",
     "title": "A sensor record names an outside address that is not on the supplied list",

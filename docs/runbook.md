@@ -226,8 +226,13 @@ internal range: Alert triage, "Destination rule: this tenant's settings", or
 `PUT /api/v1/detection-rules/unlisted-destination/settings` with `internal_ranges`, `allowed_destinations` (networks in
 CIDR form, at most 50 each) and the `expected_version` last read. The platform never proposes a range. To see what a
 set of ranges would give before storing it, use "Destination rule: replay with other ranges" on the same page; the
-replay reads stored records and writes nothing. A stored change applies to sensor files imported afterwards: stored
-records are not judged again and alerts already raised stay. An empty internal list switches the rule off for the
+replay reads stored records and writes nothing. A record is judged once, when detection runs for its import (normally
+seconds later), with the settings stored at that moment: records already judged are not judged again and alerts already
+raised stay. A range that covers every address, an IPv4 range written inside IPv6 and a range with an interface zone are
+refused, because each would be shown as configured while deciding nothing. If the stored settings cannot be read (after
+a restore or a manual change) the view says "unusable" and the rule raises nothing until they are stored again; imports
+and the other rules go on. A destination reached through NAT64 (`64:ff9b::/96`) is judged as its IPv4 address (rule
+version 2). Suppressing one alert of this rule suppresses the rule for that asset, every destination, until it expires. An empty internal list switches the rule off for the
 tenant. An alert of this rule means a sensor wrote a record naming that address; it is not a connection log and does
 not show a transfer.
 

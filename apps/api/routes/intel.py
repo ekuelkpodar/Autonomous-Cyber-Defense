@@ -80,8 +80,9 @@ def detection_rule_evaluation(ctx: Ctx = Depends(get_ctx, scope="function")):
 
 def _destination_settings_view(stored: dict) -> dict:
     return {**stored, "rule": "unlisted-destination", "max_ranges": destinations.MAX_NETWORKS,
-            "state": "configured" if stored["configured"] else "not_configured",
-            "state_note": None if stored["configured"] else destinations.NOT_CONFIGURED, "note": destinations.SETTINGS_NOTE}
+            "state": "configured" if stored["configured"] else "not_configured" if stored["usable"] else "unusable",
+            "state_note": None if stored["configured"] else destinations.NOT_CONFIGURED if stored["usable"] else destinations.UNUSABLE,
+            "note": destinations.SETTINGS_NOTE}
 
 
 @router.get("/detection-rules/unlisted-destination/settings")

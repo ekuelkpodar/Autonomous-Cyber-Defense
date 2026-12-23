@@ -1,6 +1,6 @@
 # Mapping guide
 
-The mapping is `packages/semantic/mapping.py`, version `semantic-mapping-1.4`. It is data: two
+The mapping is `packages/semantic/mapping.py`, version `semantic-mapping-1.5`. It is data: two
 tables (`ENTITIES`, `RELATIONS`) of fixed queries and column-to-property pairs. `GET
 /api/v1/semantic/mappings` and the Ontology explorer show the same tables.
 

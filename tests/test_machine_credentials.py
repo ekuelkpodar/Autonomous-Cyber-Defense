@@ -287,6 +287,14 @@ def test_an_agent_runtime_gets_a_decision_for_its_own_agent_from_a_signed_reques
         assert held["outcome"] == "REQUIRE_REVIEW" and held["review"]["status"] == "pending"
         with tenant_a.conn() as c:
             assert scalar(c, "SELECT requested_by::text FROM ai_reviews WHERE id = :i", i=held["review"]["id"]) == cred
+        # Whoever registered the key could have signed the request, so that person is not a second person for it:
+        # the administrator who registered it is refused, and another reviewer may decide.
+        verdict = {"decision": "approve", "expected_version": 1}
+        own = tenant_a.post(f"/ai/reviews/{held['review']['id']}/decision", verdict, role="tenant_admin")
+        assert (own.status_code, own.json()["error"]["code"]) == (403, "self_review")
+        with tenant_a.conn() as c:
+            assert scalar(c, "SELECT status FROM ai_reviews WHERE id = :i", i=held["review"]["id"]) == "pending"
+        assert tenant_a.post(f"/ai/reviews/{held['review']['id']}/decision", verdict, role="approver").status_code == 200
         # A person's request is as before and is not marked as signed.
         byhand = tenant_a.post("/ai/decisions", json.loads(ask("req-1", "req-byhand-1")))
         assert byhand.status_code == 200 and "trusted_facts" in byhand.json()

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from packages.aigov import demo, service
 from packages.aigov.contracts import ProposalIn
+from packages.aigov.projected import COMPONENT_STATE
 from packages.core.db import rows, scalar
 from packages.graph.projection import EDGE_QUERIES, NODE_QUERIES, project_tenant, reconcile
 
@@ -49,7 +50,8 @@ def test_ai_inventory_is_projected_as_declared_edges_and_can_be_rebuilt(tenant_a
 
 def test_ai_node_queries_carry_no_free_text_columns():
     for label in ("AiAgent", "AiTool", "AiDestination", "AiDelegation", "AiComponent", "AiDocument", "AiCloudResource"):
-        sql = NODE_QUERIES[label]
+        # The approval state is derived by comparing two digests; that one constant aside, no query may name one.
+        sql = NODE_QUERIES[label].replace(COMPONENT_STATE, "")
         assert "purpose" not in sql and "manifest" not in sql and "task_ref" not in sql and "NULL::uuid AS owner" in sql
         for kept_out in ("digest", "sha256", "supplier", "training_provenance", "source_ref", "license", "account_ref", "r.owner", " owner,"):
             assert kept_out not in sql, (label, kept_out)
@@ -97,24 +99,64 @@ def test_components_documents_linked_cloud_resources_and_requested_edges_are_pro
         if n["label"] in ("AiComponent", "AiDocument", "AiCloudResource"):
             text = json.dumps(n["props"]).lower()
             assert n["data_label"] == "synthetic" and "sha256" not in text and "digest" not in text and "owner" not in text
+    # The resource's full identifier holds the account; the graph shows its type and last segment only.
+    with tenant_a.conn() as c:
+        listed = rows(c, "SELECT resource_id, account_ref, resource_type FROM ai_cloud_resources WHERE id = :i", i=res[0])[0]
+    node = nodes[f"AiCloudResource:{res[0]}"]
+    assert listed["account_ref"] and listed["account_ref"] in listed["resource_id"]            # the fixture does carry one
+    assert listed["account_ref"] not in json.dumps(node) and listed["resource_id"] not in json.dumps(node)
+    assert listed["resource_type"] + " " in json.dumps(node), sorted(node)
+    # The RDF view of the same tenant: the linked resource and its stated link, without the account.
+    from packages.semantic import export as sem
+    with tenant_a.conn() as c:
+        rdf, stats = sem.build_graph(c, {"id": tenant_a.id, "slug": tenant_a.slug, "name": "Test tenant"})
+    assert stats["entities"]["ai_cloud_resource"] == 1 and stats["relationships"]["ai_stated_link"] == 1
+    assert sem.validate_graph(rdf)["conforms"] is True
+    text = sem.serialize(rdf, "nt")
+    assert listed["account_ref"] not in text and listed["resource_id"] not in text
+    # An approval holds for the digest that was approved. When the stated digest changes, the graph and the RDF view
+    # stop saying "approved", as the API does; no digest is shown in either.
+    with tenant_a.conn() as c:
+        comp = str(scalar(c, "SELECT id FROM ai_components ORDER BY id LIMIT 1"))
+        c.exec_driver_sql("UPDATE ai_components SET approval_state = 'approved', approved_digest = repeat('a', 64), "
+                          "digest_sha256 = repeat('b', 64) WHERE id = %s", (comp,))
+        project_tenant(c, tenant_a.id)
+        rdf, _ = sem.build_graph(c, {"id": tenant_a.id, "slug": tenant_a.slug, "name": "Test tenant"})
+    shown = tenant_a.get("/graph/neighborhood", params={"node_key": f"AiComponent:{comp}"}).json()
+    assert next(n for n in shown["nodes"] if n["node_key"] == f"AiComponent:{comp}")["props"]["approval_state"] == "approval_outdated"
+    text = sem.serialize(rdf, "nt")
+    assert '"approval_outdated"' in text and "a" * 64 not in text and "b" * 64 not in text
     # A request the service denied is a request all the same: the edge says "requested", whatever the answer was.
     with tenant_a.conn() as c:
         denied = rows(c, """SELECT x.id FROM ai_destinations x WHERE x.external_id = 'recipient-unknown'""")[0]["id"]
     assert f"AiDestination:{denied}" in {e["dst_key"] for e in by_rel["REQUESTED_DESTINATION"]}
     # A second decision for the same pair queues nothing; the first for a new pair does.
     with tenant_a.conn() as c:
-        c.exec_driver_sql("UPDATE outbox SET processed_at = now() WHERE topic = 'graph.project' AND processed_at IS NULL")
+        c.exec_driver_sql("UPDATE outbox SET status = 'done', processed_at = now() WHERE topic = 'graph.project' AND processed_at IS NULL")
     waiting = "SELECT count(*) FROM outbox WHERE topic = 'graph.project' AND processed_at IS NULL"
     with tenant_a.conn() as c:
-        known_before = scalar(c, "SELECT 1 FROM ai_decisions WHERE agent_id = :a AND destination_ref = 'broker-known' LIMIT 1", a=agent["id"])
+        # A destination of the inventory that this agent never asked about (the seed's requests cover the others).
+        c.exec_driver_sql("""INSERT INTO ai_destinations (tenant_id, external_id, name, kind, status, max_classification, data_label)
+                             SELECT tenant_id, 'broker-fresh', 'Fresh broker mailbox (synthetic)', kind, status, max_classification, data_label
+                             FROM ai_destinations WHERE external_id = 'broker-known'""")
+        known_before = scalar(c, "SELECT 1 FROM ai_decisions WHERE agent_id = :a AND destination_ref = 'broker-fresh' LIMIT 1", a=agent["id"])
     with tenant_a.conn() as c:
         service.evaluate(c, tenant_a.id, None, "SHADOW", ProposalIn.model_validate(
             {**next(b for _, b, _ in demo.proposals() if b["request_id"] == "req-1"), "request_id": "req-again-1"}))
         assert scalar(c, waiting) == 0
         # A destination this agent never asked about before: the first request for the pair queues one projection.
         service.evaluate(c, tenant_a.id, None, "SHADOW", ProposalIn.model_validate(
-            {**next(b for _, b, _ in demo.proposals() if b["request_id"] == "req-1"), "request_id": "req-new-pair", "destination_ref": "broker-known"}))
-        assert scalar(c, waiting) == (0 if known_before else 1)
+            {**next(b for _, b, _ in demo.proposals() if b["request_id"] == "req-1"), "request_id": "req-new-pair", "destination_ref": "broker-fresh"}))
+        assert not known_before and scalar(c, waiting) == 1
+    with tenant_a.conn() as c:
+        c.exec_driver_sql("UPDATE outbox SET status = 'done', processed_at = now() WHERE topic = 'graph.project' AND processed_at IS NULL")
+        # A tool version and a destination the inventory does not hold can become no edge, so they queue nothing,
+        # however many new names an agent sends.
+        for n in range(3):
+            service.evaluate(c, tenant_a.id, None, "SHADOW", ProposalIn.model_validate(
+                {**next(b for _, b, _ in demo.proposals() if b["request_id"] == "req-1"), "request_id": f"req-unknown-{n}",
+                 "tool_version": f"9.9.{n}", "destination_ref": f"nowhere-{n}"}))
+        assert scalar(c, waiting) == 0
     # Withdrawing the link removes the resource from the graph.
     with tenant_a.conn() as c:
         link = str(scalar(c, "SELECT id FROM ai_cloud_links WHERE withdrawn_at IS NULL"))

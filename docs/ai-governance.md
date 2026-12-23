@@ -208,7 +208,21 @@ Owner decision of 2026-12-22: an agent runtime can ask for a decision with its o
   after a review was approved) the runtime signs the request again with the current time.
 - The answer is the decision only: outcome, reason codes, obligations, validity, the local effect and, for a review,
   its id and state. The stored facts and any alert are not sent to a machine.
-- A review asked for by a runtime has the credential as its requester, so any reviewer may decide it.
+- A review asked for by a runtime has the credential as its requester. Any reviewer may decide it except the person
+  who registered that credential: whoever holds the key could have signed the request, so that person would be
+  approving their own request.
+
+Known limits of the signed decision route, left as they are:
+- A request id names one request for the whole tenant, for people and runtimes alike. A runtime that uses another
+  agent's ids first makes that agent's later requests with those ids answer 409, and the 409 shows that an id was used.
+- A signed request that ended in an error before a decision was stored (the facts could not be read) can be sent again
+  by anyone who captured it, until its stated time is older than the window.
+- Both signed routes share one rate limit per calling address. Behind a reverse proxy that is one limit for every
+  collector and runtime, so a busy or hostile caller can crowd out the others.
+- The credential names its agent by the agent's reference text, so an agent removed and imported again under the same
+  reference is the same agent to the credential.
+- After a downgrade below migration 0033 and a second upgrade, a runtime credential registered before has lost its
+  agent and can ask nothing; register a new one. The older code cannot list such a credential.
 
 What this does not give. A signature shows that the request was signed with the registered key. It does not show that
 the runtime is the agent it names, that it reported its model version or manifest truthfully, or that it will respect
@@ -608,8 +622,8 @@ tests does not establish production readiness.
 ## AI inventory in the graph and the RDF view
 
 Agents, tools, destinations and delegations are projected into the graph and mapped to the draft `ai` ontology
-module (`ontologies/ai/ai.ttl`). By owner decision of 2026-12-22 the graph (`projection-3.5`) and the RDF view
-(`semantic-mapping-1.4`, module version 1.1.0) also hold components, document records, linked cloud resources and
+module (`ontologies/ai/ai.ttl`). By owner decision of 2026-12-22 the graph (`projection-3.6`) and the RDF view
+(`semantic-mapping-1.5`, module version 1.1.0) also hold components, document records, linked cloud resources and
 the "requested" edges described below.
 
 | Edge | From, to | Meaning |
@@ -635,11 +649,16 @@ asked this service for a decision about that tool version or destination at leas
 denied request gives the edge too. It does not say the tool was called or that anything was sent, and an agent that
 does not ask leaves no edge, so a missing edge is not "unused". The edge carries the time of the first request and
 no count, so it changes only when a pair is requested for the first time; that first request queues a projection.
+A request that names a tool version or destination the inventory does not hold gives no edge and queues nothing.
+Two gaps: a decision stored before its agent was in the inventory is not counted (the edge then dates from the next
+request), and a first request made while another projection is being read can be missed until the next projection.
 
 Nodes carry identifiers, versions, states, labels and limits only: no purpose, task, prompt, manifest or component
 digest, supplier, license, provenance text, source reference, account, owner tag or model field, and no document
-content. A cloud resource is a node only while a person's link to an agent stands; the rest of a listing stays in
-the inventory view. Runs, events, decisions, retrieval checks and memory are not nodes. A decision never reads the
+content. A component's approval state reads `approval_outdated` once its stated digest is no longer the approved one,
+as in the API. A cloud resource is a node only while a person's link to an agent stands; the rest of a listing stays in
+the inventory view. Such a node is named by its type and the last segment of its identifier, because the full
+identifier holds the account, subscription or project. Runs, events, decisions, retrieval checks and memory are not nodes. A decision never reads the
 graph; it reads PostgreSQL, so a late projection cannot grant anything. Changes to these records queue a
 whole-tenant projection.
 

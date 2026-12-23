@@ -324,13 +324,17 @@ def _alert(conn: Connection, tenant_id: str, agent: dict[str, Any], p: ProposalI
 
 
 def _first_request(conn: Connection, agent_id: Any, p: ProposalIn, decision_id: str) -> bool:
-    """Whether the decision just stored is the first for its agent and tool version, or for its agent and destination."""
-    if not scalar(conn, """SELECT 1 FROM ai_decisions WHERE agent_id = :a AND tool_ref = :t AND tool_version = :v AND id <> :i LIMIT 1""",
-                  a=agent_id, t=p.tool_ref, v=p.tool_version, i=decision_id):
+    """Whether the decision just stored is the first for its agent and a tool version, or a destination, of the inventory."""
+    # Only a pair the inventory holds can become an edge. A request that names something unknown changes nothing in the
+    # graph, so it must not queue a projection: otherwise any new string from an agent would re-project the tenant.
+    if (scalar(conn, "SELECT 1 FROM ai_tools WHERE external_id = :t AND tool_version = :v", t=p.tool_ref, v=p.tool_version)
+            and not scalar(conn, "SELECT 1 FROM ai_decisions WHERE agent_id = :a AND tool_ref = :t AND tool_version = :v AND id <> :i LIMIT 1",
+                           a=agent_id, t=p.tool_ref, v=p.tool_version, i=decision_id)):
         return True
-    return bool(p.destination_ref) and not scalar(
-        conn, "SELECT 1 FROM ai_decisions WHERE agent_id = :a AND destination_ref = :d AND id <> :i LIMIT 1",
-        a=agent_id, d=p.destination_ref, i=decision_id)
+    return bool(p.destination_ref
+                and scalar(conn, "SELECT 1 FROM ai_destinations WHERE external_id = :d", d=p.destination_ref)
+                and not scalar(conn, "SELECT 1 FROM ai_decisions WHERE agent_id = :a AND destination_ref = :d AND id <> :i LIMIT 1",
+                               a=agent_id, d=p.destination_ref, i=decision_id))
 
 
 def evaluate(conn: Connection, tenant_id: str, actor_id: str | None, mode: str, p: ProposalIn,
@@ -390,8 +394,8 @@ def evaluate(conn: Connection, tenant_id: str, actor_id: str | None, mode: str, 
         # pair is asked about for the first time; the decision above did not read the graph and does not wait for it.
         enqueue_projection(conn, tenant_id)
     review = None
-    # A review asked for by a machine carries the credential's id as its requester. No person has that id, so any
-    # reviewer may decide it; a person's own request still cannot be decided by that person.
+    # A review asked for by a machine carries the credential's id as its requester. Any reviewer may decide it except
+    # the person who registered that credential (decide_review); a person's own request cannot be decided by that person.
     if outcome == "REQUIRE_REVIEW" and requester:
         review = one(conn, """INSERT INTO ai_reviews (tenant_id, decision_id, request_digest, policy_version, requested_by, expires_at)
                               VALUES (:t, :d, :dg, :pv, :by, :x) RETURNING id, status, expires_at, version""",
@@ -420,6 +424,10 @@ def decide_review(conn: Connection, tenant_id: str, reviewer_id: str, review_id:
         raise AiError(404, "not_found", "Review not found.")
     if str(r["requested_by"]) == str(reviewer_id):
         raise AiError(403, "self_review", "The person who submitted a request cannot review it.")
+    # A runtime's request carries its credential as the requester. Whoever registered that key could have signed the
+    # request themselves, so that person is not a second person for it.
+    if scalar(conn, "SELECT 1 FROM machine_credentials WHERE id = :i AND created_by = CAST(:u AS uuid)", i=r["requested_by"], u=str(reviewer_id)):
+        raise AiError(403, "self_review", "The person who registered the key that signed a request cannot review it.")
     if r["status"] != "pending":
         raise AiError(409, "already_decided", "This review was already decided.")
     if r["version"] != body.expected_version:

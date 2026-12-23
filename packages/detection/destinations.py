@@ -37,24 +37,42 @@ def networks(items: list[str], what: str, required: bool) -> list[Any]:
         raise RangeInputError(f"at least one {what} range is needed")
     if len(items) > MAX_NETWORKS:
         raise RangeInputError(f"more than {MAX_NETWORKS} {what} ranges")
+    if any("%" in str(i) for i in items):
+        raise RangeInputError(f"a {what} range names an interface zone (%); a zone belongs to one host and matches no record")
     try:
-        return [ipaddress.ip_network(str(i).strip(), strict=False) for i in items]
+        nets = [ipaddress.ip_network(str(i).strip(), strict=False) for i in items]
     except ValueError:
         raise RangeInputError(f"a {what} range is not an address or a network in CIDR form") from None
+    for n in nets:
+        # Each of these would be stored and shown as a working setting while it can never decide what it seems to.
+        if n.prefixlen == 0:
+            raise RangeInputError(f"a {what} range covers every address; with it the rule could decide nothing")
+        if n.version == 6 and (n.network_address.ipv4_mapped is not None or n.subnet_of(NAT64)):
+            raise RangeInputError(f"a {what} range is an IPv4 range written inside IPv6; write it as the IPv4 range")
+    return nets
+
+
+NAT64 = ipaddress.ip_network("64:ff9b::/96")          # RFC 6052: an IPv4 address reached from an IPv6-only network
+THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")      # RFC 1122: "this network", never a destination outside
 
 
 def address(value: Any) -> Any:
     try:
-        addr = ipaddress.ip_address(str(value).strip())
+        # A zone (fe80::1%eth0) names an interface of the sensor's host, not another address.
+        addr = ipaddress.ip_address(str(value).strip().split("%", 1)[0])
     except ValueError:
         return None
+    if addr.version == 6 and addr in NAT64:
+        return ipaddress.ip_address(int(addr) & 0xFFFFFFFF)
     # An IPv4 address written inside IPv6 (::ffff:10.0.0.5) is that IPv4 address.
     return getattr(addr, "ipv4_mapped", None) or addr
 
 
 def not_routable(addr: Any) -> bool:
-    """Multicast, loopback, link-local, unspecified and reserved (which holds broadcast): not a destination outside."""
-    return addr.is_multicast or addr.is_loopback or addr.is_link_local or addr.is_unspecified or addr.is_reserved
+    """Multicast, loopback, link-local, unspecified, "this network" and reserved (which holds broadcast): not a
+    destination outside."""
+    return (addr.is_multicast or addr.is_loopback or addr.is_link_local or addr.is_unspecified or addr.is_reserved
+            or (addr.version == 4 and addr in THIS_NETWORK))
 
 
 def within(addr: Any, nets: list[Any]) -> bool:
@@ -84,16 +102,24 @@ def classify(source: str, attrs: dict[str, Any] | None, inside: list[Any], liste
 # ---- the tenant's settings for the shipped rule ------------------------------------------------------------------
 NOT_CONFIGURED = ("No internal range is set for this tenant, so the rule decides nothing and raises nothing. "
                   "That is not a clean result: no record is being judged.")
-SETTINGS_NOTE = ("The rule judges sensor records imported after a change; records already stored are not judged again "
-                 "and alerts already raised stay. The replay under detection candidates shows what other ranges would give "
-                 "on stored records, without storing them.")
+UNUSABLE = ("The stored settings cannot be read as networks, so the rule decides nothing and raises nothing until they are "
+            "stored again. That is not a clean result: no record is being judged.")
+SETTINGS_NOTE = ("A record is judged once, when detection runs for its import (normally seconds after the import), with the "
+                 "settings stored at that moment. Records already judged are not judged again and alerts already raised stay. "
+                 "The replay under detection candidates shows what other ranges would give on stored records, without storing them.")
 
 
 def get_settings(conn: Connection) -> dict[str, Any]:
     """The connection's tenant's ranges and list, as stored. ``configured`` is false until an internal range is set."""
     row = one(conn, "SELECT internal_ranges, allowed_destinations, updated_at, updated_by, version FROM destination_rule_settings") or {}
     internal, allowed = list(row.get("internal_ranges") or []), list(row.get("allowed_destinations") or [])
-    return {"internal_ranges": internal, "allowed_destinations": allowed, "configured": bool(internal),
+    try:
+        networks(internal, "internal", False), networks(allowed, "listed", False)
+        usable = True
+    except RangeInputError:           # a stored value this module did not write (a restore, a manual change)
+        usable = False
+    return {"internal_ranges": internal, "allowed_destinations": allowed, "configured": bool(internal) and usable, "usable": usable,
+           
             "updated_at": row.get("updated_at"), "updated_by": row.get("updated_by"), "version": row.get("version", 0)}
 
 

@@ -275,7 +275,8 @@ def accept_decision(conn: Connection, signed: Signed, body: bytes, mode: str) ->
     decision = authorize(MACHINE_ROLES[cred["kind"]], DECISION_PERMISSION)
     if cred["revoked_at"] is not None or not decision.allow:
         why = "credential revoked" if cred["revoked_at"] is not None else decision.reason
-        if _note_revoked(f"decision:{credential_id}"):
+        # Revoked and wrong-kind uses are throttled apart, so a revocation within the hour is still recorded.
+        if _note_revoked(f"decision:{'revoked' if cred['revoked_at'] is not None else 'kind'}:{credential_id}"):
             audit(conn, tenant_id=tenant_id, actor_id=credential_id, action=DECISION_PERMISSION, object_type="machine_credential",
                   object_id=credential_id, decision="deny", policy_version=POLICY_VERSION,
                   reason=f"{why}; further uses within {int(REVOKED_NOTE_SECONDS // 60)} minutes are counted, not recorded")

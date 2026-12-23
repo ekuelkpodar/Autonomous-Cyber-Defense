@@ -1162,3 +1162,39 @@ Known and left:
 - A projection after a first request is a whole-tenant run; a tenant whose agents keep asking about new pairs queues
   one each time.
 - The example file `ontologies/examples/valid.ttl` was extended by hand for the new kinds.
+
+## 69. Reviews of the three features of 2026-12-22, and what they changed (2026-12-23)
+
+Three independent read-only reviews: the shipped destination rule, the agent runtime credential, the widened graph.
+
+Fixed, each with a test:
+- Agent runtime credential: a tenant administrator could register a key, sign a request with it and approve the review
+  it caused, alone. `decide_review` now refuses the person who registered the signing credential.
+- Graph and RDF: a linked cloud resource was named by its full identifier, which holds the account, subscription or
+  project. Both now show its type and last segment (`packages/aigov/projected.py`); `projection-3.6`,
+  `semantic-mapping-1.5`.
+- Graph and RDF: a component whose digest changed after approval still read "approved". Both now read
+  `approval_outdated`, derived as the API derives it; no digest is shown.
+- A first request queued a whole-tenant projection for any new tool version or destination text, also one the
+  inventory does not hold. It now queues only for a pair that can become an edge.
+- The requested-edge queries are driven from the decisions instead of every agent and tool pair.
+- The earlier test of "the first request queues a projection" never ran that path; it does now.
+- Destination rule, version 2: a NAT64 destination is judged as its IPv4 address; `0.0.0.0/8` is not a destination
+  outside; an interface zone is dropped from an address.
+- Destination settings: a range covering every address, an IPv4 range written inside IPv6 and a zoned range are refused.
+  Stored settings that cannot be read stop this rule only, shown as "unusable", instead of failing the import's detection.
+- The settings note said a change applies to records imported afterwards; a record is judged when detection runs, and
+  the note, the runbook and the console now say that.
+- Console: after a refused save the stored settings are read again, so a version conflict can be retried.
+- `expected_version: true` was accepted as 1.
+- The document shape required a classification, which a document record may lack.
+- Migration 0033 could not be applied a second time after a downgrade with a runtime credential present.
+- A revoked runtime key used within an hour of a wrong-kind refusal left no revoked entry.
+
+Found and left, because each is a choice and not a defect (listed for the owner):
+- Suppressing one alert of the destination rule suppresses the rule for the asset, every destination; every suppressed
+  record writes its own audit entry. That is how suppression works for every rule.
+- Request ids are tenant-wide; a signed request that failed before a decision can be replayed inside the window; the
+  signed routes share a rate limit per address; reason codes tell a runtime whether a named record exists.
+- A decision stored before its agent was imported gives no requested edge; a first-request projection can be missed
+  when it coincides with a running one.

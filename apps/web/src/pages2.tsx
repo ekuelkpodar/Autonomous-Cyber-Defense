@@ -187,10 +187,14 @@ function DestinationRuleSettings({ can }: { can: boolean }) {
           ev.preventDefault();
           const fd = new FormData(ev.currentTarget);
           const body = { internal_ranges: list(fd.get("internal")), allowed_destinations: list(fd.get("allowed")), expected_version: d.version };
-          act.run(async () => { await api("/detection-rules/unlisted-destination/settings", { method: "PUT", body }); q.reload(); return "Settings stored. They apply to sensor records imported from now on."; });
+          act.run(async () => {
+            // On a refusal the stored settings are read again, so a conflict shows what is stored and the next attempt uses its version.
+            try { await api("/detection-rules/unlisted-destination/settings", { method: "PUT", body }); } finally { q.reload(); }
+            return "Settings stored. They apply to sensor records judged from now on.";
+          });
         };
         return (<>
-          <p><strong>Rule unlisted-destination:</strong> <span className="tag">{d.configured ? "Configured: raises alerts" : "Not configured: raises nothing"}</span></p>
+          <p><strong>Rule unlisted-destination:</strong> <span className="tag">{d.configured ? "Configured: raises alerts" : d.usable === false ? "Stored settings unusable: raises nothing" : "Not configured: raises nothing"}</span></p>
           {d.state_note && <p className="small">{d.state_note}</p>}
           <KV items={[["Internal ranges", d.internal_ranges.join(", ") || "None set"], ["Allowed destinations", d.allowed_destinations.join(", ") || "None set"],
             ["Last changed", d.updated_at ? when(d.updated_at) : "Never"]]} />
