@@ -75,7 +75,8 @@ FRAMEWORKS: tuple[dict[str, Any], ...] = (
                      "are reproduced with attribution to MITRE ATLAS.",
      # Tactics and techniques both come from the derived file, so a name here cannot drift from it.
      "items": tuple((t["id"], t["name"]) for t in _ATLAS["tactics"]) + _ATLAS_TECHNIQUES,
-     "gaps": f"Identifiers and names of the sixteen tactics and {len(_ATLAS_TECHNIQUES)} techniques and sub-techniques, derived from the "
+     "gaps": f"Identifiers and names of the {len(_ATLAS['tactics'])} tactics and {len(_ATLAS_TECHNIQUES)} techniques and "
+             "sub-techniques, derived from the "
              "publisher's data file (see fixtures/public/atlas/SNAPSHOT.json). Descriptions, mitigations and case studies are not "
              "loaded. The file read says it is deprecated and no longer updated, so a newer release may differ. No AI event or "
              "alert is mapped to a technique: the links below relate a rule to a technique by the maintainers' reading only."},

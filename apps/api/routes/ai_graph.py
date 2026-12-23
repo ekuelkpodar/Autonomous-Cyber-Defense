@@ -100,7 +100,8 @@ def run_specialist(specialist_id: str, body: dict, ctx: Ctx = Depends(get_ctx, s
 
 @router.get("/ai/frameworks")
 def list_frameworks(ctx: Ctx = Depends(get_ctx, scope="function")):
-    """Published frameworks by identifier, and the maintainers' proposed links from AI rules. None is reviewed."""
+    """Published frameworks by identifier, and the maintainers' proposed links from AI rules, each with the latest
+    review a person recorded for this catalog version, if any."""
     ctx.require("tenant.read")
     return plain(frameworks.catalog(frameworks.latest_reviews(ctx.conn)))
 

@@ -33,14 +33,18 @@ def related(conn: Connection, alert_id: str) -> dict[str, Any] | None:
                          FROM alerts a WHERE a.id = CAST(:i AS uuid) AND a.rule_id LIKE 'ai-%'""", i=_uuid(alert_id))
     if alert is None:
         return None
-    named = [u for u in (_uuid(x) for x in alert["evidence"].get("decision_ids", [])) if u]
+    stated = list(alert["evidence"].get("decision_ids", []))
+    named = [u for u in (_uuid(x) for x in stated) if u]
     ids = named[:NAMED]
-    # Every list below is cut at a limit. A list that was cut is named here, so the oldest hundred are never read as all.
-    cut = ["decisions named by the alert"] if len(named) > NAMED else []
+    # Every list below is cut at a limit. A list that was cut is named here with its limit, so the oldest hundred are
+    # never read as all there is.
+    cut = [f"decisions named by the alert (first {NAMED})"] if len(named) > NAMED else []
+    if len(named) < len(stated):
+        cut.append(f"decisions named by the alert ({len(stated) - len(named)} named by something that is not an id)")
 
     def capped(found: list[dict[str, Any]], what: str) -> list[dict[str, Any]]:
         if len(found) > LIMIT:
-            cut.append(what)
+            cut.append(f"{what} (first {LIMIT})")
         return found[:LIMIT]
 
     own = rows(conn, """SELECT id, request_id, run_ref, agent_ref, action, resource_ref, destination_ref, outcome, reason_codes->>0 AS reason,
@@ -50,6 +54,8 @@ def related(conn: Connection, alert_id: str) -> dict[str, Any] | None:
     runs = sorted({d["run_ref"] for d in own if d["run_ref"]})
     agents = sorted({d["agent_ref"] for d in own})
     items: list[dict[str, Any]] = []
+    # A run id is whatever the runtime reported. A decision of the same run is joined as exact only for the alert's own
+    # agents: another agent that reported the same run id is not the same run.
 
     def add(kind: str, join: str, strength: str, at: Any, ref: str, text: str, **more: Any) -> None:
         items.append({"kind": kind, "join": join, "strength": strength, "at": at, "ref": ref, "text": text, **more})
@@ -63,8 +69,9 @@ def related(conn: Connection, alert_id: str) -> dict[str, Any] | None:
         add("event", "same_request", "exact", e["occurred_at"], e["event_id"], f"{e['event_type']}, as reported by {e['source_id']}",
             request_id=e["request_id"])
     for d in capped(rows(conn, """SELECT id, request_id, action, outcome, reason_codes->>0 AS reason, mode, decided_at FROM ai_decisions
-                           WHERE run_ref = ANY(:runs) AND NOT (id = ANY(CAST(:ids AS uuid[]))) ORDER BY decided_at, id LIMIT :n""",
-                  runs=runs, ids=ids, n=LIMIT + 1), "decisions of the same run"):
+                           WHERE run_ref = ANY(:runs) AND agent_ref = ANY(:a) AND NOT (id = ANY(CAST(:ids AS uuid[])))
+                           ORDER BY decided_at, id LIMIT :n""",
+                  runs=runs, a=agents, ids=ids, n=LIMIT + 1), "decisions of the same run"):
         add("decision", "same_run", "exact", d["decided_at"], str(d["id"]),
             f"{service.WORDING[(d['mode'], d['outcome'])]}: {d['action']} ({d['reason']})", request_id=d["request_id"],
             counterevidence=d["outcome"] == "ALLOW")
@@ -93,6 +100,8 @@ def related(conn: Connection, alert_id: str) -> dict[str, Any] | None:
     for run in runs:
         view = service.run_view(conn, run)
         gaps += [{"run": run, **g} for g in (view["gaps"] if view else [])]
+        if view and view.get("truncated"):
+            cut.append(f"records of run {run} read for its unresolved items (the run's view is cut at its own limit)")
     items.sort(key=lambda i: (i["strength"] != "exact", i["at"]))
     return {"alert": {k: alert[k] for k in ("id", "rule_id", "title", "severity", "incident_id")}, "runs": runs, "requests": requests,
             "related": items, "complete": None if cut else True, "cut_short": cut, "limit": LIMIT,

@@ -33,7 +33,8 @@ def compare(conn: Connection, delegation_id: str) -> dict[str, Any] | None:
     if grant is None:
         return None
     recent = rows(conn, """SELECT delegation_ref, action, tool_ref, resource_ref, destination_ref, outcome, mode, decided_at
-                           FROM (SELECT * FROM ai_decisions WHERE created_at >= now() - make_interval(days => :d)
+                           FROM (SELECT delegation_ref, action, tool_ref, resource_ref, destination_ref, outcome, mode, decided_at
+                                 FROM ai_decisions WHERE created_at >= now() - make_interval(days => :d)
                                  ORDER BY created_at DESC, id DESC LIMIT :cap) newest""", d=WINDOW_DAYS, cap=DECISION_CAP + 1)
     capped = len(recent) > DECISION_CAP
     mine = [r for r in recent[:DECISION_CAP] if r["delegation_ref"] == grant["external_id"]]
@@ -46,7 +47,8 @@ def compare(conn: Connection, delegation_id: str) -> dict[str, Any] | None:
                 continue
             c = seen.setdefault(value, {"requests": 0, "allowed": 0, "denied": 0, "held": 0, "last_request_at": None})
             c["requests"] += 1
-            c[_OUTCOMES.get(r["outcome"], "denied")] += 1
+            if r["outcome"] in _OUTCOMES:             # an outcome this view does not know is a request, and nothing more
+                c[_OUTCOMES[r["outcome"]]] += 1
             if c["last_request_at"] is None or r["decided_at"] > c["last_request_at"]:
                 c["last_request_at"] = r["decided_at"]
         granted = sorted(set(grant[granted_key]))

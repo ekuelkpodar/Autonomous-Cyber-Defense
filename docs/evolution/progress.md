@@ -1223,6 +1223,13 @@ The one area no independent review had covered. Fixed, each with a test:
 Left as it is, for the owner:
 - The energy and water exercises pass fixed roles to the plan service. No route runs an exercise, so nobody can use
   that today; it would matter if exercises were ever exposed.
-- Two agents that reuse one run id are joined as "exact" in related records.
-- The granted-against-requested view reads whole decision rows up to its cap.
+- Events of a run are joined by the run id alone; an event record names no agent, so two runtimes that report one run
+  id cannot be told apart there. (Decisions of the same run are joined only for the alert's own agents, fixed after
+  the first pass, and the granted-against-requested view now reads only the columns it uses.)
 - Records an exercise leaves (plans, a pending review, decisions) carry "synthetic" in their text, not in a label column.
+
+A check of these fixes found the first one still wrong: every refused review attempt (the author's own, a wrong role,
+an expired plan) leaves a row with the digest the caller sent, so the export read "reviewed" after an attempt that was
+refused. Only an accepted approval or rejection counts now. Also from that check: the export's digest covers its
+contract and version; a related-records answer is not "complete" when a run's own view was cut, and each cut list
+states its own limit; an address with sign-in details or invisible characters is rejected.

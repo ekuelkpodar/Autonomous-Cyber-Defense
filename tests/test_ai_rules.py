@@ -174,6 +174,9 @@ def test_related_records_keep_exact_and_inferred_joins_apart_and_add_nothing_to_
         # A denial by the same agent in another run, minutes later: a lead, not a link.
         body = {**next(b for _, b, _ in demo.proposals() if b["request_id"] == "req-4"), "request_id": "req-elsewhere", "run_id": "run-99"}
         service.evaluate(c, tenant_a.id, None, "LOCAL_ENFORCE", ProposalIn.model_validate(body))
+        # Another agent that reports the same run id: a run id is the runtime's word, so this is not the same run.
+        service.evaluate(c, tenant_a.id, None, "LOCAL_ENFORCE", ProposalIn.model_validate(
+            {**body, "request_id": "req-other-agent", "run_id": "run-42", "agent_ref": "some-other-agent"}))
         alert = scalar(c, "SELECT id FROM alerts WHERE rule_id = 'ai-04-restricted-data-unapproved-destination'")
         before = scalar(c, "SELECT count(*) FROM incident_alerts")
     out = tenant_a.get(f"/ai/alerts/{alert}/related", role="viewer").json()
@@ -183,6 +186,7 @@ def test_related_records_keep_exact_and_inferred_joins_apart_and_add_nothing_to_
     same_request = [r["text"] for r in rel if r["join"] == "same_request"]
     assert len(same_request) == 2 and any("tool.result_observed" in t for t in same_request)          # the request and the sensor's report
     assert all(r["strength"] == "exact" for r in rel if r["join"] in ("named_by_the_alert", "same_request", "same_run"))
+    assert "req-other-agent" not in {r.get("request_id") for r in rel}
     inferred = [r for r in rel if r["strength"] == "inferred"]
     assert [r["request_id"] for r in inferred] == ["req-elsewhere"] and inferred[0]["join"] == "same_agent_within_an_hour"
     assert rel.index(inferred[0]) == len(rel) - 1                                                     # exact joins are listed first
@@ -203,7 +207,8 @@ def test_related_records_keep_exact_and_inferred_joins_apart_and_add_nothing_to_
             cut = correlate.related(c, alert)
     finally:
         correlate.LIMIT, correlate.NAMED = monkey
-    assert cut["complete"] is None and cut["cut_short"] and cut["limit"] == 1 and len(cut["related"]) < len(rel)
+    assert cut["complete"] is None and cut["limit"] == 1 and len(cut["related"]) < len(rel)
+    assert all(x.endswith("(first 1)") for x in cut["cut_short"]) and cut["cut_short"]
 
 
 def test_what_cannot_be_compared_is_insufficient_evidence_and_a_cut_off_window_is_never_no_finding(tenant_a, monkeypatch):

@@ -27,7 +27,8 @@ MAX_RECORDS = 1000
 Evidence = Literal["declared", "observed", "inferred", "simulated"]
 Ref = str
 # An https address on one line, of a length a record can keep.
-Url = Annotated[str, StringConstraints(pattern=r"^https://[^\s]{1,490}$", max_length=500)]
+# Visible ASCII only, and no "@" before the path: an address with sign-in details in it is not a reference to keep.
+Url = Annotated[str, StringConstraints(pattern=r"^https://[!-.0-?A-~]+(/[!-~]*)?$", max_length=500)]
 
 
 class _Rec(Strict):
@@ -187,17 +188,22 @@ def export_proposal(conn: Connection, tenant_slug: str, plan_id: str) -> dict[st
         UUID(str(plan_id))
     except ValueError:
         raise AiError(404, "not_found", "Plan not found.") from None
-    # "Reviewed" means that a person recorded a review of the plan as it stands (the digest it has now). A plan that was
-    # only simulated carries a digest too, waiting for its review; that is not a review.
+    # "Reviewed" means that a person's review of the plan as it stands (the digest it has now) was accepted and decided
+    # it, either way. A plan that was only simulated carries a digest too, waiting for its review; that is not a review.
+    # Neither is an attempt that was refused (the author's own, a wrong role, an expired plan): plan_reviews keeps a row
+    # for each of those as well, with the digest the caller sent.
     p = one(conn, """SELECT p.id, p.state, p.action_type, p.rationale, p.policy_version, p.policy_decision, p.simulation_summary,
-                            EXISTS (SELECT 1 FROM plan_reviews r WHERE r.plan_id = p.id AND r.digest = p.approval_digest) AS reviewed,
+                            EXISTS (SELECT 1 FROM plan_reviews r WHERE r.plan_id = p.id AND r.digest = p.approval_digest
+                                    AND r.outcome IN ('approved', 'rejected')) AS reviewed,
                             (SELECT coalesce(jsonb_agg(a.external_id ORDER BY a.external_id), '[]'::jsonb) FROM assets a
                              WHERE a.id::text IN (SELECT jsonb_array_elements_text(p.target_asset_ids))) AS targets
                      FROM action_plans p WHERE p.id = CAST(:i AS uuid)""", i=str(plan_id))
     if p is None:
         raise AiError(404, "not_found", "Plan not found.")
     simulated = bool(p["simulation_summary"])
-    body = {"tenant_ref": tenant_slug, "plan_id": str(p["id"]), "plan_state": p["state"], "action_type": p["action_type"],
+    # The digest covers the contract and its version: the same plan under another version is another document.
+    body = {"contract": "aegis-t2a-proposal", "contract_version": PROPOSAL_VERSION, "tenant_ref": tenant_slug,
+            "plan_id": str(p["id"]), "plan_state": p["state"], "action_type": p["action_type"],
             "target_asset_refs": list(p["targets"]), "rationale_sha256": sha256_json(p["rationale"]),
             "policy_version": p["policy_version"], "policy_allowed": (p["policy_decision"] or {}).get("allowed"),
             "simulation": "simulated" if simulated else "not_simulated",

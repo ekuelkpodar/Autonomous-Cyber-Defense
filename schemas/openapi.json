@@ -4873,7 +4873,7 @@
   },
   "/api/v1/ai/frameworks": {
    "get": {
-    "description": "Published frameworks by identifier, and the maintainers' proposed links from AI rules. None is reviewed.",
+    "description": "Published frameworks by identifier, and the maintainers' proposed links from AI rules, each with the latest\nreview a person recorded for this catalog version, if any.",
     "operationId": "list_frameworks_api_v1_ai_frameworks_get",
     "responses": {
      "200": {

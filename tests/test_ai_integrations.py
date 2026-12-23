@@ -69,8 +69,12 @@ def test_a_key_is_compared_as_a_value_and_what_a_record_could_not_keep_is_reject
            "source_version": "1"}
     out = integrations.read({**env, "contract": "regulatory-graph-obligations", "records": [
         {**reg, "source_url": "https://example.invalid/a"}, {**reg, "obligation_ref": "FIXTURE-2", "source_url": "https://example.invalid/a\nX: y"},
-        {**reg, "obligation_ref": "FIXTURE-3", "source_url": "https://" + "a" * 600}]}, "t")
-    assert len(out["accepted"]) == 1 and [r["reason"].split(":")[0] for r in out["rejected"]] == ["source_url", "source_url"]
+        {**reg, "obligation_ref": "FIXTURE-3", "source_url": "https://" + "a" * 600},
+        {**reg, "obligation_ref": "FIXTURE-4", "source_url": "https://user:secret@example.invalid/a"},
+        {**reg, "obligation_ref": "FIXTURE-5", "source_url": "https://example.invalid/\u200b"},
+        {**reg, "obligation_ref": "FIXTURE-6", "source_url": "https://" + "a" * 492}]}, "t")
+    assert [r["obligation_ref"] for r in out["accepted"]] == ["FIXTURE-1", "FIXTURE-6"]
+    assert [r["reason"].split(":")[0] for r in out["rejected"]] == ["source_url"] * 4
 
 
 @pytest.mark.parametrize("change,code", [
@@ -140,14 +144,21 @@ def test_an_exported_plan_is_reviewed_only_once_a_person_reviewed_it(tenant_a):
     new = {"action_type": "recommend_isolation_review", "target_asset_ids": [tenant_a.asset_id("demo-web-01")], "rationale": "Synthetic export review test.",
            "expected_outcome": "A ticket is drafted in simulation.", "rollback_description": "No external change is made; nothing to roll back.",
            "idempotency_key": "export-test-0002"}
-    plan = tenant_a.post("/plans", new).json()
-    plan = tenant_a.post(f"/plans/{plan['id']}/simulate").json()
+    plan = tenant_a.post("/plans", new, role="tenant_admin").json()            # an author who also holds the review permission
+    plan = tenant_a.post(f"/plans/{plan['id']}/simulate", role="tenant_admin").json()
     assert plan["state"] == "REVIEW_REQUIRED" and plan["approval_digest"]
     url = f"/ai/integrations/aegis-t2a/proposals/{plan['id']}"
     with enabled(tenant_a):
         # Simulated and waiting for its review: the plan carries a digest, and nobody has reviewed it.
         waiting = tenant_a.get(url).json()
         assert (waiting["simulation"], waiting["review"]) == ("simulated", "not_reviewed") and "No review of it is on record" in waiting["notice"]
+        # The author tries to review their own plan, with the right digest. The attempt is refused and kept on record;
+        # a refused attempt is not a review.
+        own = tenant_a.post(f"/plans/{plan['id']}/review", {"decision": "approve", "digest": plan["approval_digest"]}, role="tenant_admin")
+        with tenant_a.conn() as c:
+            assert scalar(c, "SELECT outcome FROM plan_reviews WHERE plan_id = CAST(:p AS uuid)", p=plan["id"]).startswith("refused")
+        assert own.status_code in (403, 409), own.text
+        assert tenant_a.get(url).json() == waiting
         r = tenant_a.post(f"/plans/{plan['id']}/review", {"decision": "approve", "digest": plan["approval_digest"]}, role="approver")
         assert r.status_code == 200, r.text
         done = tenant_a.get(url).json()
