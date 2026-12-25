@@ -287,6 +287,24 @@ try {
   await page.getByRole("button", { name: "Release legal hold" }).click();
   await page.getByText("Legal hold released. The retention periods apply again.").waitFor();
 
+  step("destination rule settings: stored by the administrator, an unusable range refused, then cleared again");
+  await nav("Alert triage");
+  const ruleSet = page.getByTestId("destination-settings");
+  await ruleSet.getByLabel(/Internal ranges to store/).fill("10.20.0.0/16");
+  await ruleSet.getByRole("button", { name: "Store settings" }).click();
+  await ruleSet.getByText("Settings stored. They apply to sensor records judged from now on.").waitFor();
+  await ruleSet.getByText("Configured: raises alerts").waitFor();
+  refusalExpected = true;
+  await ruleSet.getByLabel(/Internal ranges to store/).fill("64:ff9b::/96");
+  await ruleSet.getByRole("button", { name: "Store settings" }).click();
+  await ruleSet.getByText(/write the IPv4 range instead/).waitFor();
+  refusalExpected = false;
+  await ruleSet.getByText("Configured: raises alerts").waitFor();                    // the refused change stored nothing
+  await ruleSet.getByText("10.20.0.0/16").first().waitFor();
+  await ruleSet.getByLabel(/Internal ranges to store/).fill("");
+  await ruleSet.getByRole("button", { name: "Store settings" }).click();
+  await ruleSet.getByText("Not configured: raises nothing").waitFor();
+
   step("ontology explorer shows the vocabulary and validates this tenant's records");
   await signIn(cfg.a, "analyst");
   await nav("Ontology explorer");
@@ -430,6 +448,7 @@ try {
   await links.getByRole("button", { name: "Record link" }).click();
   await links.getByText(/Recorded as your statement/).waitFor();
   await links.getByText("Standing (declared, not observed)").waitFor();
+  await links.getByText(/In the graph as: /).first().waitFor();
   await shot("18-ai-cloud");
   await links.getByRole("button", { name: "Withdraw" }).click();
   await links.getByText(/^Withdrawn /).waitFor();
@@ -452,6 +471,7 @@ try {
   // Granted next to requested: an item asked for and never allowed is its own reading, and a request outside the grant is listed.
   await page.getByTestId("grant-item-load.read").getByText("Requested, allowed at least once").waitFor();
   await page.getByTestId("grant-item-message.send").getByText("Requested, never allowed").waitFor();
+  await page.getByRole("columnheader", { name: "No decision" }).first().waitFor();
   await page.getByTestId("grant-requests").getByText("payment.instruction_change").waitFor();
   await page.getByTestId("grant-requests").getByText("does not mean unused").waitFor();
   await shot("17-ai-grant-requests");

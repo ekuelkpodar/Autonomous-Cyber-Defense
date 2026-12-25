@@ -1,6 +1,6 @@
 """A delegation's limits next to the requests made under it here: counts of decision records, never a claim of use."""
 from packages.aigov import demo, grantuse
-from packages.core.db import scalar
+from packages.core.db import execute, scalar
 
 
 def _grant(tenant, ref="grant-01"):
@@ -53,3 +53,20 @@ def test_a_grant_nobody_asked_under_and_a_capped_read_are_said_plainly(tenant_a,
     capped = tenant_a.get(f"/ai/delegations/{_grant(tenant_a)}/requests").json()
     assert capped["capped"] is True and capped["complete"] is None and capped["decisions_examined"] == 3
     assert "Only the newest 3 decisions were examined" in capped["note"]
+
+
+def test_an_outcome_that_is_no_allow_deny_or_hold_is_counted_apart_and_never_as_a_denial(tenant_a):
+    tenant_a.seed()
+    did = _grant(tenant_a)
+    url = f"/ai/delegations/{did}/requests"
+    item = lambda: {x["value"]: x for x in tenant_a.get(url, role="viewer").json()["action"]["granted"]}["load.read"]  # noqa: E731
+    before = item()
+    cols = ("tenant_id, request_id, request_digest, run_ref, agent_id, agent_ref, tool_ref, tool_version, action, resource_ref, "
+            "destination_ref, delegation_ref, task_ref, reason_codes, facts, obligations, policy_version, mode, decided_at, expires_at")
+    with tenant_a.conn() as c:
+        # The schema allows a stored "could not be decided". Nothing writes one today, so the test stores one itself.
+        execute(c, f"""INSERT INTO ai_decisions (id, outcome, {cols}) SELECT gen_random_uuid(), 'UNAVAILABLE', {cols} FROM ai_decisions
+                       WHERE delegation_ref = 'grant-01' AND action = 'load.read' LIMIT 1""")
+    read = item()
+    assert before["no_decision"] == 0 and read["no_decision"] == 1 and read["requests"] == before["requests"] + 1
+    assert (read["allowed"], read["denied"], read["held"]) == (before["allowed"], before["denied"], before["held"])

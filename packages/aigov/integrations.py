@@ -29,7 +29,8 @@ Ref = str
 # An https address on one line, of a length a record can keep.
 # A host of letters, digits, dots and hyphens (or an IPv6 literal), an optional port, then visible ASCII. No "@" can
 # come before the path, so an address with sign-in details in it is refused; a host outside ASCII is written in its
-# ASCII form (xn--).
+# ASCII form (xn--). This checks the shape only: a port above 65535 or an impossible IPv6 literal still passes, and
+# nothing is ever fetched from the address.
 Url = Annotated[str, StringConstraints(pattern=r"^https://([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?([/?#][!-~]*)?$",
                                        max_length=500)]
 

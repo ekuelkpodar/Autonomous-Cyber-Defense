@@ -399,7 +399,8 @@ All twelve are tabs of the AI activity page and can be linked directly (`#/ai/co
 Granted against requested (`packages/aigov/grantuse.py`, `grant-requests-1.0`) reads the newest 10,000 decisions of the
 last 30 days in one bounded query and compares those made under one delegation with its limits as they are now. Each
 granted item is `requested_and_allowed`, `requested_never_allowed` or `not_requested_here`; requests that named
-something outside the grant are listed with what was answered. Above the cap the result is `complete: null` and says
+something outside the grant are listed with what was answered. A stored outcome that is none of allow, deny or held
+is counted as `no_decision`, never as a denial. Above the cap the result is `complete: null` and says
 the counts may be low. It writes nothing and feeds no rule, score or alert; it does not suggest narrowing a grant.
 
 ### Cloud listings

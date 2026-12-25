@@ -1246,4 +1246,9 @@ A second check, of those completing fixes, and a measurement (2026-12-25):
 - Export notice: "No accepted review of it is on record", since a refused attempt is on record.
 - Decision latency: the first-request check added with the wider graph ran inside the tenant's audit lock and slowed
   denied requests under concurrency on one tenant (about 13 to 16.7 ms median, four processes). It now runs before
-  the decision is stored, as one statement; measured level with the earlier version. See docs/ai-governance.md.
+  the decision is stored, as one statement; two alternating rounds showed no difference from the earlier version
+  that this measurement can show. See docs/ai-governance.md.
+
+An independent check of that commit found no defect. From it: a test now stores an outcome that is none of the three
+and checks its own count; the address comment says it checks shape only. The browser run now also stores, has refused
+and clears the destination rule's settings, and checks the graph label of a cloud link and the new column.
