@@ -32,7 +32,7 @@ def test_granted_items_are_shown_with_what_was_requested_and_what_this_service_a
     assert {x["value"] for x in out["destination"]["requested_outside_grant"]} == {"broker-new", "recipient-unknown"}
     for name in ("action", "tool", "resource", "destination"):
         for x in out[name]["granted"]:
-            assert x["requests"] == x["allowed"] + x["denied"] + x["held"]
+            assert x["requests"] == x["allowed"] + x["denied"] + x["held"] + x["no_decision"]
     # The wording keeps a request apart from use, and an allow in SHADOW apart from an action.
     assert "not a record that the action took place" in out["note"] and "would allow" in out["note"] and "does not mean unused" in out["note"]
     assert "score" not in out and "recommendation" not in str(out).lower()

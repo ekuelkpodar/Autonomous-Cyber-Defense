@@ -177,6 +177,9 @@ def test_related_records_keep_exact_and_inferred_joins_apart_and_add_nothing_to_
         # Another agent that reports the same run id: a run id is the runtime's word, so this is not the same run.
         service.evaluate(c, tenant_a.id, None, "LOCAL_ENFORCE", ProposalIn.model_validate(
             {**body, "request_id": "req-other-agent", "run_id": "run-42", "agent_ref": "some-other-agent"}))
+        # And an event that names that other agent under the same run id.
+        service.import_events(c, tenant_a.id, None, [
+            {**demo._event(90, "model.invoked", datetime.now(UTC)), "event_id": "evt-other-agent", "agent_ref": "some-other-agent"}])
         alert = scalar(c, "SELECT id FROM alerts WHERE rule_id = 'ai-04-restricted-data-unapproved-destination'")
         before = scalar(c, "SELECT count(*) FROM incident_alerts")
     out = tenant_a.get(f"/ai/alerts/{alert}/related", role="viewer").json()
@@ -186,7 +189,7 @@ def test_related_records_keep_exact_and_inferred_joins_apart_and_add_nothing_to_
     same_request = [r["text"] for r in rel if r["join"] == "same_request"]
     assert len(same_request) == 2 and any("tool.result_observed" in t for t in same_request)          # the request and the sensor's report
     assert all(r["strength"] == "exact" for r in rel if r["join"] in ("named_by_the_alert", "same_request", "same_run"))
-    assert "req-other-agent" not in {r.get("request_id") for r in rel}
+    assert "req-other-agent" not in {r.get("request_id") for r in rel} and "evt-other-agent" not in {r["ref"] for r in rel}
     inferred = [r for r in rel if r["strength"] == "inferred"]
     assert [r["request_id"] for r in inferred] == ["req-elsewhere"] and inferred[0]["join"] == "same_agent_within_an_hour"
     assert rel.index(inferred[0]) == len(rel) - 1                                                     # exact joins are listed first

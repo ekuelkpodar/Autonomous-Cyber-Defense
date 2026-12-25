@@ -27,8 +27,11 @@ MAX_RECORDS = 1000
 Evidence = Literal["declared", "observed", "inferred", "simulated"]
 Ref = str
 # An https address on one line, of a length a record can keep.
-# Visible ASCII only, and no "@" before the path: an address with sign-in details in it is not a reference to keep.
-Url = Annotated[str, StringConstraints(pattern=r"^https://[!-.0-?A-~]+(/[!-~]*)?$", max_length=500)]
+# A host of letters, digits, dots and hyphens (or an IPv6 literal), an optional port, then visible ASCII. No "@" can
+# come before the path, so an address with sign-in details in it is refused; a host outside ASCII is written in its
+# ASCII form (xn--).
+Url = Annotated[str, StringConstraints(pattern=r"^https://([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?([/?#][!-~]*)?$",
+                                       max_length=500)]
 
 
 class _Rec(Strict):
@@ -211,7 +214,7 @@ def export_proposal(conn: Connection, tenant_slug: str, plan_id: str) -> dict[st
     notice = ("A record of a proposal that was simulated inside this platform. " if simulated else
               "A record of a proposal drafted inside this platform. It was not simulated. ")
     notice += ("A person's review of it is on record; that is a review of the proposal and its simulation only, whatever it decided. "
-               if p["reviewed"] else "No review of it is on record. ")
+               if p["reviewed"] else "No accepted review of it is on record. ")
     return Proposal(**body, content_sha256=sha256_json(body),
                     notice=notice + "It authorizes nothing, carries no credential and is not sent anywhere by this platform."
                     ).model_dump()

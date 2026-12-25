@@ -323,18 +323,23 @@ def _alert(conn: Connection, tenant_id: str, agent: dict[str, Any], p: ProposalI
     return str(alert_id)
 
 
-def _first_request(conn: Connection, agent_id: Any, p: ProposalIn, decision_id: str) -> bool:
-    """Whether the decision just stored is the first for its agent and a tool version, or a destination, of the inventory."""
+def _first_request(conn: Connection, agent_id: Any, p: ProposalIn) -> bool:
+    """Whether no decision is stored yet for the agent and this tool version, or this destination, of the inventory.
+
+    Asked before the decision is stored, and so before the alert row and the tenant's audit chain are locked: asked
+    after, it ran inside that lock on every decision and held up the tenant's other requests. Two first requests at
+    the same moment may both answer yes; the queue keeps one projection message."""
     # Only a pair the inventory holds can become an edge. A request that names something unknown changes nothing in the
     # graph, so it must not queue a projection: otherwise any new string from an agent would re-project the tenant.
-    if (scalar(conn, "SELECT 1 FROM ai_tools WHERE external_id = :t AND tool_version = :v", t=p.tool_ref, v=p.tool_version)
-            and not scalar(conn, "SELECT 1 FROM ai_decisions WHERE agent_id = :a AND tool_ref = :t AND tool_version = :v AND id <> :i LIMIT 1",
-                           a=agent_id, t=p.tool_ref, v=p.tool_version, i=decision_id)):
-        return True
-    return bool(p.destination_ref
-                and scalar(conn, "SELECT 1 FROM ai_destinations WHERE external_id = :d", d=p.destination_ref)
-                and not scalar(conn, "SELECT 1 FROM ai_decisions WHERE agent_id = :a AND destination_ref = :d AND id <> :i LIMIT 1",
-                               a=agent_id, d=p.destination_ref, i=decision_id))
+    # One statement for both questions: this runs on every decision, and four round trips were measurable there.
+    return bool(scalar(conn, """
+        SELECT (EXISTS (SELECT 1 FROM ai_tools WHERE external_id = :t AND tool_version = :v)
+                AND NOT EXISTS (SELECT 1 FROM ai_decisions
+                                WHERE agent_id = :a AND tool_ref = :t AND tool_version = :v))
+            OR (CAST(:d AS text) IS NOT NULL
+                AND EXISTS (SELECT 1 FROM ai_destinations WHERE external_id = :d)
+                AND NOT EXISTS (SELECT 1 FROM ai_decisions WHERE agent_id = :a AND destination_ref = :d))""",
+                       a=agent_id, t=p.tool_ref, v=p.tool_version, d=p.destination_ref))
 
 
 def evaluate(conn: Connection, tenant_id: str, actor_id: str | None, mode: str, p: ProposalIn,
@@ -370,6 +375,7 @@ def evaluate(conn: Connection, tenant_id: str, actor_id: str | None, mode: str, 
         elif not _reserve(conn, ctx["grant_ids"]):
             outcome, codes = "DENY", ["budget_exhausted"]
     agent = ctx["agent"]
+    first = bool(agent) and _first_request(conn, agent["id"], p)
     decision_id = str(uuid.uuid4())
     alert_id = _alert(conn, tenant_id, agent, p, decision_id, codes[0], mode, out.effective) if outcome == "DENY" else None
     execute(conn, """
@@ -389,7 +395,7 @@ def evaluate(conn: Connection, tenant_id: str, actor_id: str | None, mode: str, 
           reason=f"{outcome} {','.join(codes)} ({mode})" + ("; request signed with a registered machine key" if machine_id else ""),
           policy_version=D.AI_POLICY_VERSION, evidence_refs=list(p.evidence_refs))
     telemetry.count("acip.policy.decisions", kind="ai_action", outcome=outcome.lower(), rule=codes[0])
-    if agent and _first_request(conn, agent["id"], p, decision_id):
+    if first:
         # The graph holds one "requested" edge per agent and tool version or destination. It changes only now, when a
         # pair is asked about for the first time; the decision above did not read the graph and does not wait for it.
         enqueue_projection(conn, tenant_id)

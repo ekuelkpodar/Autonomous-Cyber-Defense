@@ -604,6 +604,14 @@ What the layouts show:
 - The 306 ms p99 in the last row is a handful of slow calls in one run on a 4 vCPU machine running eight application
   processes and the database together. It was not investigated and one run cannot say whether it repeats.
 
+A later comparison (2026-12-25, same machine, four processes, 400 samples a row, the version before the graph was
+widened against the current one, run alternately): the check that queues a projection on a first request had been
+placed after the audit entry, inside the tenant's audit lock. With four processes on one tenant a denied request's
+median went from 12 to 14 ms to about 16.7 ms in three rounds out of three; one client and eight-tenant rows did not
+move. The check now runs as one statement before the decision is stored. After that, two alternating rounds gave 12.3
+and 13.0 ms against 12.6 and 14.8 ms for the earlier version: no difference this measurement can show. The table
+above was not re-run and still describes the earlier version.
+
 Against the proposed pilot targets:
 
 - p95 authorization under 100 ms: met in every layout except eight threads in one process. Measured on one small

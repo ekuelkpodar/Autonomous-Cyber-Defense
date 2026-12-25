@@ -72,9 +72,15 @@ def test_a_key_is_compared_as_a_value_and_what_a_record_could_not_keep_is_reject
         {**reg, "obligation_ref": "FIXTURE-3", "source_url": "https://" + "a" * 600},
         {**reg, "obligation_ref": "FIXTURE-4", "source_url": "https://user:secret@example.invalid/a"},
         {**reg, "obligation_ref": "FIXTURE-5", "source_url": "https://example.invalid/\u200b"},
-        {**reg, "obligation_ref": "FIXTURE-6", "source_url": "https://" + "a" * 492}]}, "t")
-    assert [r["obligation_ref"] for r in out["accepted"]] == ["FIXTURE-1", "FIXTURE-6"]
-    assert [r["reason"].split(":")[0] for r in out["rejected"]] == ["source_url"] * 4
+        {**reg, "obligation_ref": "FIXTURE-6", "source_url": "https://" + "a" * 492},
+        {**reg, "obligation_ref": "FIXTURE-7", "source_url": "https://example.invalid:8443/a?to=a@b#c"},
+        {**reg, "obligation_ref": "FIXTURE-8", "source_url": "https://example.invalid?to=a@b"},
+        {**reg, "obligation_ref": "FIXTURE-9", "source_url": "https://[2001:db8::1]/a"},
+        {**reg, "obligation_ref": "FIXTURE-10", "source_url": "https://h<script>/x"},
+        {**reg, "obligation_ref": "FIXTURE-11", "source_url": "https://?/x"},
+        {**reg, "obligation_ref": "FIXTURE-12", "source_url": "https://example.invalid:notaport/x"}]}, "t")
+    assert [r["obligation_ref"] for r in out["accepted"]] == ["FIXTURE-1", "FIXTURE-6", "FIXTURE-7", "FIXTURE-8", "FIXTURE-9"]
+    assert [r["reason"].split(":")[0] for r in out["rejected"]] == ["source_url"] * 7
 
 
 @pytest.mark.parametrize("change,code", [
@@ -126,7 +132,7 @@ def test_proposal_export_is_inert_reads_only_and_stays_inside_the_tenant(tenant_
         out = tenant_a.get(f"/ai/integrations/aegis-t2a/proposals/{pid}").json()
         # No slot for a token or a dispatch instruction, not even an empty one.
         assert out["inert"] is True and not {"execution_token", "dispatch", "token", "endpoint"} & set(out)
-        assert "was not simulated" in out["notice"] and "No review of it is on record" in out["notice"] and out["simulation"] == "not_simulated"
+        assert "was not simulated" in out["notice"] and "No accepted review of it is on record" in out["notice"] and out["simulation"] == "not_simulated"
         assert out["target_asset_refs"] == ["demo-web-01"] and out["review"] == "not_reviewed" and out["tenant_ref"] == tenant_a.slug
         assert "Synthetic export test" not in json.dumps(out) and len(out["rationale_sha256"]) == 64
         assert out == tenant_a.get(f"/ai/integrations/aegis-t2a/proposals/{pid}").json()
@@ -151,7 +157,7 @@ def test_an_exported_plan_is_reviewed_only_once_a_person_reviewed_it(tenant_a):
     with enabled(tenant_a):
         # Simulated and waiting for its review: the plan carries a digest, and nobody has reviewed it.
         waiting = tenant_a.get(url).json()
-        assert (waiting["simulation"], waiting["review"]) == ("simulated", "not_reviewed") and "No review of it is on record" in waiting["notice"]
+        assert (waiting["simulation"], waiting["review"]) == ("simulated", "not_reviewed") and "No accepted review of it is on record" in waiting["notice"]
         # The author tries to review their own plan, with the right digest. The attempt is refused and kept on record;
         # a refused attempt is not a review.
         own = tenant_a.post(f"/plans/{plan['id']}/review", {"decision": "approve", "digest": plan["approval_digest"]}, role="tenant_admin")

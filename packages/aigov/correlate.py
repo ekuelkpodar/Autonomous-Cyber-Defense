@@ -50,12 +50,15 @@ def related(conn: Connection, alert_id: str) -> dict[str, Any] | None:
     own = rows(conn, """SELECT id, request_id, run_ref, agent_ref, action, resource_ref, destination_ref, outcome, reason_codes->>0 AS reason,
                                mode, decided_at, policy_version FROM ai_decisions
                         WHERE id = ANY(CAST(:ids AS uuid[])) ORDER BY decided_at, id""", ids=ids)
+    if len(own) < len(set(ids)):
+        cut.append(f"decisions named by the alert ({len(set(ids)) - len(own)} named and not found)")
     requests = sorted({d["request_id"] for d in own})
     runs = sorted({d["run_ref"] for d in own if d["run_ref"]})
     agents = sorted({d["agent_ref"] for d in own})
     items: list[dict[str, Any]] = []
     # A run id is whatever the runtime reported. A decision of the same run is joined as exact only for the alert's own
-    # agents: another agent that reported the same run id is not the same run.
+    # agents: another agent that reported the same run id is not the same run. The same holds for an event that names an
+    # agent; an event that names none is kept. The unresolved items of a run come from the run's own view, by run id.
 
     def add(kind: str, join: str, strength: str, at: Any, ref: str, text: str, **more: Any) -> None:
         items.append({"kind": kind, "join": join, "strength": strength, "at": at, "ref": ref, "text": text, **more})
@@ -76,9 +79,10 @@ def related(conn: Connection, alert_id: str) -> dict[str, Any] | None:
             f"{service.WORDING[(d['mode'], d['outcome'])]}: {d['action']} ({d['reason']})", request_id=d["request_id"],
             counterevidence=d["outcome"] == "ALLOW")
     for e in capped(rows(conn, """SELECT event_id, event_type, occurred_at, request_id, source_id FROM ai_events
-                           WHERE run_ref = ANY(:runs) AND (request_id IS NULL OR NOT (request_id = ANY(:r)))
+                           WHERE run_ref = ANY(:runs) AND (agent_ref IS NULL OR agent_ref = ANY(:a))
+                             AND (request_id IS NULL OR NOT (request_id = ANY(:r)))
                            ORDER BY occurred_at, event_id LIMIT :n""",
-                  runs=runs, r=requests, n=LIMIT + 1), "events of the same run"):
+                  runs=runs, a=agents, r=requests, n=LIMIT + 1), "events of the same run"):
         add("event", "same_run", "exact", e["occurred_at"], e["event_id"], f"{e['event_type']}, as reported by {e['source_id']}",
             request_id=e["request_id"])
     if own:
@@ -107,4 +111,4 @@ def related(conn: Connection, alert_id: str) -> dict[str, Any] | None:
             "related": items, "complete": None if cut else True, "cut_short": cut, "limit": LIMIT,
             "counterevidence": [i for i in items if i.get("counterevidence")], "gaps": gaps,
             "note": "Exact: the records name the same request or run. Inferred: same agent or asset within an hour, a lead and not a link. "
-                    "Nothing here is added to an incident; a person decides that."}
+                    "Unresolved items are those of the run id as a whole. Nothing here is added to an incident; a person decides that."}

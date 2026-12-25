@@ -33,9 +33,8 @@ def compare(conn: Connection, delegation_id: str) -> dict[str, Any] | None:
     if grant is None:
         return None
     recent = rows(conn, """SELECT delegation_ref, action, tool_ref, resource_ref, destination_ref, outcome, mode, decided_at
-                           FROM (SELECT delegation_ref, action, tool_ref, resource_ref, destination_ref, outcome, mode, decided_at
-                                 FROM ai_decisions WHERE created_at >= now() - make_interval(days => :d)
-                                 ORDER BY created_at DESC, id DESC LIMIT :cap) newest""", d=WINDOW_DAYS, cap=DECISION_CAP + 1)
+                           FROM ai_decisions WHERE created_at >= now() - make_interval(days => :d)
+                           ORDER BY created_at DESC, id DESC LIMIT :cap""", d=WINDOW_DAYS, cap=DECISION_CAP + 1)
     capped = len(recent) > DECISION_CAP
     mine = [r for r in recent[:DECISION_CAP] if r["delegation_ref"] == grant["external_id"]]
     out: dict[str, Any] = {}
@@ -45,14 +44,15 @@ def compare(conn: Connection, delegation_id: str) -> dict[str, Any] | None:
             value = r[column]
             if value is None:
                 continue
-            c = seen.setdefault(value, {"requests": 0, "allowed": 0, "denied": 0, "held": 0, "last_request_at": None})
+            c = seen.setdefault(value, {"requests": 0, "allowed": 0, "denied": 0, "held": 0, "no_decision": 0, "last_request_at": None})
             c["requests"] += 1
-            if r["outcome"] in _OUTCOMES:             # an outcome this view does not know is a request, and nothing more
-                c[_OUTCOMES[r["outcome"]]] += 1
+            # A stored outcome that is none of the three (the schema allows "could not be decided") is counted as its own
+            # kind, never as a denial, so the four counts always add up to the requests.
+            c[_OUTCOMES.get(r["outcome"], "no_decision")] += 1
             if c["last_request_at"] is None or r["decided_at"] > c["last_request_at"]:
                 c["last_request_at"] = r["decided_at"]
         granted = sorted(set(grant[granted_key]))
-        empty = {"requests": 0, "allowed": 0, "denied": 0, "held": 0, "last_request_at": None}
+        empty = {"requests": 0, "allowed": 0, "denied": 0, "held": 0, "no_decision": 0, "last_request_at": None}
         out[name] = {
             "granted": [{"value": v, **(seen.get(v) or empty), "state": _state(seen.get(v) or empty)} for v in granted],
             "requested_outside_grant": [{"value": v, **c} for v, c in sorted(seen.items()) if v not in granted]}

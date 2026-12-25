@@ -170,14 +170,14 @@ function GrantRequests({ id }: { id: string }) {
             {d.capped ? " The count is partial." : ""}</p>
           {granted.length === 0 ? <p className="muted">This delegation lists nothing.</p> : <Table caption="Granted items and the requests that named them" rows={granted} cols={[
             { h: "Kind", r: (r: any) => r.dim }, { h: "Granted", r: (r: any) => <code>{r.value}</code> },
-            { h: "Requests", r: (r: any) => r.requests }, { h: "Allowed", r: (r: any) => r.allowed }, { h: "Denied", r: (r: any) => r.denied }, { h: "Held", r: (r: any) => r.held },
+            { h: "Requests", r: (r: any) => r.requests }, { h: "Allowed", r: (r: any) => r.allowed }, { h: "Denied", r: (r: any) => r.denied }, { h: "Held", r: (r: any) => r.held }, { h: "No decision", r: (r: any) => r.no_decision },
             { h: "Last request", r: (r: any) => r.last_request_at ? when(r.last_request_at) : "—" },
             { h: "Reading", r: (r: any) => <span data-testid={`grant-item-${r.value}`}>{G_STATE[r.state] ?? r.state}</span> },
           ]} />}
           <h3>Requested under this delegation but not in it</h3>
           {outside.length === 0 ? <p className="muted">{d.complete === true ? "No request under this delegation named anything outside it." : "None among the decisions examined; not all were read."}</p> : <Table caption="Requests that named something the delegation does not list" rows={outside} cols={[
             { h: "Kind", r: (r: any) => r.dim }, { h: "Requested", r: (r: any) => <code>{r.value}</code> },
-            { h: "Requests", r: (r: any) => r.requests }, { h: "Allowed", r: (r: any) => r.allowed }, { h: "Denied", r: (r: any) => r.denied }, { h: "Held", r: (r: any) => r.held },
+            { h: "Requests", r: (r: any) => r.requests }, { h: "Allowed", r: (r: any) => r.allowed }, { h: "Denied", r: (r: any) => r.denied }, { h: "Held", r: (r: any) => r.held }, { h: "No decision", r: (r: any) => r.no_decision },
             { h: "Last request", r: (r: any) => when(r.last_request_at) },
           ]} />}
         </section>

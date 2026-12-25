@@ -1233,3 +1233,17 @@ an expired plan) leaves a row with the digest the caller sent, so the export rea
 refused. Only an accepted approval or rejection counts now. Also from that check: the export's digest covers its
 contract and version; a related-records answer is not "complete" when a run's own view was cut, and each cut list
 states its own limit; an address with sign-in details or invisible characters is rejected.
+
+A second check, of those completing fixes, and a measurement (2026-12-25):
+
+- Related records: an event that names another agent under the same run id is no longer joined (an event that names
+  none is kept); a named decision that is not found is stated; the note says that unresolved items are those of the
+  run id as a whole.
+- Granted against requested: a stored outcome that is none of allow, deny or held is counted in its own column
+  ("no decision"), so the counts add up; the query orders the rows it cuts.
+- Adapter addresses: the host is checked (letters, digits, dots, hyphens, or an IPv6 literal, optional port). A query
+  with "@" and no path is accepted again; a host outside ASCII must be given in its ASCII form.
+- Export notice: "No accepted review of it is on record", since a refused attempt is on record.
+- Decision latency: the first-request check added with the wider graph ran inside the tenant's audit lock and slowed
+  denied requests under concurrency on one tenant (about 13 to 16.7 ms median, four processes). It now runs before
+  the decision is stored, as one statement; measured level with the earlier version. See docs/ai-governance.md.
