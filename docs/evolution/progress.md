@@ -1252,3 +1252,6 @@ A second check, of those completing fixes, and a measurement (2026-12-25):
 An independent check of that commit found no defect. From it: a test now stores an outcome that is none of the three
 and checks its own count; the address comment says it checks shape only. The browser run now also stores, has refused
 and clears the destination rule's settings, and checks the graph label of a cloud link and the new column.
+
+README: the alert-triage screenshot was taken again from the seeded synthetic demo tenant (2026-12-27); it now shows
+the fifth rule and the destination rule's settings, not configured for that tenant.

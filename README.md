@@ -28,7 +28,7 @@ the labels, and what the console will not do.
 **Alert triage.** Alerts come from fixed, documented rules, each with the reasons it fired. Rule quality
 is reported with its sample size and is never acted on automatically.
 
-![Alert triage page with three alerts, rule quality from analyst judgements, and replay of a candidate threshold](docs/images/console-alerts.png)
+![Alert triage page with three alerts, rule quality from analyst judgements, replay of a candidate threshold, and the destination rule shown as not configured for this tenant](docs/images/console-alerts.png)
 
 **Graph explorer.** The neighbourhood of one record, which services declare a dependency on it, and what
 it rests on. Dashed relationships are inferred by a rule; solid ones come from imported data.
