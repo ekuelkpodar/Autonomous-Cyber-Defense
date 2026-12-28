@@ -510,6 +510,16 @@ try {
   await page.getByRole("tab", { name: "Sector profiles" }).click();
   await page.getByTestId("sector-healthcare").getByText("Exercised by a test").waitFor();
   await page.getByTestId("sector-dams").getByText("Exercised by a test").waitFor();
+  // Governance, Exports: an export of AI records is made, appears in the history with its window, and can be downloaded.
+  await page.getByRole("tab", { name: "Exports", exact: true }).click();
+  const aiExports = page.getByTestId("ai-exports");
+  await aiExports.getByText("No export of AI records is stored.").waitFor();
+  await aiExports.getByRole("button", { name: "Make an export" }).click();
+  await aiExports.getByText(/Export [0-9a-f]{8} made: \d+ records in 18 files, last 30 days\./).waitFor();
+  await aiExports.getByRole("cell", { name: "Whole within its window" }).waitFor();
+  const [aiZip] = await Promise.all([page.waitForEvent("download"), aiExports.getByRole("button", { name: /^Download [0-9a-f]{8}$/ }).click()]);
+  assert.match(aiZip.suggestedFilename(), /^acip-ai-export-.*\.zip$/);
+  await shot("ai-exports");
   await page.getByRole("tab", { name: "Threat references" }).click();
   await page.getByTestId("frameworks-note").getByText(/Reviewed by a person: 0 of 23\. Verified with evidence: 0\./).waitFor();
   // The identifiers can be browsed: names only, and a filter that says how many it shows.

@@ -230,6 +230,10 @@
   adapter validates a local document and stores nothing, never fetches, and the proposal export must stay inert (no
   token, endpoint or command field, not even an empty one, and nothing sent). In the export "reviewed" means a person's
   recorded review of the plan's current digest, never that the plan was simulated.
+- AI export (`packages/aigov/export.py`, owner decision of 2026-12-29): constant queries with named columns on the tenant
+  connection, a window and `ROW_CAP` per file. Keep a cut file `complete: false` everywhere it is shown, keep `scope.json` naming
+  what is left out, never add purpose text, a table or a column from a caller, and word a bundle as a copy at one moment, never
+  as a record of activity or proof of origin. The history is the stored `exports` rows (kind `ai`); retention applies to them.
 - Unsigned-batch refusal (`packages/aigov/intake.py`, owner decision of 2026-12-29): a tenant setting, off by default, that only
   the unsigned route reads. Never turn it on for a tenant by default or from a signal, never let it reject a signed batch, keep the
   refusal storing nothing but its audit entry, and keep the warning when no collector key is active.

@@ -1,7 +1,7 @@
 import type React from "react";
 import { useEffect, useState } from "react";
 import type { Me } from "./App";
-import { api } from "./api";
+import { api, download } from "./api";
 import { Async, KV, Label, Page, State, Table, short, useAction, useFetch, useSession, when } from "./ui";
 
 type P = { me: Me; arg?: string };
@@ -17,7 +17,7 @@ const VIEWS: [string, string, string][] = [
   ["incident", "Incident workspace", "Requests that raised an alert, with related records and counter-evidence."],
   ["twin", "Digital twin", "What-if on the declared inventory: before and after, with the assumptions and unknowns."],
   ["response", "Response review", "Held requests that wait for a second person. An approval runs nothing by itself."],
-  ["governance", "Governance", "Documents, memory and components; specialists; sector profiles."],
+  ["governance", "Governance", "Documents, memory and components; specialists; sector profiles; exports of AI records."],
 ];
 const KIND: Record<string, string> = { reported: "Reported", observed: "Observed", decided: "Decided here", local_effect: "Demo tool", reviewed: "Reviewed" };
 const refs = (d: any) => [d.action, d.tool_ref && `tool ${d.tool_ref}`, d.resource_ref && `record ${d.resource_ref}`, d.destination_ref && `to ${d.destination_ref}`].filter(Boolean).join(" · ");
@@ -80,7 +80,7 @@ export function AiActivity({ me, arg }: P) {
       {tab === "incident" && <Incident />}
       {tab === "twin" && <WhatIf me={me} part="twin" />}
       {tab === "response" && <><Reviews me={me} /><p className="muted small">Response plans for incidents, their policy checks, simulation and second-person review are under <a href="#/plans">Plans and approval</a>.</p></>}
-      {tab === "governance" && <Sub id="governance" items={[["data", "Documents, memory, components"], ["specialists", "Specialists"], ["sectors", "Sector profiles"]]}>{(k) => k === "data" ? <DataSecurity /> : <Reference me={me} part={k} />}</Sub>}
+      {tab === "governance" && <Sub id="governance" items={[["data", "Documents, memory, components"], ["specialists", "Specialists"], ["sectors", "Sector profiles"], ["exports", "Exports"]]}>{(k) => k === "data" ? <DataSecurity /> : k === "exports" ? <AiExports me={me} /> : <Reference me={me} part={k} />}</Sub>}
     </Page>
   );
 }
@@ -746,6 +746,50 @@ function Inventory() {
 }
 
 /** Whether this tenant refuses unsigned AI event batches. Off unless the tenant administrator turns it on. */
+/** Make a bundle of the tenant's AI records and list the ones that are stored. Counts come from each bundle's own manifest. */
+function AiExports({ me }: { me: Me }) {
+  const allowed = ["analyst", "auditor", "tenant_admin"].includes(me.user.role);
+  const q = useFetch(allowed ? "/ai/exports" : null);
+  const act = useAction();
+  const [days, setDays] = useState(30);
+  const make = () => act.run(async () => {
+    const e = await api("/ai/exports", { method: "POST", body: { days } });
+    q.reload();
+    const rows = Object.values(e.scope.files).reduce((n: number, f: any) => n + f.rows, 0);
+    return `Export ${short(e.id)} made: ${rows} records in ${Object.keys(e.manifest.files).length} files, last ${days} days.${e.scope.complete ? "" : " At least one file was cut at its row limit: see scope.json in the bundle."}`;
+  });
+  const total = (r: any) => Object.values(r.rows).reduce((n: number, v: any) => n + v, 0);
+  return (
+    <section className="card" data-testid="ai-exports">
+      <h3>Exports of AI records</h3>
+      <p className="muted small">A bundle is a copy of the stored AI records at one moment: inventory, delegations, decisions, reviews, events, runs, documents, memory records and components,
+        with a list of hashes and a keyed checksum over that list. It is not a record of what agents did: a decision is what was asked and answered here, and an event is what a source reported.
+        Audit entries, purpose text, cloud listings and what-if runs are not in it; the file scope.json in every bundle names what is.</p>
+      {!allowed ? <p className="muted">Making or listing exports needs the analyst, auditor or tenant administrator role.</p> : <>
+        <p><label>Records with a time, from the last{" "}
+          <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            {[7, 30, 90, 366].map((d) => <option key={d} value={d}>{d} days</option>)}
+          </select></label>{" "}
+          <button disabled={act.busy} onClick={make}>Make an export</button></p>
+        {act.status}
+        <Async q={q}>{(d) => (<>
+          {d.items.length === 0 ? <p className="muted">No export of AI records is stored.</p> : <Table caption={`Stored exports (${d.shown} of ${d.total})`} rows={d.items} cols={[
+            { h: "Made", r: (r: any) => when(r.created_at) },
+            { h: "By", r: (r: any) => r.actor_email ?? "unknown" },
+            { h: "Window", r: (r: any) => r.window ? `${r.window.days} days to ${when(r.window.until)}` : "not recorded" },
+            { h: "Records", r: (r: any) => total(r) },
+            { h: "Whole or cut", r: (r: any) => r.complete === true ? "Whole within its window" : r.complete === false ? "Cut at the row limit" : "Not recorded" },
+            { h: "File", r: (r: any) => r.file_held
+              ? <button onClick={() => act.run(async () => { await download(`/exports/${r.id}/download`, `acip-ai-export-${r.id}.zip`); return `Export ${short(r.id)} downloaded.`; })}>Download {short(r.id)}</button>
+              : "No longer held" },
+          ]} />}
+          <p className="muted small">{d.note}</p>
+        </>)}</Async>
+      </>}
+    </section>
+  );
+}
+
 function IntakeSetting({ admin, keysChanged }: { admin: boolean; keysChanged: unknown }) {
   const q = useFetch("/ai/events/intake-settings", [keysChanged]);
   const act = useAction();

@@ -184,12 +184,14 @@ def export_incident(conn: Connection, tenant_id: str, tenant_slug: str, actor_id
 
 def write_bundle(conn: Connection, tenant_id: str, tenant_slug: str, actor_id: str, files: dict[str, bytes],
                  artifacts_dir: str, signing_key: str, *, note: str, incident_id: str | None = None,
-                 kind: str = "incident") -> dict[str, Any]:
-    """Zip ``files`` with a manifest of sha256 checksums and an HMAC signature over the manifest."""
+                 kind: str = "incident", extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Zip ``files`` with a manifest of sha256 checksums and an HMAC signature over the manifest. ``extra`` adds named
+    entries to the manifest (what the bundle covers); it cannot replace one of the manifest's own."""
     manifest = {"format": "acip-evidence-export-1", "kind": kind, "tenant_id": str(tenant_id), "tenant": tenant_slug,
                 "incident_id": incident_id, "generated_at": datetime.now(UTC).isoformat(),
                 "generated_by": str(actor_id), "note": note,
                 "files": {name: {"sha256": sha256_bytes(data), "bytes": len(data)} for name, data in sorted(files.items())}}
+    manifest.update({k: v for k, v in plain(extra or {}).items() if k not in manifest})
     manifest_bytes = json.dumps(manifest, sort_keys=True, indent=1).encode()
     signature = sign_manifest(manifest_bytes, signing_key)
     buf = io.BytesIO()

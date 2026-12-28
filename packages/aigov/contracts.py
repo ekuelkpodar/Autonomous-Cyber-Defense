@@ -142,6 +142,11 @@ class AiIntakeSettingsIn(Strict):
     expected_version: StrictInt = Field(ge=0)
 
 
+class AiExportIn(Strict):
+    """How many days back the records with a time are taken from."""
+    days: StrictInt = Field(default=30, ge=1, le=366)
+
+
 class AiEventBatch(Strict):
     # Items are validated one by one so a malformed record is quarantined and the rest are kept.
     events: list[dict] = Field(min_length=1, max_length=MAX_BATCH)

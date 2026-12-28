@@ -402,7 +402,27 @@ All twelve are tabs of the AI activity page and can be linked directly (`#/ai/co
 | Incident workspace | denied requests that raised an alert, with related records and counter-evidence | the incident itself (Incidents page) |
 | Digital twin | a what-if on the declared inventory, before and after, with unknowns | probabilities, recovery, reachability |
 | Response review | held requests and the second-person decision | response plans (Plans and approval page) |
-| Governance | documents, memory, components; specialists; sector profiles | export history for AI records |
+| Governance | documents, memory, components; specialists; sector profiles; exports of AI records with the history of stored exports | audit entries, purpose text, cloud listings and what-if runs in an export; a history that outlives the tenant's retention period (the audit entry does) |
+
+**Exports of AI records (owner decision of 2026-12-29).** `POST /ai/exports` (`packages/aigov/export.py`, `ai-export-1.0`)
+makes a bundle like an incident bundle: 17 files of records, `scope.json`, a manifest of their hashes and an HMAC over
+the manifest, checked with `scripts/verify_export.py`. `GET /ai/exports` lists the exports that are stored: who made
+each, when, its window, its row counts, whether a file was cut and whether the file is still held. Both need the
+export permission (analyst, auditor, tenant administrator).
+
+- Bounded. Inventory, revisions, components and documents are taken as stored; decisions, reviews, local effects, runs,
+  events, batches, memory records and link reviews from the requested window (1 to 366 days, default 30). Every file
+  holds at most 10,000 rows, the newest; a file that was cut is `complete: false` in `scope.json`, in the manifest and
+  in the history, never shown as whole.
+- Named columns only. Left out and named in `scope.json`: audit entries, the purpose text of agents and delegations,
+  a component's training provenance text, cloud listings and links, snapshots and what-if runs, retrieval checks,
+  machine credentials, intake settings, alerts and incidents.
+- A copy at one moment, not a record of activity: a decision is what was asked and answered here, an allow answer is
+  not an action, an event is what a source reported. Synthetic rows keep their `data_label`.
+- The HMAC shows that a holder of the platform's export key made the bundle and that it was not changed since; it
+  proves no origin to a third party.
+- The history is the stored rows. The tenant's retention period for exports removes these too; the `export.create`
+  audit entry stays. Not measured: the time and memory of an export at the row limit on a large tenant.
 
 Granted against requested (`packages/aigov/grantuse.py`, `grant-requests-1.0`) reads the newest 10,000 decisions of the
 last 30 days in one bounded query and compares those made under one delegation with its limits as they are now. Each
@@ -521,6 +541,7 @@ the test happens to have them open.
 | Framework reference identifiers with proposed rule links; a person can accept or reject a link per tenant (`POST /ai/frameworks/links/review`, append-only, tied to the catalog version) | fixture-only; a review is an opinion, no link has evidence | `tests/test_ai_frameworks.py` |
 | Sector profiles: 3 of 16 exercised with synthetic records | fixture-only; 13 are templates | `tests/test_ai_sectors.py` |
 | Integration contracts (5 proposed, unconfirmed) with fixture adapters; inert proposal export | fixture-only; off by default | `tests/test_ai_integrations.py` |
+| Export of AI records as a verifiable bundle, with the history of stored exports | fixture-only; bounded by a window and a row limit; not measured at the limit; no audit entries in the bundle | `tests/test_ai_export.py` |
 | NIST CSF 2.0 functions and categories; MITRE ATLAS 5.6.0 tactics, techniques and sub-techniques (identifiers and names, read from the publishers on 2026-12-20) | fixture-only; no CSF subcategories; no ATLAS descriptions, mitigations or case studies; six proposed links to ATLAS, none reviewed | `tests/test_ai_frameworks.py` |
 | Contract confirmed by another system | planned | none |
 

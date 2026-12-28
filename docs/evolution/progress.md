@@ -1314,3 +1314,16 @@ rework, an AI export history. Built one at a time.
   equal for a request's entries); entries of two requests are ordered by who committed first.
 - Measured: a denied decision with eight processes on one tenant, median 42 to 49 ms before, 33 to 37 ms after, three
   rounds of three. See docs/ai-governance.md.
+
+### AI export history
+
+- `POST /ai/exports` makes a bundle of the tenant's AI records (17 files with named columns, `scope.json`, manifest,
+  HMAC) through the existing `write_bundle`; `GET /ai/exports` lists the stored ones. No new table: migration 0036
+  adds the kind `ai` to `exports`, so download, verification and retention are the existing ones.
+- Bounded by a window (1 to 366 days) and 10,000 rows a file; a cut file is `complete: false` in the bundle, the
+  manifest and the history.
+- Console: Governance, Exports (make one, list, download). Browser run extended.
+- Found while testing: the downgrade's DELETE ran as the owner under forced row security and removed nothing; it now
+  lifts FORCE for that statement.
+- Not done: audit entries in the bundle (no index by object; the log has its own check), a history that outlives the
+  retention period, a measurement at the row limit.

@@ -207,6 +207,21 @@
     "title": "AiEventBatch",
     "type": "object"
    },
+   "AiExportIn": {
+    "additionalProperties": false,
+    "description": "How many days back the records with a time are taken from.",
+    "properties": {
+     "days": {
+      "default": 30,
+      "maximum": 366.0,
+      "minimum": 1.0,
+      "title": "Days",
+      "type": "integer"
+     }
+    },
+    "title": "AiExportIn",
+    "type": "object"
+   },
    "AiIntakeSettingsIn": {
     "additionalProperties": false,
     "description": "Whether this tenant refuses unsigned AI event batches.",
@@ -4947,6 +4962,64 @@
     "summary": "Import Signed Batch",
     "tags": [
      "machine-credentials"
+    ]
+   }
+  },
+  "/api/v1/ai/exports": {
+   "get": {
+    "description": "AI exports that are stored now, newest first, with who made each, its window and whether its file is still held.",
+    "operationId": "list_ai_exports_api_v1_ai_exports_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Ai Exports",
+    "tags": [
+     "ai-data-security"
+    ]
+   },
+   "post": {
+    "description": "Make a bundle of the tenant's AI records: files, a manifest of their hashes and an HMAC over the manifest.\nBounded (a window and a row limit per file); `scope` says what each file holds and what was cut or left out.",
+    "operationId": "create_ai_export_api_v1_ai_exports_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AiExportIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Ai Export",
+    "tags": [
+     "ai-data-security"
     ]
    }
   },

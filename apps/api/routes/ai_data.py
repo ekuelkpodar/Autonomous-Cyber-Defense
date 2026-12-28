@@ -9,7 +9,9 @@ from pydantic import ValidationError
 
 from apps.api.deps import ApiError, Ctx, get_ctx, paginate
 from packages.aigov import cloud, datasec, mlbom, service, spdx_ai, supply
+from packages.aigov import export as ai_export
 from packages.aigov.contracts import (
+    AiExportIn,
     AiReviewDecision,
     CloudExportIn,
     CloudLinkIn,
@@ -22,6 +24,7 @@ from packages.aigov.contracts import (
     RetrievalCheckIn,
 )
 from packages.connectors.sbom import SbomError
+from packages.core import telemetry
 from packages.core.db import plain
 
 router = APIRouter(tags=["ai-data-security"])
@@ -249,3 +252,27 @@ def cloud_link_declare(body: CloudLinkIn, ctx: Ctx = Depends(get_ctx, scope="fun
 def cloud_link_withdraw(link_id: UUID, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("ai.inventory.write")
     return _link(cloud.withdraw_link, ctx.conn, ctx.tenant_id, ctx.user_id, str(link_id))
+
+
+# ---- export of AI records, and its history -----------------------------------------------------------------------
+@router.post("/ai/exports", status_code=201)
+def create_ai_export(body: AiExportIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Make a bundle of the tenant's AI records: files, a manifest of their hashes and an HMAC over the manifest.
+    Bounded (a window and a row limit per file); `scope` says what each file holds and what was cut or left out."""
+    ctx.require("export.create")
+    try:
+        out = ai_export.export_ai(ctx.conn, ctx.tenant_id, ctx.tenant["slug"], ctx.user_id, ctx.settings.artifacts_dir,
+                                  ctx.settings.export_signing_key, days=body.days)
+    except Exception:
+        telemetry.count("acip.exports", outcome="failed")
+        raise
+    telemetry.count("acip.exports", outcome="created")
+    out.pop("path")
+    return plain(out)
+
+
+@router.get("/ai/exports")
+def list_ai_exports(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """AI exports that are stored now, newest first, with who made each, its window and whether its file is still held."""
+    ctx.require("export.create")
+    return plain(ai_export.history(ctx.conn))
