@@ -32,7 +32,7 @@ from uuid import UUID
 
 from sqlalchemy import Connection, Engine
 
-from packages.core.audit import GENESIS, verify_chain
+from packages.core.audit import GENESIS, flush, verify_chain
 from packages.core.db import jdump, one, rows, tenant_conn
 from packages.core.hashing import sha256_bytes
 
@@ -52,6 +52,7 @@ def _sign(body: dict[str, Any], key: str) -> str:
 
 def chain_head(conn: Connection) -> dict[str, Any] | None:
     """Latest entry of the current tenant's chain and how many entries lead up to it, in one snapshot."""
+    flush(conn)
     return one(conn, """SELECT a.seq, a.entry_hash, (SELECT count(*) FROM audit_log b WHERE b.seq <= a.seq) AS entries
                         FROM audit_log a ORDER BY a.seq DESC LIMIT 1""")
 
@@ -108,6 +109,7 @@ def verify_anchors(conn: Connection, tenant_id: str, directory: str | Path, key:
     rehashed for at most that many entries; if the log is longer and nothing is wrong, ``ok`` is None
     (the anchors match, the chain was not checked to the end): not a pass.
     """
+    flush(conn)
     lines = _lines(anchor_path(directory, tenant_id))
     chain = verify_chain(conn, limit=chain_limit)
     out: dict[str, Any] = {"anchors": len(lines), "ok": None, "problems": [], "signatures_checked": key is not None,

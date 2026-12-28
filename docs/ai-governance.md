@@ -646,6 +646,22 @@ move. The check now runs as one statement before the decision is stored. After t
 and 13.0 ms against 12.6 and 14.8 ms for the earlier version: no difference this measurement can show. The table
 above was not re-run and still describes the earlier version.
 
+**The audit lock, reworked (owner decision of 2026-12-29).** On request paths the audit entries of a request are now
+held and appended in one step just before the commit (`packages/core/audit.py`), so the tenant's audit lock covers
+that step and the commit and no longer everything the request does after its first entry. Three alternating rounds of
+`make perf-ai` with the commit before and with the change, eight processes, 400 samples a row, one scratch database:
+
+| `POST /ai/decisions`, 8 processes | Before, p50 / p95 ms | After, p50 / p95 ms |
+|---|---|---|
+| denied, one tenant | 42.1 / 54.0, 47.9 / 55.9, 48.6 / 62.5 | 33.2 / 47.6, 34.2 / 52.1, 37.0 / 55.2 |
+| allowed, one tenant | 31.3 / 42.3, 31.1 / 42.0, 27.5 / 37.3 | 26.8 / 38.1, 27.0 / 39.2, 28.7 / 42.7 |
+| denied, eight tenants | 31.4 / 46.5, 30.0 / 45.2, 30.6 / 45.4 | 27.7 / 41.2, 30.0 / 45.4, 28.3 / 39.9 |
+
+A denied request on a shared tenant was faster in three rounds of three (it writes two entries and an alert, so it
+held the lock longest). An allowed request was faster in two of three, which this measurement cannot call a change.
+One client and eight threads in one process did not move. The single-tenant rows are still slower than the
+eight-tenant rows: the chain keeps one writer at a time per tenant, by design.
+
 Against the proposed pilot targets:
 
 - p95 authorization under 100 ms: met in every layout except eight threads in one process. Measured on one small

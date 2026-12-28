@@ -14,7 +14,7 @@ from sqlalchemy import Connection
 from sqlalchemy.exc import IntegrityError
 
 from packages.compliance.status import RULES_VERSION, STATES, control_gap, control_status, obligation_status
-from packages.core.audit import audit
+from packages.core.audit import audit, flush
 from packages.core.cases import CaseError, write_bundle
 from packages.core.db import execute, jdump, one, rows, scalar
 from packages.core.hashing import sha256_bytes, sha256_json
@@ -504,6 +504,7 @@ def export_compliance(conn: Connection, tenant_id: str, tenant_slug: str, actor_
     ids = [str(c["id"]) for c in controls if c] + [str(o["id"]) for o in obligations if o]
     link_ids = [str(li["id"]) for c in controls if c for li in c["evidence"]]
     exc_ids = [str(e["id"]) for c in controls if c for e in c["exceptions"]]
+    flush(conn)      # the bundle holds this request's own entries too
     files: dict[str, bytes] = {
         "summary.json": jdump(summary(conn, now)).encode(),
         "controls.json": jdump(controls).encode(),

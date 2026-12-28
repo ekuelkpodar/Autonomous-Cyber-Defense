@@ -44,10 +44,22 @@ def plain(value: Any) -> Any:
 
 
 @contextmanager
-def tenant_conn(engine: Engine, tenant_id: str | UUID) -> Iterator[Connection]:
+def tenant_conn(engine: Engine, tenant_id: str | UUID, defer_audit: bool = False) -> Iterator[Connection]:
+    """One tenant-scoped transaction. With ``defer_audit`` (request paths) the audit entries made inside are held and
+    appended in one step just before the commit, so the tenant's audit lock is held for that step only; see
+    ``packages/core/audit.py``. Without it every entry is appended when it is made, as before."""
+    from packages.core import audit as _audit  # noqa: I001, PLC0415 - imported here: audit imports this module
     with engine.begin() as conn:
         conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": str(tenant_id)})
-        yield conn
+        if not defer_audit:
+            yield conn
+            return
+        _audit.defer(conn)
+        try:
+            yield conn
+            _audit.flush(conn)
+        finally:
+            _audit.end_deferral(conn)
 
 
 def rows(conn: Connection, sql: str, **params: Any) -> list[dict[str, Any]]:

@@ -1298,3 +1298,19 @@ rework, an AI export history. Built one at a time.
   one run 846 to 11,369 events per second. One run each. See docs/ai-governance.md.
 - Not changed: two imports that carry the same new event at the same moment still end with one of them refused by the
   unique index, as before.
+
+### The audit lock
+
+- The chain is unchanged: one writer at a time per tenant, the same body and hash. What changed is when a request takes
+  the lock. `tenant_conn(..., defer_audit=True)` (every signed-in request, and signed decision requests) holds the
+  request's entries on the connection and appends them in one step just before the commit.
+- Guards, each with a test: a commit with entries still held is refused (the action does not commit unaudited); a
+  rolled-back savepoint drops the entries made inside it, nested ones included; a rollback writes none; holding ends
+  with the transaction and on return to the pool; a reader of the log in a request flushes first and so sees the
+  request's own entries; six threads on one tenant leave one unbroken chain with each request's entries together.
+- Not changed: the worker, the scripts, the signed batch intake and every test that opens its own transaction append
+  at once, as before.
+- Consequences to know: an entry's time is the end of its request, not the moment of the action (a few ms later, and
+  equal for a request's entries); entries of two requests are ordered by who committed first.
+- Measured: a denied decision with eight processes on one tenant, median 42 to 49 ms before, 33 to 37 ms after, three
+  rounds of three. See docs/ai-governance.md.

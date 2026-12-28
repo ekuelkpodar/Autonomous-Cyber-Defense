@@ -10,7 +10,7 @@ from typing import Any
 
 from sqlalchemy import Connection
 
-from packages.core.audit import audit
+from packages.core.audit import audit, flush
 from packages.core.db import execute, jdump, one, plain, rows, scalar
 from packages.core.hashing import sha256_bytes
 from packages.core.outbox import enqueue_projection
@@ -162,6 +162,7 @@ def export_incident(conn: Connection, tenant_id: str, tenant_slug: str, actor_id
                  i=incident_id)
     object_ids = [incident_id, *alert_ids, *[str(p["id"]) for p in plans],
                   *[str(e["id"]) for e in detail["evidence"]]]
+    flush(conn)      # the bundle holds this request's own entries too
     audit_rows = rows(conn, "SELECT * FROM audit_log WHERE object_id = ANY(:o) ORDER BY seq", o=object_ids)
     files: dict[str, bytes] = {
         "incident.json": jdump({k: v for k, v in detail.items() if k not in ("alerts", "evidence", "plans")}).encode(),

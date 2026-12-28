@@ -128,7 +128,7 @@ def decide_signed_proposal(signed: machine.Signed = Depends(signed_decision_head
     batch intake; the body is the same JSON as POST /ai/decisions. The credential is bound to one agent. The answer is
     the decision only. A decision permits nothing outside this application."""
     try:
-        with tenant_conn(get_engine(settings.database_url), signed.tenant_id) as conn:
+        with tenant_conn(get_engine(settings.database_url), signed.tenant_id, defer_audit=True) as conn:
             result = machine.accept_decision(conn, signed, body, settings.ai_gateway_mode)
     except machine.MachineError as e:
         raise _fail(e) from None

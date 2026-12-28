@@ -13,7 +13,7 @@ from packages.compliance.service import attach_linked_controls
 from packages.core import cases, telemetry
 from packages.core.anchors import NOTE as ANCHOR_NOTE
 from packages.core.anchors import verify_anchors
-from packages.core.audit import audit, verify_chain
+from packages.core.audit import audit, flush, verify_chain
 from packages.core.db import execute, jdump, one, plain, rows
 from packages.core.outbox import enqueue_for_assets, enqueue_projection
 from packages.detection import attack
@@ -316,6 +316,7 @@ def review_plan(plan_id: str, body: PlanReview, ctx: Ctx = Depends(get_ctx, scop
 def list_audit(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 100, before_seq: int | None = None,
                action: str | None = None, object_id: str | None = None):
     ctx.require("audit.read")
+    flush(ctx.conn)
     items = rows(ctx.conn, """SELECT a.*, u.email AS actor_email FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id
                               WHERE (CAST(:b AS bigint) IS NULL OR a.seq < :b)
                                 AND (CAST(:ac AS text) IS NULL OR a.action LIKE :ac || '%')

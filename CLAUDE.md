@@ -150,6 +150,11 @@
   The audit hash takes its time in UTC. A request id names one AI request: keep the 409 for the same id with other content.
   Contracts refuse what PostgreSQL cannot hold (`packages/core/storable.py`); a new raw-body route must check `storable.problem`
   itself, and a copy kept in quarantine goes through `storable.scrub`.
+- Audit entries on request paths are held and appended together just before the commit (`tenant_conn(..., defer_audit=True)`,
+  owner decision of 2026-12-29). Keep the guards: a commit with entries still held is refused, a rolled-back savepoint drops
+  the entries made inside it, holding ends with the transaction, and anything that reads `audit_log` in a request calls
+  `audit.flush(conn)` first. Never hold entries in the worker or in scripts, never write an entry outside its request's
+  transaction, and never change the body or the hash for it. An entry carries the time its request's entries were written.
 - `GET /audit/verify` checks at most `AUDIT_VERIFY_WINDOW` entries per request. A partial check is `ok: None`
   with `next_after_seq`, never a pass; a continuation must chain to the stored hash of the entry it continues from.
   `GET /audit/anchors` bounds its chain part by the same window and is `ok: None` when the log is longer and

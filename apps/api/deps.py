@@ -71,7 +71,8 @@ def get_ctx(request: Request, settings: Settings = Depends(get_settings)) -> Ite
         raise unauth from None
     engine = get_engine(settings.database_url)
     try:
-        with tenant_conn(engine, tenant_id) as conn:
+        # Audit entries of the request are appended together just before the commit (packages/core/audit.py).
+        with tenant_conn(engine, tenant_id, defer_audit=True) as conn:
             # Role and status are read from the database on every request, so role changes and
             # revocation (token_version bump) take effect immediately.
             user = one(conn, "SELECT id, role, status, token_version FROM users WHERE id = :u", u=user_id)
