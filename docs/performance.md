@@ -609,8 +609,11 @@ and the wider AI graph. None of the AI routes is in this baseline.
   described for D-12 above.
 - Against the run of 2026-12-20: the worker after the inventory import is faster (5.3 s against 9.8 s; 5.3 to 7.1 s
   in four runs), which is the graph write over several sessions. The worker after one asset change was 0.19 to 0.37 s
-  in the runs without a refused message, against 0.13 s then; with this few runs that is not established as a change,
-  and it was not looked into. Event import throughput differed by a third between two runs an hour apart, so one run
+  in the runs without a refused message, against 0.13 s then; with this few runs that is not established as a change.
+  Looked into the next day: on one 10,000-asset tenant, twelve one-asset changes each, the current code and the code
+  from before D-11 and D-12 (commit 2f60009) took the same time, a median of 220 ms against 229 ms for the three
+  messages, of which the scoped graph projection is about 190 to 205 ms. So the code did not get slower; the 0.13 s
+  of 2026-12-20 was not reproduced with either on this machine. Event import throughput differed by a third between two runs an hour apart, so one run
   cannot rank it. No request is slower in a way two runs can establish.
 
 ## What this does not show

@@ -1259,3 +1259,6 @@ the fifth rule and the destination rule's settings, not configured for that tena
 Performance baseline run again at migration 0034 (2026-12-28, two runs): no request slower in a way two runs can
 establish; the worker after an inventory import is faster. One run began with two projection messages refused by a
 Neo4j that had just started; they were retried as designed. See docs/performance.md.
+
+Followed up the one open point of that baseline (2026-12-29): the worker after one asset change takes the same time
+with the current code as with the code from before D-11 and D-12, measured side by side on one tenant.
