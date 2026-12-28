@@ -6,7 +6,7 @@ and the applicable policy are set or resolved by the server and are not fields h
 import uuid
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, Field, StringConstraints, field_validator
+from pydantic import AwareDatetime, Field, StrictBool, StrictInt, StringConstraints, field_validator
 
 from packages.domain.contracts import Strict
 
@@ -134,6 +134,12 @@ class AiEventIn(Strict):
         if v not in EVENT_TYPES:
             raise ValueError("unsupported event_type")
         return v
+
+
+class AiIntakeSettingsIn(Strict):
+    """Whether this tenant refuses unsigned AI event batches."""
+    require_signed_batches: StrictBool
+    expected_version: StrictInt = Field(ge=0)
 
 
 class AiEventBatch(Strict):

@@ -11,8 +11,8 @@ from fastapi.responses import JSONResponse
 
 from apps.api.deps import ApiError, Ctx, get_ctx
 from apps.api.settings import Settings, get_settings
-from packages.aigov import machine, service
-from packages.aigov.contracts import MachineCredentialIn
+from packages.aigov import intake, machine, service
+from packages.aigov.contracts import AiIntakeSettingsIn, MachineCredentialIn
 from packages.core.db import get_engine, plain, tenant_conn
 
 router = APIRouter(tags=["machine-credentials"])
@@ -37,6 +37,23 @@ def register_credential(body: MachineCredentialIn, ctx: Ctx = Depends(get_ctx, s
         return plain(machine.register(ctx.conn, ctx.tenant_id, ctx.user_id, body.name, body.public_key, body.kind, body.agent_ref))
     except machine.MachineError as e:
         raise _fail(e) from None
+
+
+@router.get("/ai/events/intake-settings")
+def intake_settings(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Whether this tenant refuses unsigned AI event batches, and how many collector keys are active."""
+    ctx.require("tenant.read")
+    return plain(intake.get_settings(ctx.conn))
+
+
+@router.put("/ai/events/intake-settings")
+def intake_settings_put(body: AiIntakeSettingsIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Refuse or accept unsigned AI event batches for this tenant from now on. Stored events are not affected."""
+    ctx.require("machine_credential.manage")
+    try:
+        return plain(intake.put_settings(ctx.conn, ctx.tenant_id, ctx.user_id, body.require_signed_batches, body.expected_version))
+    except intake.SettingsConflict:
+        raise ApiError(409, "conflict", "The setting changed since it was read. Read it again.") from None
 
 
 @router.post("/machine-credentials/{credential_id}/revoke")

@@ -207,6 +207,27 @@
     "title": "AiEventBatch",
     "type": "object"
    },
+   "AiIntakeSettingsIn": {
+    "additionalProperties": false,
+    "description": "Whether this tenant refuses unsigned AI event batches.",
+    "properties": {
+     "expected_version": {
+      "minimum": 0.0,
+      "title": "Expected Version",
+      "type": "integer"
+     },
+     "require_signed_batches": {
+      "title": "Require Signed Batches",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "require_signed_batches",
+     "expected_version"
+    ],
+    "title": "AiIntakeSettingsIn",
+    "type": "object"
+   },
    "AiInventoryImport": {
     "additionalProperties": false,
     "properties": {
@@ -4830,6 +4851,64 @@
     "summary": "Import Events",
     "tags": [
      "ai-governance"
+    ]
+   }
+  },
+  "/api/v1/ai/events/intake-settings": {
+   "get": {
+    "description": "Whether this tenant refuses unsigned AI event batches, and how many collector keys are active.",
+    "operationId": "intake_settings_api_v1_ai_events_intake_settings_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Intake Settings",
+    "tags": [
+     "machine-credentials"
+    ]
+   },
+   "put": {
+    "description": "Refuse or accept unsigned AI event batches for this tenant from now on. Stored events are not affected.",
+    "operationId": "intake_settings_put_api_v1_ai_events_intake_settings_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AiIntakeSettingsIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Intake Settings Put",
+    "tags": [
+     "machine-credentials"
     ]
    }
   },

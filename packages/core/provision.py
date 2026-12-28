@@ -34,6 +34,7 @@ TENANT_DATA_TABLES = [
     "ai_event_batches", "machine_credentials",
     "semantic_validation_graphs",
     "destination_rule_settings",
+    "ai_intake_settings",
     "semantic_validations", "rule_change_proposals", "retention_settings", "tenant_counters", "alert_labels", "product_aliases",
     "control_countermeasures", "control_assets", "control_exceptions",
     "control_evidence", "obligation_controls", "obligations", "controls",

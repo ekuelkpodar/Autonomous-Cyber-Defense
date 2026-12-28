@@ -745,6 +745,33 @@ function Inventory() {
   );
 }
 
+/** Whether this tenant refuses unsigned AI event batches. Off unless the tenant administrator turns it on. */
+function IntakeSetting({ admin, keysChanged }: { admin: boolean; keysChanged: unknown }) {
+  const q = useFetch("/ai/events/intake-settings", [keysChanged]);
+  const act = useAction();
+  return (
+    <div data-testid="intake-setting">
+      <h4>Unsigned event batches</h4>
+      <Async q={q}>{(d) => {
+        const set = (on: boolean) => act.run(async () => {
+          // On a refusal the stored setting is read again, so a conflict shows what is stored.
+          try { await api("/ai/events/intake-settings", { method: "PUT", body: { require_signed_batches: on, expected_version: d.version } }); } finally { q.reload(); }
+          return on ? "Unsigned batches are refused from now on." : "Unsigned batches are accepted again from now on.";
+        });
+        return (<>
+          <p><strong>Unsigned batches:</strong> <span className="tag">{d.require_signed_batches ? "Refused: only signed batches are stored" : "Accepted"}</span>
+            {" "}Active collector keys: {d.active_collector_keys}.{d.updated_at ? ` Last changed ${when(d.updated_at)}.` : ""}</p>
+          {d.warning && <div className="banner warn" role="note">{d.warning}</div>}
+          <p className="muted small">{d.note}</p>
+          {admin ? <button disabled={act.busy} onClick={() => set(!d.require_signed_batches)}>{d.require_signed_batches ? "Accept unsigned batches again" : "Refuse unsigned batches"}</button>
+            : <p className="muted small">Changing this needs the tenant administrator role.</p>}
+          {act.status}
+        </>);
+      }}</Async>
+    </div>
+  );
+}
+
 function MachineCredentials({ admin }: { admin: boolean }) {
   const q = useFetch("/machine-credentials");
   const b = useFetch("/ai/events/signed-batches");
@@ -793,6 +820,7 @@ function MachineCredentials({ admin }: { admin: boolean }) {
       </div> : <p className="muted small">Registering or revoking a key needs the tenant administrator role. The private key is made and kept on the collector or agent runtime and is never entered here.</p>}
       {admin && <p className="muted small">Make the key pair on the collector or agent runtime with <code>scripts/sign_batch.py keygen</code>. Only the public key is entered here; never paste a private key.</p>}
       {act.status}
+      <IntakeSetting admin={admin} keysChanged={q.data?.items?.length} />
       <Async q={b}>{(d) => d.items.length === 0 ? <p className="muted">No signed batch has been stored.</p> : (
         <Table caption={`Newest signed batches (up to ${d.limit})`} rows={d.items} cols={[
           { h: "Received", r: (x: any) => when(x.received_at) },

@@ -221,3 +221,6 @@
   adapter validates a local document and stores nothing, never fetches, and the proposal export must stay inert (no
   token, endpoint or command field, not even an empty one, and nothing sent). In the export "reviewed" means a person's
   recorded review of the plan's current digest, never that the plan was simulated.
+- Unsigned-batch refusal (`packages/aigov/intake.py`, owner decision of 2026-12-29): a tenant setting, off by default, that only
+  the unsigned route reads. Never turn it on for a tenant by default or from a signal, never let it reject a signed batch, keep the
+  refusal storing nothing but its audit entry, and keep the warning when no collector key is active.

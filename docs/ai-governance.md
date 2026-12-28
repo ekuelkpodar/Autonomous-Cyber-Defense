@@ -184,8 +184,15 @@ Owner decision D-13 (2026-12-21): a collector has its own credential and role, a
   forgets a key; that is older than this feature and not changed here.
 - These points came from an independent review of the feature on 2026-12-22, which found no way around the
   signature, no effect across tenants and no replay that stores anything.
-- Not built: key rotation other than revoking and registering a new key, an expiry date on a key, a rate limit per
-  credential, and refusing unsigned batches for a tenant. Each needs an owner decision. The clock window is my default.
+- Refusing unsigned batches (owner decision of 2026-12-29): a tenant setting, off by default
+  (`GET`/`PUT /ai/events/intake-settings`, table `ai_intake_settings`, `packages/aigov/intake.py`). Only the role that
+  manages machine credentials changes it, against the version it read; the change is an audit entry. When on,
+  `POST /ai/events/batches` answers 403 `unsigned_batches_refused`, stores nothing and leaves a deny entry in the audit
+  log; signed batches enter as before. Turning it on with no active collector key is allowed and answered with a
+  warning, since it stops all AI event intake until a key is registered. It does not apply to the seeding of synthetic
+  demo data, which does not pass the API, and it says nothing about events already stored.
+- Not built: key rotation other than revoking and registering a new key, an expiry date on a key, and a rate limit per
+  credential. Each needs an owner decision. The clock window is my default.
 
 ### Machine credentials for agent runtimes
 

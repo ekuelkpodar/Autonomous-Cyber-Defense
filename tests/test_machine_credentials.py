@@ -399,3 +399,37 @@ def test_a_signed_request_in_shadow_runs_nothing_and_a_request_without_its_heade
             {(401, "unauthenticated", "A valid request signature is required.")}
         with tenant_a.conn() as c:
             assert counted == (scalar(c, "SELECT count(*) FROM ai_decisions"), scalar(c, "SELECT count(*) FROM audit_log"))
+
+
+@pytest.mark.security
+def test_a_tenant_can_refuse_unsigned_batches_and_signed_ones_still_enter(tenant_a, tenant_b):
+    SET = "/ai/events/intake-settings"
+    unsigned = lambda t, prefix: t.post("/ai/events/batches", json.loads(batch(t, prefix, 1)))  # noqa: E731
+    first = tenant_a.get(SET, role="viewer").json()
+    assert first["require_signed_batches"] is False and first["version"] == 0 and first["active_collector_keys"] == 0
+    assert unsigned(tenant_a, "u0").status_code == 201                                    # off by default: as before
+    # Only the role that manages machine credentials may change it, and only against the version it read.
+    assert tenant_a.put(SET, {"require_signed_batches": True, "expected_version": 0}, role="analyst").status_code == 403
+    assert tenant_a.put(SET, {"require_signed_batches": "yes", "expected_version": 0}, role="tenant_admin").status_code == 422
+    on = tenant_a.put(SET, {"require_signed_batches": True, "expected_version": 0}, role="tenant_admin")
+    assert on.status_code == 200 and on.json()["require_signed_batches"] is True and on.json()["version"] == 1
+    assert "No collector key is active" in on.json()["warning"]                           # said, not prevented
+    assert tenant_a.put(SET, {"require_signed_batches": False, "expected_version": 0}, role="tenant_admin").status_code == 409
+    with tenant_a.conn() as c:
+        events = scalar(c, "SELECT count(*) FROM ai_events")
+    refused = unsigned(tenant_a, "u1")
+    assert (refused.status_code, refused.json()["error"]["code"]) == (403, "unsigned_batches_refused")
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM ai_events") == events                      # nothing of the batch was stored
+        assert scalar(c, "SELECT count(*) FROM audit_log WHERE action = 'ai.events.unsigned_refused' AND decision = 'deny'") == 1
+        assert scalar(c, "SELECT count(*) FROM audit_log WHERE action = 'ai.intake_settings'") == 1
+    # A signed batch enters as before, and the warning goes once a key is active.
+    key = Ed25519PrivateKey.generate()
+    cred = register(tenant_a, key)
+    assert send(tenant_a, key, cred, batch(tenant_a, "s1", 1)).status_code == 201
+    assert tenant_a.get(SET).json()["warning"] is None and tenant_a.get(SET).json()["active_collector_keys"] == 1
+    # Another tenant is not affected and cannot see the setting.
+    assert tenant_b.get(SET).json()["require_signed_batches"] is False and unsigned(tenant_b, "b0").status_code == 201
+    # Off again: unsigned batches are accepted from then on.
+    off = tenant_a.put(SET, {"require_signed_batches": False, "expected_version": 1}, role="tenant_admin")
+    assert off.status_code == 200 and off.json()["version"] == 2 and unsigned(tenant_a, "u2").status_code == 201

@@ -1278,3 +1278,12 @@ rework, an AI export history. Built one at a time.
 - Related records of such an alert start from the runs of the events it names.
 - My choices, for the owner to change: severity medium (the rule's own); grouping by UTC day; an event is judged once
   and a later approval closes nothing; no alert in retrospect for events stored before this change.
+
+### Refusing unsigned batches
+
+- Migration 0035 `ai_intake_settings` (RLS, in the provisioning and isolation lists). `packages/aigov/intake.py`,
+  `GET`/`PUT /ai/events/intake-settings`, console control in the collector section. Off by default.
+- When on, `POST /ai/events/batches` is refused with 403 and a deny entry in the audit log; nothing is stored.
+- My choices, for the owner to change: turning it on without an active collector key is allowed with a warning, not
+  prevented; the role is the one that manages machine credentials (tenant administrator); no history table beyond the
+  audit entries; the synthetic demo seeding does not pass the API and is not affected.

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
 from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
-from packages.aigov import baselines, correlate, decide, grantuse, rules, service
+from packages.aigov import baselines, correlate, decide, grantuse, intake, rules, service
 from packages.aigov.contracts import AiEventBatch, AiInventoryImport, AiReviewDecision, ProposalIn
 from packages.core.db import one, plain, rows
 
@@ -147,6 +147,13 @@ def revoke(delegation_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
 @router.post("/ai/events/batches", status_code=201)
 def import_events(body: AiEventBatch, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("events.import")
+    if intake.unsigned_refused(ctx.conn):
+        # The tenant accepts AI events only as batches signed with a registered collector key. Nothing of the batch is kept.
+        raise ApiError(403, "unsigned_batches_refused",
+                       "This tenant accepts AI events only as batches signed with a registered collector key. Nothing was stored.",
+                       audit_entry={"tenant_id": ctx.tenant_id, "actor_id": ctx.user_id, "action": "ai.events.unsigned_refused",
+                                    "object_type": "ai_event_batch", "decision": "deny",
+                                    "reason": "the tenant's intake setting refuses unsigned batches", "correlation_id": ctx.request_id})
     return service.import_events(ctx.conn, ctx.tenant_id, ctx.user_id, body.events)
 
 

@@ -647,12 +647,25 @@ try {
     return fetch(`${BASE}/api/v1/ai/events/signed-batches`, { method: "POST", body, headers: { "Content-Type": "application/json", "X-ACIP-Tenant": tenantId,
       "X-ACIP-Credential": credId, "X-ACIP-Sent-At": sentAt, "X-ACIP-Signature": crypto.sign(null, Buffer.from(msg), pair.privateKey).toString("base64") } });
   };
+  // The tenant refuses unsigned batches: a signed-in person's batch is refused, and the setting is switched off again.
+  const intake = page.getByTestId("intake-setting");
+  await intake.getByText("Accepted", { exact: true }).waitFor();
+  await intake.getByRole("button", { name: "Refuse unsigned batches" }).click();
+  await intake.getByText("Refused: only signed batches are stored").waitFor();
+  const token = await page.evaluate(() => sessionStorage.getItem("acip.token"));
+  const unsigned = () => fetch(`${BASE}/api/v1/ai/events/batches`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ events: [{ schema_version: "ai.event.v1", event_id: `e2e-unsigned-${Date.now()}`, source_id: "e2e-collector-synthetic",
+      event_type: "sensor.heartbeat", occurred_at: new Date().toISOString() }] }) });
+  assert.equal((await unsigned()).status, 403);
   // A body changed after signing is refused; the untouched one is stored; the same one again is not stored twice.
   assert.equal((await sendSigned(Buffer.from(signedBody.toString().replace("hb-1", "hb-2")), signedBody)).status, 401);
   const stored = await sendSigned(signedBody);
   assert.equal(stored.status, 201);
   assert.equal((await stored.json()).accepted, 1);
   assert.equal((await sendSigned(signedBody)).status, 409);
+  await intake.getByRole("button", { name: "Accept unsigned batches again" }).click();
+  await intake.getByText("Accepted", { exact: true }).waitFor();
+  assert.equal((await unsigned()).status, 201);
   await page.reload();
   await mc.getByRole("table", { name: /Newest signed batches/ }).getByRole("cell", { name: "e2e collector (synthetic)" }).waitFor();
   await page.getByRole("table", { name: "Collectors" }).getByRole("row", { name: /e2e-collector/ }).getByRole("cell", { name: "1", exact: true }).first().waitFor();
