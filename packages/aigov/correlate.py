@@ -53,8 +53,12 @@ def related(conn: Connection, alert_id: str) -> dict[str, Any] | None:
     if len(own) < len(set(ids)):
         cut.append(f"decisions named by the alert ({len(set(ids)) - len(own)} named and not found)")
     requests = sorted({d["request_id"] for d in own})
-    runs = sorted({d["run_ref"] for d in own if d["run_ref"]})
-    agents = sorted({d["agent_ref"] for d in own})
+    # An alert raised from imported events (AI-01) names no decision. It names its agent and the runs of its events,
+    # so the records of those runs are found the same way.
+    ev = alert["evidence"]
+    from_events = [r for r in ev.get("run_refs", []) if isinstance(r, str)][:NAMED] if ev.get("events") else []
+    runs = sorted({d["run_ref"] for d in own if d["run_ref"]} | set(from_events))
+    agents = sorted({d["agent_ref"] for d in own} | ({ev["agent_ref"]} if ev.get("events") and isinstance(ev.get("agent_ref"), str) else set()))
     items: list[dict[str, Any]] = []
     # A run id is whatever the runtime reported. A decision of the same run is joined as exact only for the alert's own
     # agents: another agent that reported the same run id is not the same run. The same holds for an event that names an

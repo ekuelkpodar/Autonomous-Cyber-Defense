@@ -1262,3 +1262,19 @@ Neo4j that had just started; they were retried as designed. See docs/performance
 
 Followed up the one open point of that baseline (2026-12-29): the worker after one asset change takes the same time
 with the current code as with the code from before D-11 and D-12, measured side by side on one tenant.
+
+## 71. Owner decision of 2026-12-29: the five items left unapproved on 2026-12-22
+
+The owner asked for all five: AI-01 to alerting, refusing unsigned batches, batching AI event intake, the audit lock
+rework, an AI export history. Built one at a time.
+
+### AI-01 to alerting
+
+- `packages/aigov/observed.py`: when events are imported, each stored `tool.result_observed` that names an agent and a
+  destination is judged against the destination's history at the event's time. Not approved at the time: an alert
+  (`ai-01-destination-outside-policy@3`, medium), one per agent, destination and UTC day, later events added to it,
+  one audit entry per alert created. Undecided cases raise nothing. `rules.py` stays read-only and uses the same
+  `judge`; rules version `ai-rules-2026.12.5`, AI-01 revision 3.
+- Related records of such an alert start from the runs of the events it names.
+- My choices, for the owner to change: severity medium (the rule's own); grouping by UTC day; an event is judged once
+  and a later approval closes nothing; no alert in retrospect for events stored before this change.

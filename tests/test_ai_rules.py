@@ -4,11 +4,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from packages.aigov import demo, rules, service
+from packages.aigov import demo, observed, rules, service
 from packages.aigov.contracts import AiInventoryImport, ProposalIn
-from packages.core.db import execute, scalar
+from packages.core.db import execute, rows, scalar
 
-SHADOW = {"AI-01", "AI-03", "AI-05", "AI-06", "AI-07", "AI-08", "AI-09", "AI-10", "AI-11", "AI-12", "AI-16"}
+SHADOW = {"AI-03", "AI-05", "AI-06", "AI-07", "AI-08", "AI-09", "AI-10", "AI-11", "AI-12", "AI-16"}
 ABSENT = {"AI-13", "AI-14", "AI-15"}
 COUNTED = ("alerts", "ai_decisions", "ai_events", "ai_reviews", "ai_fixture_effects", "audit_log", "alert_labels", "outbox")
 
@@ -31,9 +31,9 @@ def test_catalog_lists_all_sixteen_rules_and_says_which_are_not_evaluated(tenant
     got = {r["id"]: r for r in cat["rules"]}
     assert list(got) == [f"AI-{n:02d}" for n in range(1, 17)] and cat["rules_version"] == rules.RULES_VERSION
     assert {i for i, r in got.items() if r["status"] == "shadow"} == SHADOW
-    assert {i for i, r in got.items() if r["status"] == "alerting"} == {"AI-02", "AI-04"}
+    assert {i for i, r in got.items() if r["status"] == "alerting"} == {"AI-01", "AI-02", "AI-04"}
     assert {i for i, r in got.items() if r["status"] == "not_evaluated"} == ABSENT and all(got[i]["missing"] for i in ABSENT)
-    assert all(r["owner"] == "unassigned" for r in got.values()) and got["AI-01"]["revision"] == 2 and got["AI-02"]["revision"] == 1           # nobody has accepted a rule
+    assert all(r["owner"] == "unassigned" for r in got.values()) and got["AI-01"]["revision"] == 3 and got["AI-02"]["revision"] == 1           # nobody has accepted a rule
     assert all(r["guard"] and r["triage"] and r["false_positives"] and r["dedup"] for i, r in got.items() if i not in ABSENT)
 
 
@@ -67,7 +67,7 @@ def test_evaluating_the_scenario_finds_what_the_records_support_and_writes_nothi
         assert {t: scalar(c, f"SELECT count(*) FROM {t}") for t in COUNTED} == before               # noqa: S608
     # Another tenant: nothing examined, which is not the same as no finding.
     other = by_id(tenant_b.get("/ai/rules/evaluate").json())
-    assert all(other[i]["state"] == "nothing_examined" and other[i]["findings"] == [] for i in SHADOW | {"AI-02", "AI-04"})
+    assert all(other[i]["state"] == "nothing_examined" and other[i]["findings"] == [] for i in SHADOW | {"AI-01", "AI-02", "AI-04"})
     assert tenant_a.get("/ai/rules/evaluate", params={"hours": 1000}).status_code == 422
 
 
@@ -85,6 +85,63 @@ def test_observed_destination_is_judged_only_against_a_record_that_stood_at_the_
     texts = " ".join(i["text"] for i in r["insufficient"])
     assert "never-registered is not on record" in texts and "not in the AI inventory" in texts
     assert not any("broker-known" in f["text"] for f in r["findings"])                              # an approved destination is no finding
+
+
+AI01 = "SELECT id, severity, rule_version, evidence, reasons, provenance FROM alerts WHERE rule_id = 'ai-01-destination-outside-policy'"
+
+
+@pytest.mark.security
+def test_ai01_raises_one_alert_at_intake_for_what_the_evaluation_calls_a_finding_and_nothing_for_what_is_undecided(tenant_a, tenant_b):
+    seed(tenant_a)
+    seed(tenant_b)
+    at = later(1)
+    obs = lambda n, dest, **kw: demo._event(n, "tool.result_observed", at, request_id=f"obs-{n}", destination_ref=dest, **kw)  # noqa: E731
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM alerts WHERE rule_id LIKE 'ai-01%'") == 0            # the seed's own report is undecided
+        audits = scalar(c, "SELECT count(*) FROM audit_log WHERE action = 'alert.created'")
+        service.import_events(c, tenant_a.id, None, [
+            obs(60, "recipient-unknown"), obs(61, "broker-known"), obs(62, "never-registered"),
+            {**obs(63, "recipient-unknown"), "agent_ref": "unknown-workload"}, obs(64, "recipient-unknown")])
+        got = rows(c, AI01)
+        # One alert for the agent, the destination and the day; the approved, the unregistered and the unknown workload raise none.
+        assert len(got) == 1 and got[0]["severity"] == "medium" and got[0]["rule_version"] == "3"
+        ev = got[0]["evidence"]
+        assert [e["event_id"] for e in ev["events"]] == ["evt-0060", "evt-0064"] and ev["events_reported"] == 2
+        assert ev["agent_ref"] == "dispatch-assistant" and ev["destination_ref"] == "recipient-unknown" and ev["decision_ids"] == []
+        assert ev["status_at_the_time"] and "approved" not in ev["status_at_the_time"]
+        assert "relayed as reported" in ev["what_happened"] and "That anything was transferred" in ev["not_shown_by_this_alert"]
+        assert "Judged once" in got[0]["reasons"][1] and got[0]["provenance"] == {"rule": "ai-01-destination-outside-policy@3", "source": "ai_event",
+                                                                                 "inferred": False}
+        assert scalar(c, "SELECT count(*) FROM audit_log WHERE action = 'alert.created'") == audits + 1
+        # The alert and the read-only evaluation agree on what is a finding.
+        r = by_id(rules.evaluate(c, 1, now=later(2)))["AI-01"]
+        assert {f["dedup_key"] for f in r["findings"]} == {"AI-01:dispatch-assistant:recipient-unknown"}
+        # A second import the same day adds to the alert; a replay of a stored event adds nothing.
+        service.import_events(c, tenant_a.id, None, [obs(65, "recipient-unknown"), obs(60, "recipient-unknown")])
+        again = rows(c, AI01)
+        assert len(again) == 1 and again[0]["evidence"]["events_reported"] == 3
+        assert scalar(c, "SELECT count(*) FROM audit_log WHERE action = 'alert.created'") == audits + 1
+        # Approving the destination afterwards does not close or change the alert: an event is judged once.
+        execute(c, """INSERT INTO ai_destination_revisions (tenant_id, destination_id, external_id, status, max_classification)
+                      SELECT tenant_id, id, external_id, 'approved', max_classification FROM ai_destinations WHERE external_id = 'recipient-unknown'""")
+        assert rows(c, AI01)[0]["evidence"]["events_reported"] == 3
+    with tenant_b.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM alerts WHERE rule_id LIKE 'ai-01%'") == 0
+    # Its related records start from the runs of the events it names.
+    rel = tenant_a.get(f"/ai/alerts/{again[0]['id']}/related", role="viewer").json()
+    assert rel["runs"] == ["run-42"] and {"evt-0060", "evt-0064", "evt-0065"} <= {r["ref"] for r in rel["related"]}
+    listed = tenant_a.get("/alerts", params={"limit": 100}).json()["items"]
+    assert [a["rule_id"] for a in listed if a["rule_id"].startswith("ai-01")] == ["ai-01-destination-outside-policy"]
+
+
+def test_the_alert_writer_and_the_evaluation_share_one_judgement():
+    old, new = datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 2, tzinfo=UTC)
+    h = [{"status": "pending", "effective_from": old}, {"status": "approved", "effective_from": new}]
+    assert observed.judge(False, True, h, new) == ("insufficient", "workload_not_on_record")
+    assert observed.judge(True, False, h, new) == ("insufficient", "destination_not_on_record")
+    assert observed.judge(True, True, h, old - timedelta(seconds=1)) == ("insufficient", "destination_recorded_after_event")
+    assert observed.judge(True, True, h, old) == ("candidate", "pending") and observed.judge(True, True, h, new) == ("in_policy", "approved")
+    assert set(rules._AI01_UNSURE) == {"workload_not_on_record", "destination_not_on_record", "destination_recorded_after_event"}
 
 
 def test_a_result_without_a_decision_waits_for_the_ingestion_allowance_and_observe_mode_is_undecided(tenant_a, tenant_b):

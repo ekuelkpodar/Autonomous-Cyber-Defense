@@ -235,11 +235,12 @@ credential, the reduced answer, and the same 5-minute window as for batches.
 `GET /ai/rules` lists all sixteen rules of the request with revision, inputs, guard, expected false positives
 and triage steps. `GET /ai/rules/evaluate?hours=24` evaluates them over stored records (at most seven days and
 2,000 records per source per request; `complete: false` when cut). It writes nothing: no alert, no label, no
-parameter. No rule has an owner yet.
+parameter. The alerts of the three alerting rules are written where their record is stored: with the decision
+(AI-02, AI-04) or at event intake (AI-01). No rule has an owner yet.
 
 | Rule | Status | How it is evaluated here |
 |---|---|---|
-| AI-01 destination outside policy at event time | shadow (revision 2) | A reported result at a destination that was not approved **at the time of the event**, read from the destination's recorded history. Undecided when the workload or destination is not on record, or the destination was first recorded after the event. |
+| AI-01 destination outside policy at event time | alerting (revision 3, owner decision of 2026-12-29) | A reported result at a destination that was not approved **at the time of the event**, read from the destination's recorded history. The alert is written when the event is imported (`packages/aigov/observed.py`): one per agent, destination and UTC day, medium, worded as a source's report that shows no transfer. An event is judged once; approving or revoking the destination later changes no alert. Undecided when the workload or destination is not on record, or the destination was first recorded after the event. |
 | AI-02 tool outside delegated task | alerting | From the decision; worded as a refused attempt. |
 | AI-03 revoked or stale delegation | shadow | Refused use of a delegation not in force; a delegation in force whose agent is no longer active and approved. "Overbroad" has no definition yet and is not evaluated. |
 | AI-04 restricted data to an unauthorized destination | alerting | From the decision. |
@@ -618,8 +619,9 @@ Against the proposed pilot targets:
 - p95 authorization under 100 ms: met in every layout except eight threads in one process. Measured on one small
   machine with tiny tenants; unverified with a network hop, TLS, a large inventory or a long audit chain.
 - p95 ingestion to alert under 10 s: an AI alert is written in the same transaction as the denied decision, so for
-  this path the time to alert is the decision time above. Alerts from imported AI events do not exist (the AI
-  rules that read events are evaluated read-only and raise none), so there is nothing to measure there.
+  this path the time to alert is the decision time above. Since 2026-12-29 one rule (AI-01) raises its
+  alert from an imported event, in the transaction that stores the event, so its time to alert is the import time;
+  that was not measured separately.
 - Precision at least 90 % and recall at least 85 %: unverified. No labelled data exists.
 - Deterministic prohibited fixture cases denied, zero isolation failures, audit linkage of local effects, no
   duplicate effects: checked by tests on synthetic fixtures (`tests/test_ai_governance.py`, `tests/test_isolation.py`).

@@ -18,6 +18,7 @@ from sqlalchemy import Connection
 from sqlalchemy.exc import OperationalError
 
 from packages.aigov import decide as D
+from packages.aigov import observed
 from packages.aigov.contracts import AiEventIn, AiInventoryImport, AiReviewDecision, ProposalIn
 from packages.core import storable, telemetry
 from packages.core.audit import audit
@@ -463,6 +464,7 @@ def import_events(conn: Connection, tenant_id: str, collector_id: str | None, ra
     actor = collector_id or machine_id
     counts = {"accepted": 0, "duplicates": 0, "conflicts": 0, "quarantined": 0}
     seen: dict[str, datetime] = {}  # agent reference -> latest time among the events stored in this call
+    results: list[dict[str, Any]] = []  # stored reports of a result at a destination, for rule AI-01
     for raw in raw_events:
         try:
             e = AiEventIn.model_validate(raw)
@@ -490,6 +492,9 @@ def import_events(conn: Connection, tenant_id: str, collector_id: str | None, ra
                 t=tenant_id, s=e.source_id, e=e.event_id, sv=e.schema_version, ty=e.event_type, at=e.occurred_at, run=e.run_id,
                 tr=e.trace_id, rq=e.request_id, ag=e.agent_ref, b=jdump(body), h=digest, c=collector_id, bt=batch_id)
         counts["accepted"] += 1
+        if e.event_type == "tool.result_observed" and e.agent_ref and e.destination_ref:
+            results.append({"source_id": e.source_id, "event_id": e.event_id, "agent_ref": e.agent_ref,
+                            "destination_ref": e.destination_ref, "run_ref": e.run_id, "occurred_at": e.occurred_at})
         if e.run_id:
             _touch_run(conn, tenant_id, e)
         if e.agent_ref:
@@ -500,12 +505,15 @@ def import_events(conn: Connection, tenant_id: str, collector_id: str | None, ra
     for ref in sorted(seen):
         execute(conn, "UPDATE ai_agents SET last_seen_at = GREATEST(COALESCE(last_seen_at, :at), :at) WHERE external_id = :a",
                 at=seen[ref], a=ref)
+    # AI-01 (alerting since the owner decision of 2026-12-29): judged here, once, for the events just stored.
+    alerts = observed.raise_alerts(conn, tenant_id, results)
     for k, v in counts.items():
         if v:
             telemetry.count("acip.import.records", v, kind="ai_events", outcome=k)
     audit(conn, tenant_id=tenant_id, actor_id=actor, action="ai.events.import_signed" if batch_id else "ai.events.import",
           object_type="ai_event_batch", object_id=batch_id,
-          reason=("signed with a registered machine key; " if batch_id else "") + ", ".join(f"{k}={v}" for k, v in counts.items()), after=counts)
+          reason=("signed with a registered machine key; " if batch_id else "") + ", ".join(f"{k}={v}" for k, v in counts.items()),
+          after={**counts, "alerts_created": alerts})
     return counts
 
 

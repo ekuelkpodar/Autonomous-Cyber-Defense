@@ -160,7 +160,10 @@
   request once and the request is evaluated again. Keep the wording "would allow" / "allowed locally", keep gaps
   stated, and never word a decision as an observation or as prevention outside the demo tool.
 - AI rules (`packages/aigov/rules.py`) are evaluated read-only: never write an alert, label or parameter from there,
-  and never move a rule from `shadow` to `alerting` without an owner decision. Keep each guard: what cannot be
+  and never move a rule from `shadow` to `alerting` without an owner decision. AI-01 is alerting since the owner decision of
+  2026-12-29: its alert is written only in `packages/aigov/observed.py`, at event intake, with the same `judge` the
+  evaluation uses (a test compares). Keep it judged once per event, undecided cases raising nothing, one alert per agent,
+  destination and UTC day, and the wording "reported by a source", never a transfer. Keep each guard: what cannot be
   decided is `insufficient_evidence` or `nothing_examined`, never `no_finding`. A changed rule needs a new revision
   and `RULES_VERSION`.
 - Granted against requested (`packages/aigov/grantuse.py`): read-only and bounded by `DECISION_CAP`; keep the words "requested" and
