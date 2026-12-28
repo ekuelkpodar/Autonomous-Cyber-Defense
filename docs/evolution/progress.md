@@ -1255,3 +1255,7 @@ and clears the destination rule's settings, and checks the graph label of a clou
 
 README: the alert-triage screenshot was taken again from the seeded synthetic demo tenant (2026-12-27); it now shows
 the fifth rule and the destination rule's settings, not configured for that tenant.
+
+Performance baseline run again at migration 0034 (2026-12-28, two runs): no request slower in a way two runs can
+establish; the worker after an inventory import is faster. One run began with two projection messages refused by a
+Neo4j that had just started; they were retried as designed. See docs/performance.md.

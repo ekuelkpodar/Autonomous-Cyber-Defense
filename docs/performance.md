@@ -1,6 +1,6 @@
 # Performance baseline
 
-Last measured on 2026-12-07 (graph projection in Neo4j), with `scripts/perf_baseline.py` (`make perf`). These are measurements of
+First measured on 2026-12-07; the latest re-run is the section of 2026-12-28 near the end. Measured then (graph projection in Neo4j), with `scripts/perf_baseline.py` (`make perf`). These are measurements of
 one run on one small machine, not guarantees. The single-client baseline comes first; a concurrent run
 (`scripts/load_test.py`, `make load-test`) is in its own section below.
 
@@ -580,6 +580,38 @@ old code, 35.1 and 37.8 for the new, with the same median per request. So the tw
 AI work added no cost to these requests. What the comparison does not explain is the gap to 7 December: the machine
 is not the same (another kernel build), and the database then held a different history. No cause was established
 beyond that, and the earlier figures were not reproduced.
+
+## Re-run at migration 0034 (2026-12-28)
+
+Two runs of `make perf` on a new scratch database, same machine class and dataset size (10,000 assets, 100,000
+events), after the destination rule, the batched graph writes over several sessions (D-12), the machine credentials
+and the wider AI graph. None of the AI routes is in this baseline.
+
+| Step or request | First run | Second run |
+|---|---|---|
+| Inventory import / worker afterwards | 2.6 s / see below | 2.6 s / 5.3 s |
+| Event import (100,000) / worker afterwards | 19.2 s (about 5,200 events per second) / see below | 26.3 s (about 3,800 per second) / 10.6 s |
+| Worker after one asset change | 0.9 s | 0.37 s |
+| `GET /overview` p95 | 34 ms | 54 ms |
+| `GET /assets` page 1 / with `q=` p95 | 17 ms / 29 ms | 14 ms / 23 ms |
+| `GET /events` page 1 / with `q=` p95 | 13 ms / 59 ms | 15 ms / 59 ms |
+| `GET /alerts`, `GET /findings`, `GET /risk/assessments` p95 | 17 ms, 16 ms, 20 ms | 18 ms, 15 ms, 18 ms |
+| Graph neighborhood, 2 hops / 3 hops / service 5 hops limit 500, p95 | 48 ms / 42 ms / 96 ms | 31 ms / 30 ms / 84 ms |
+| `GET /audit` page 1 / `GET /audit/verify` p95 | 17 ms / 23 ms | 15 ms / 21 ms |
+| Assistant answer: one identifier / common word / no match, p95 | 122 ms / 83 ms / 84 ms | 107 ms / 77 ms / 83 ms |
+
+- The first run's worker times are not comparable. Neo4j had been started seconds before, and two projection
+  messages were refused at the first attempt (`ServiceUnavailable`). The worker put them back with its backoff, as
+  designed, so the first drain ended after 0.4 s and the projection ran after the event import (19.5 s there). Both
+  succeeded at the second attempt; nothing was dead-lettered and the row counts match every earlier run. Three shorter
+  runs and the second full run had no refused message.
+- Every run logged two lock waits between graph write sessions, which the driver retried. That is the behaviour
+  described for D-12 above.
+- Against the run of 2026-12-20: the worker after the inventory import is faster (5.3 s against 9.8 s; 5.3 to 7.1 s
+  in four runs), which is the graph write over several sessions. The worker after one asset change was 0.19 to 0.37 s
+  in the runs without a refused message, against 0.13 s then; with this few runs that is not established as a change,
+  and it was not looked into. Event import throughput differed by a third between two runs an hour apart, so one run
+  cannot rank it. No request is slower in a way two runs can establish.
 
 ## What this does not show
 
