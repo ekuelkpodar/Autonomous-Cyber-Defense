@@ -533,3 +533,63 @@ def test_an_agent_is_last_seen_at_the_latest_stored_event_whatever_the_order_wit
     assert tenant_a.post("/ai/events/batches", {"events": [old, ev[1]]}).json() == {"accepted": 1, "duplicates": 1, "conflicts": 0, "quarantined": 0}
     with tenant_a.conn() as c:
         assert scalar(c, "SELECT last_seen_at FROM ai_agents WHERE external_id = 'dispatch-assistant'") == later[1]
+
+
+def test_a_batch_stored_in_sets_leaves_what_the_same_events_one_by_one_leave(tenant_a, tenant_b):
+    """Owner decision of 2026-12-29: events are stored in sets. The reference is the same events sent one at a time."""
+    for t in (tenant_a, tenant_b):
+        with t.conn() as c:
+            demo.seed_freight(c, t.id, t.users["analyst"], "SHADOW")
+    t0 = datetime.now(UTC) + timedelta(minutes=5)
+    at = lambda k: t0 + timedelta(seconds=k)  # noqa: E731
+    ev = lambda n, kind, k, run, **x: {**demo._event(n, kind, at(k), run=run), **x}  # noqa: E731
+    bare = lambda n, k, run: {"schema_version": demo.AI_EVENT_SCHEMA, "event_id": f"evt-{n:04d}", "source_id": demo.SOURCE,  # noqa: E731
+                              "event_type": "tool.requested", "occurred_at": at(k).isoformat(), "run_id": run}
+    batch = [
+        bare(700, 1, "run-new-a"),                                               # a run first seen without an agent: "unknown"
+        ev(701, "tool.requested", 2, "run-new-a", agent_ref="not-in-inventory", task_ref="task-first", trace_id=None),
+        ev(702, "run.started", 9, "run-new-a", task_ref="task-second", parent_run_id="run-42"),
+        ev(703, "run.started", 3, "run-new-a"),                                   # a second, earlier start: the last reported wins
+        ev(704, "run.ended", 20, "run-new-a"),
+        ev(705, "tool.requested", 21, "run-new-a"),                               # after the end: the run stays ended
+        ev(706, "tool.requested", 4, "run-42", delegation_ref="grant-other"),     # an existing run keeps what it had
+        ev(707, "run.ended", 30, "run-43"),
+        ev(703, "run.started", 3, "run-new-a"),                                   # an identical repeat inside the batch
+        ev(704, "run.ended", 99, "run-new-a"),                                    # the same id with other content: a conflict
+        {"schema_version": demo.AI_EVENT_SCHEMA, "event_id": "evt-bad"},            # unreadable
+        bare(708, 5, "run-new-b"),
+        {**bare(709, 6, "run-new-b"), "agent_ref": "unknown"},
+        ev(710, "tool.result_observed", 7, "run-new-b", request_id="obs-b", destination_ref="recipient-unknown"),
+        {k: v for k, v in bare(711, 8, "run-none").items() if k != "run_id"},     # an event that names no run
+    ]
+    with tenant_a.conn() as c:
+        whole = service.import_events(c, tenant_a.id, None, batch)
+    single = {"accepted": 0, "duplicates": 0, "conflicts": 0, "quarantined": 0}
+    with tenant_b.conn() as c:
+        for e in batch:
+            for k, v in service.import_events(c, tenant_b.id, None, [e]).items():
+                single[k] += v
+    assert whole == single == {"accepted": 12, "duplicates": 1, "conflicts": 1, "quarantined": 1}
+
+    def left(t):
+        with t.conn() as c:
+            # The seed dated its own runs when it ran, so their start is compared only for the runs this batch made.
+            runs = rows(c, """SELECT r.external_id, r.trace_id, a.external_id AS agent, r.agent_ref, r.task_ref, r.delegation_ref, r.parent_run_ref,
+                                     CASE WHEN r.external_id LIKE 'run-new-%' THEN r.started_at END AS started_at, r.ended_at, r.status, r.version
+                              FROM ai_runs r LEFT JOIN ai_agents a ON a.id = r.agent_id ORDER BY r.external_id""")
+            events = rows(c, """SELECT source_id, event_id, schema_version, event_type, occurred_at, run_ref, trace_id, request_id, agent_ref,
+                                       body, content_sha256 FROM ai_events WHERE event_id LIKE 'evt-07%' ORDER BY source_id, event_id""")
+            seen = rows(c, "SELECT external_id, last_seen_at FROM ai_agents ORDER BY external_id")
+            alerts = rows(c, "SELECT rule_id, severity, evidence->'events' AS events FROM alerts WHERE rule_id LIKE 'ai-01%'")
+            quarantined = rows(c, "SELECT kind, raw_sha256 FROM quarantine ORDER BY kind, raw_sha256")
+            conflicts = scalar(c, "SELECT count(*) FROM audit_log WHERE action = 'ai.event.conflict'")
+        return runs, events, seen, alerts, quarantined, conflicts
+
+    a, b = left(tenant_a), left(tenant_b)
+    assert a == b
+    new_a = next(r for r in a[0] if r["external_id"] == "run-new-a")
+    assert (new_a["agent_ref"], new_a["agent"], new_a["task_ref"], new_a["status"], new_a["version"]) == ("not-in-inventory", "dispatch-assistant",
+                                                                                                       "task-first", "ended", 6)
+    assert new_a["started_at"] == at(3) and new_a["ended_at"] == at(20) and new_a["parent_run_ref"] == "run-42"
+    assert next(r for r in a[0] if r["external_id"] == "run-new-b")["agent_ref"] == "dispatch-assistant"
+    assert len(a[3]) == 1                                                          # the reported result raised its AI-01 alert either way

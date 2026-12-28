@@ -1287,3 +1287,14 @@ rework, an AI export history. Built one at a time.
 - My choices, for the owner to change: turning it on without an active collector key is allowed with a warning, not
   prevented; the role is the one that manages machine credentials (tenant administrator); no history table beyond the
   audit entries; the synthetic demo seeding does not pass the API and is not affected.
+
+### Batching AI event intake
+
+- `service.import_events` validates the batch in order, reads what is stored once, inserts the new events in one
+  statement and writes their runs in one (`fold_run` carries what a run's events add, in order). Counts, quarantine,
+  conflict entries, last-seen times and AI-01 alerts are as before; a test compares a batch with the same events sent
+  one at a time, including a repeat and a conflict inside the batch and a run seen first without an agent.
+- Measured before and after in turn: 100 events 224 ms to 20.5 ms, 2,000 events 3.4 s to 0.16 s; eight collectors on
+  one run 846 to 11,369 events per second. One run each. See docs/ai-governance.md.
+- Not changed: two imports that carry the same new event at the same moment still end with one of them refused by the
+  unique index, as before.

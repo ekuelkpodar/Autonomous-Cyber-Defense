@@ -538,6 +538,31 @@ table above is more than fixture-only: nothing here has run against a real agent
 
 ### Event intake
 
+**Stored in sets since the owner decision of 2026-12-29.** A batch is validated in its own order, then stored with one
+read of what is already stored, one insert for the new events and one statement for their runs (plus the one update
+per agent and the audit entry there were before). A test sends the same events as one batch and one at a time and
+compares what is left: runs, events, last-seen times, quarantine, conflict entries and AI-01 alerts. One run of
+`make perf-ai-intake` with the commit before and one with the change, in turn on one scratch database at migration
+0035, 8 batches a row, same 4 vCPU container:
+
+| Batch | Before, median | After, median | Events per second, before / after |
+|---|---|---|---|
+| 1 event, signed-in person / signed | 13.0 / 13.1 ms | 11.2 / 11.1 ms | 77 / 90 |
+| 100 events, signed-in person / signed | 224 / 226 ms | 20.5 / 20.9 ms | 447 / 4,890 |
+| 2,000 events, signed-in person / signed | 3,426 / 3,366 ms | 159 / 167 ms | 584 / 12,553 |
+
+Signed batches of 100 from several processes at once, events per second over the whole measurement, before / after:
+
+| What the collectors share | 1 process | 4 processes | 8 processes |
+|---|---|---|---|
+| Nothing: a run per collector, agent not in the inventory | 735 / 3,137 | 3,052 / 13,509 | 2,552 / 15,312 |
+| One agent that is in the inventory, a run per collector | 638 / 3,655 | 2,901 / 12,505 | 2,547 / 14,689 |
+| One run for all collectors | 651 / 3,435 | 808 / 12,865 | 846 / 11,369 |
+
+One run each, so the figures rank the two paths and do not fix a rate. The queue on a shared run that the section
+below describes is no longer visible: a run is now locked for one statement per batch, not from its first event to the
+commit. The older sections below describe the event-by-event path and are kept as measured.
+
 Measured 2026-12-22 with `scripts/ai_intake_perf.py` (`make perf-ai-intake`), two runs on the same 4 vCPU container, a
 database migrated from empty to 0031, one synthetic tenant, one client in-process (no network hop, no TLS). Every
 event is new (the insert path). The two paths take turns batch by batch. The figures are the range of the two runs' medians.

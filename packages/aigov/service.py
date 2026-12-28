@@ -465,6 +465,10 @@ def import_events(conn: Connection, tenant_id: str, collector_id: str | None, ra
     counts = {"accepted": 0, "duplicates": 0, "conflicts": 0, "quarantined": 0}
     seen: dict[str, datetime] = {}  # agent reference -> latest time among the events stored in this call
     results: list[dict[str, Any]] = []  # stored reports of a result at a destination, for rule AI-01
+    # Stored in sets since the owner decision of 2026-12-29: one read of what is already stored, one insert for the new
+    # events and one statement for their runs, instead of five round trips per event. The outcome is the one the
+    # event-by-event path gave (a test compares them): the batch is still judged in its own order.
+    parsed: list[tuple[AiEventIn, dict[str, Any], str]] = []
     for raw in raw_events:
         try:
             e = AiEventIn.model_validate(raw)
@@ -475,9 +479,16 @@ def import_events(conn: Connection, tenant_id: str, collector_id: str | None, ra
             counts["quarantined"] += 1
             continue
         body = e.model_dump(mode="json", exclude={"schema_version", "event_id", "source_id", "event_type", "occurred_at"}, exclude_none=True)
-        digest = sha256_json({"type": e.event_type, "at": e.occurred_at.astimezone(UTC).isoformat(), "body": body})
-        existing = scalar(conn, "SELECT content_sha256 FROM ai_events WHERE source_id = :s AND event_id = :e", s=e.source_id, e=e.event_id)
-        if existing is not None:
+        parsed.append((e, body, sha256_json({"type": e.event_type, "at": e.occurred_at.astimezone(UTC).isoformat(), "body": body})))
+    known = {(r["source_id"], r["event_id"]): r["content_sha256"] for r in rows(conn, """
+        SELECT e.source_id, e.event_id, e.content_sha256 FROM ai_events e
+        JOIN jsonb_to_recordset(CAST(:ids AS jsonb)) AS x(s text, e text) ON x.s = e.source_id AND x.e = e.event_id""",
+        ids=jdump([{"s": e.source_id, "e": e.event_id} for e, _, _ in parsed]))} if parsed else {}
+    new: list[dict[str, Any]] = []
+    runs: dict[str, list[AiEventIn]] = {}
+    for e, body, digest in parsed:
+        existing = known.get((e.source_id, e.event_id))
+        if existing is not None:               # stored before, or earlier in this batch
             if existing == digest:
                 counts["duplicates"] += 1
             else:
@@ -486,19 +497,25 @@ def import_events(conn: Connection, tenant_id: str, collector_id: str | None, ra
                 audit(conn, tenant_id=tenant_id, actor_id=actor, action="ai.event.conflict", object_type="ai_event",
                       object_id=e.event_id, decision="deny", reason="same source and event id, different content; the first is kept")
             continue
-        execute(conn, """INSERT INTO ai_events (tenant_id, source_id, event_id, schema_version, event_type, occurred_at, run_ref,
-                           trace_id, request_id, agent_ref, body, content_sha256, collector_id, batch_id)
-                         VALUES (:t, :s, :e, :sv, :ty, :at, :run, :tr, :rq, :ag, CAST(:b AS jsonb), :h, :c, :bt)""",
-                t=tenant_id, s=e.source_id, e=e.event_id, sv=e.schema_version, ty=e.event_type, at=e.occurred_at, run=e.run_id,
-                tr=e.trace_id, rq=e.request_id, ag=e.agent_ref, b=jdump(body), h=digest, c=collector_id, bt=batch_id)
+        known[(e.source_id, e.event_id)] = digest
+        new.append({"n": len(new), "s": e.source_id, "e": e.event_id, "sv": e.schema_version, "ty": e.event_type, "at": e.occurred_at.isoformat(),
+                    "run": e.run_id, "tr": e.trace_id, "rq": e.request_id, "ag": e.agent_ref, "b": body, "h": digest})
         counts["accepted"] += 1
         if e.event_type == "tool.result_observed" and e.agent_ref and e.destination_ref:
             results.append({"source_id": e.source_id, "event_id": e.event_id, "agent_ref": e.agent_ref,
                             "destination_ref": e.destination_ref, "run_ref": e.run_id, "occurred_at": e.occurred_at})
         if e.run_id:
-            _touch_run(conn, tenant_id, e)
+            runs.setdefault(e.run_id, []).append(e)
         if e.agent_ref:
             seen[e.agent_ref] = max(seen.get(e.agent_ref, e.occurred_at), e.occurred_at)
+    if new:
+        execute(conn, """INSERT INTO ai_events (tenant_id, source_id, event_id, schema_version, event_type, occurred_at, run_ref,
+                           trace_id, request_id, agent_ref, body, content_sha256, collector_id, batch_id)
+                         SELECT :t, x.s, x.e, x.sv, x.ty, x.at, x.run, x.tr, x.rq, x.ag, x.b, x.h, :c, :bt
+                         FROM jsonb_to_recordset(CAST(:items AS jsonb)) AS x(n integer, s text, e text, sv text, ty text, at timestamptz,
+                           run text, tr text, rq text, ag text, b jsonb, h text) ORDER BY x.n""",
+                t=tenant_id, c=collector_id, bt=batch_id, items=jdump(new))
+    _touch_runs(conn, tenant_id, runs)
     # One update per agent, at the end and in a fixed order. Done per event it held the agent's row from the first event
     # to the commit, so collectors reporting for one agent waited for each other's whole batch (measured: 340 events
     # per second with four collectors instead of 2,000).
@@ -530,12 +547,38 @@ def _quarantine(conn: Connection, tenant_id: str, kind: str, safe: dict[str, Any
             t=tenant_id, k=kind, r="AI event rejected; only identifiers and field names are kept, not the record", raw=jdump(safe), h=h)
 
 
-def _touch_run(conn: Connection, tenant_id: str, e: AiEventIn) -> None:
-    """A run exists as soon as any of its events arrives; what was not reported stays empty, not guessed."""
-    agent = scalar(conn, "SELECT id FROM ai_agents WHERE external_id = :a", a=e.agent_ref) if e.agent_ref else None
+def fold_run(events: list[AiEventIn], agent_ids: dict[str, Any]) -> dict[str, Any]:
+    """What a run's events of one batch, taken in the batch's order, add to the run: the values one statement must
+    carry to leave the row as one statement per event did. First report wins for what identifies the run, the last
+    reported start and end win, and the row's version rises by one per event."""
+    def first(values: list[Any]) -> Any:
+        return next((v for v in values if v is not None), None)
+
+    def last(values: list[Any]) -> Any:
+        return next((v for v in reversed(values) if v is not None), None)
+
+    started = last([e.occurred_at if e.event_type == "run.started" else None for e in events])
+    ended = last([e.occurred_at if e.event_type == "run.ended" else None for e in events])
+    return {"r": events[0].run_id, "tr": first([e.trace_id for e in events]),
+            "a": first([agent_ids.get(e.agent_ref) if e.agent_ref else None for e in events]),
+            "ar": next((e.agent_ref for e in events if e.agent_ref and e.agent_ref != "unknown"), "unknown"),
+            "task": first([e.task_ref for e in events]), "dl": first([e.delegation_ref for e in events]),
+            "pr": first([e.parent_run_id for e in events]), "st": started.isoformat() if started else None,
+            "en": ended.isoformat() if ended else None, "s": "ended" if ended else "open", "n": len(events)}
+
+
+def _touch_runs(conn: Connection, tenant_id: str, runs: dict[str, list[AiEventIn]]) -> None:
+    """A run exists as soon as any of its events arrives; what was not reported stays empty, not guessed. One statement
+    for all runs of a batch, in a fixed order, so two imports that touch the same runs lock them alike."""
+    if not runs:
+        return
+    refs = sorted({e.agent_ref for evs in runs.values() for e in evs if e.agent_ref})
+    agent_ids = {a["external_id"]: str(a["id"]) for a in rows(conn, "SELECT external_id, id FROM ai_agents WHERE external_id = ANY(:r)", r=refs)}
     execute(conn, """INSERT INTO ai_runs (tenant_id, external_id, trace_id, agent_id, agent_ref, task_ref, delegation_ref, parent_run_ref,
-                       started_at, ended_at, status)
-                     VALUES (:t, :r, :tr, :a, :ar, :task, :dl, :pr, :st, :en, :s)
+                       started_at, ended_at, status, version)
+                     SELECT :t, x.r, x.tr, x.a, x.ar, x.task, x.dl, x.pr, x.st, x.en, x.s, x.n
+                     FROM jsonb_to_recordset(CAST(:items AS jsonb)) AS x(r text, tr text, a uuid, ar text, task text, dl text, pr text,
+                       st timestamptz, en timestamptz, s text, n integer) ORDER BY x.r
                      ON CONFLICT (tenant_id, external_id) DO UPDATE SET
                        trace_id = COALESCE(ai_runs.trace_id, EXCLUDED.trace_id), agent_id = COALESCE(ai_runs.agent_id, EXCLUDED.agent_id),
                        agent_ref = CASE WHEN ai_runs.agent_ref = 'unknown' THEN EXCLUDED.agent_ref ELSE ai_runs.agent_ref END,
@@ -544,10 +587,8 @@ def _touch_run(conn: Connection, tenant_id: str, e: AiEventIn) -> None:
                        parent_run_ref = COALESCE(ai_runs.parent_run_ref, EXCLUDED.parent_run_ref),
                        started_at = COALESCE(EXCLUDED.started_at, ai_runs.started_at), ended_at = COALESCE(EXCLUDED.ended_at, ai_runs.ended_at),
                        status = CASE WHEN EXCLUDED.status = 'ended' OR ai_runs.status = 'ended' THEN 'ended' ELSE 'open' END,
-                       updated_at = now(), version = ai_runs.version + 1""",
-            t=tenant_id, r=e.run_id, tr=e.trace_id, a=agent, ar=e.agent_ref or "unknown", task=e.task_ref, dl=e.delegation_ref,
-            pr=e.parent_run_id, st=e.occurred_at if e.event_type == "run.started" else None,
-            en=e.occurred_at if e.event_type == "run.ended" else None, s="ended" if e.event_type == "run.ended" else "open")
+                       updated_at = now(), version = ai_runs.version + EXCLUDED.version""",
+            t=tenant_id, items=jdump([fold_run(runs[r], agent_ids) for r in sorted(runs)]))
 
 
 # ---- reading ---------------------------------------------------------------------------------------

@@ -31,6 +31,10 @@
 - Finding detection writes alerts in batches (D-11, `_write_finding_batch`): keep one audit entry per alert, written through
   `audit_many` in the order of the chain, and keep each outcome equal to what `upsert_alert` gives (a test compares them).
   Do not batch event detection or any other audit writer without an owner decision.
+- AI event intake stores a batch in sets since the owner decision of 2026-12-29 (`service.import_events`, `fold_run`): keep the
+  batch judged in its own order (a repeat or conflict inside one batch counts as before), keep `fold_run` equal to one statement
+  per event (a test compares a batch with the same events one at a time), runs written in a fixed order, and one audit entry
+  per conflict.
 - `alert_labels` is append-only (SELECT and INSERT grants only). Rule evaluation must always report
   sample size and interval, and must never change a rule or threshold by itself.
 - Retention (`packages/core/retention.py`) deletes nothing without a tenant-set period and nothing from a
