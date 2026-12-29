@@ -33,6 +33,6 @@ What is not built, so that nothing reads as done. Section numbers are the direct
   unverified because the other repository was not read.
 - Section 26 (specialists): twenty entries, seventeen with a tested read-only handler. Most of the 40 named roles have no entry; none calls a model.
 - Section 32 (tests): property tests cover the autonomy table and the decision. Tenant isolation, audit and
-  idempotency are example tests, not generated. One measured run at 10,000 agents and 1,000,000 events exists (one client, one machine; `docs/performance.md`); every parameterless AI read was swept there and three slow ones were fixed; several clients and the graph projection at that size were not measured.
+  idempotency are example tests, not generated. One measured run at 10,000 agents and 1,000,000 events exists (one client, one machine; `docs/performance.md`); every parameterless AI read was swept there and three slow ones were fixed; four clients and the graph projection were measured too. Open finding: the parallel edge sessions of the projection deadlock on nodes with very many relationships and rely on the driver's retry (`docs/performance.md`).
 - Section 34 (documentation): `docs/ai-defense/` holds a page only for what works: containment, autonomy, taxonomy,
   framework versions, limitations.

@@ -695,8 +695,25 @@ Four processes on one tenant do about as much as on four tenants, so the tenant'
 this concurrency. Four threads in one process do no more than one client: one Python process is the limit there, as
 in the earlier runs.
 
-Not measured: more than four clients at this size, concurrent decisions for one large tenant's own agents, the
-worker's graph projection of 10,000 agents, the RDF view, and anything on separate hosts. Right after a tenant's first large load the planner can still choose a poor plan for these
+### Graph projection of the 10,000-agent tenant
+
+`projection.project_tenant` called once directly for the larger tenant (Neo4j in a container on the same machine), then
+again with nothing changed. One run each.
+
+| | Time | Written |
+|---|---|---|
+| First projection | 13.1 s | 20,342 nodes and 91,300 edges in 99 transactions over 4 sessions |
+| Again, nothing changed | 6.3 s | nothing (the comparison alone) |
+
+**Finding, not fixed:** during the first projection Neo4j reported two deadlocks between the parallel edge sessions
+and the driver retried them; the run finished and no group had to be written again. In this synthetic tenant all
+10,000 agents link to the same asset, tool and destinations, so the edge groups written in parallel meet on a few
+nodes with very many relationships. A real inventory with shared tools would have the same shape. The retry kept the
+result correct here, but it is luck of timing how many retries a run needs; writing the edges of such hub nodes in
+one session is the likely fix and was not attempted (it changes the write order rules of decision D-12).
+
+Not measured: more than four clients at this size, concurrent decisions for one large tenant's own agents, the RDF
+view, and anything on separate hosts. Right after a tenant's first large load the planner can still choose a poor plan for these
 reads until the table's statistics are refreshed (see above).
 
 ## What this does not show
