@@ -678,8 +678,25 @@ Intake with the four additional indexes, on a fresh scratch database, 100,000 ev
 `GET /ai/dependencies` refuses a tenant of this size (422, by design: the view has a node limit). The bodies of
 `/ai/vendors` and `/ai/baselines` are 1.5 MB and 0.6 MB at 10,000 agents; they list up to 5,000 agents and are not paged.
 
-Not measured: several clients at once at this size, the worker's graph projection of 10,000 agents, the RDF view, and
-anything on separate hosts. Right after a tenant's first large load the planner can still choose a poor plan for these
+### Decisions from four clients at once, in the same database
+
+`scripts/ai_perf.py --samples 400 --concurrency 4`, run in the scratch database that held the tenants above (about
+1.3 million AI events in all). The script makes its own small tenants, so this shows the effect of large shared tables
+on concurrent decisions, not of a large inventory.
+
+| Layout | Allowed: p50 / p95 | per second | Denied with an alert: p50 / p95 | per second |
+|---|---|---|---|---|
+| 1 client | 18.2 / 21.0 ms | 54 | 20.3 / 23.7 ms | 49 |
+| 4 threads, one process | 85.3 / 106.7 ms | 46 | 93.0 / 110.8 ms | 42 |
+| 4 processes, one tenant | 15.3 / 21.6 ms | 246 | 15.4 / 21.6 ms | 243 |
+| 4 processes, four tenants | 13.0 / 18.3 ms | 283 | 14.7 / 20.3 ms | 247 |
+
+Four processes on one tenant do about as much as on four tenants, so the tenant's audit chain was not the limit at
+this concurrency. Four threads in one process do no more than one client: one Python process is the limit there, as
+in the earlier runs.
+
+Not measured: more than four clients at this size, concurrent decisions for one large tenant's own agents, the
+worker's graph projection of 10,000 agents, the RDF view, and anything on separate hosts. Right after a tenant's first large load the planner can still choose a poor plan for these
 reads until the table's statistics are refreshed (see above).
 
 ## What this does not show
