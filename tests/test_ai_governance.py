@@ -1,5 +1,6 @@
 """AI governance (ACIP 2.0, M1 and the core of M2): deterministic authorization of an agent's proposed action,
 the freight dispatcher scenario, reviews, budgets, runtime events and tenant isolation."""
+import dataclasses
 import json
 import threading
 from datetime import UTC, datetime, timedelta
@@ -347,6 +348,41 @@ def test_a_request_id_used_again_for_a_different_request_is_refused_and_charges_
         assert scalar(c, "SELECT count(*) FROM ai_decisions") == decisions + 2
 
 
+def test_a_repeat_of_the_request_that_used_the_last_call_is_not_denied_for_the_budget(tenant_a):
+    seed(tenant_a)
+    grant = next(d for d in demo.inventory(datetime.now(UTC))["delegations"] if d["external_id"] == "grant-01")
+    one_call = {"data_label": "synthetic", "agents": [], "tools": [], "resources": [], "destinations": [],
+                "delegations": [{**grant, "external_id": "grant-one", "task_ref": "one-task", "budget_calls": 1}]}
+    assert tenant_a.post("/ai/inventory", one_call, role="tenant_admin").status_code == 201
+    ask = lambda rid: proposal("req-1", request_id=rid, delegation_ref="grant-one", task_ref="one-task", run_id="run-one")   # noqa: E731
+    with mode(tenant_a, "LOCAL_ENFORCE"):
+        with tenant_a.conn() as c:
+            alerts = scalar(c, "SELECT count(*) FROM alerts")
+        first = tenant_a.post("/ai/decisions", ask("one-1")).json()
+        assert first["outcome"] == "ALLOW" and first["local_effect"] is not None and first["policy_version"] == "ai-authz-2026.12.6"
+        again = tenant_a.post("/ai/decisions", ask("one-1")).json()
+        assert (again["outcome"], again["alert_id"]) == ("ALLOW", None) and "already_performed" in again["reason_codes"]
+        with tenant_a.conn() as c:
+            assert scalar(c, "SELECT count(*) FROM alerts") == alerts                        # the repeat raised nothing
+        assert again["local_effect"]["id"] == first["local_effect"]["id"]
+        # Any other request under the used-up budget is denied as before, and so is the repeat once the delegation is revoked.
+        other = tenant_a.post("/ai/decisions", ask("one-2")).json()
+        assert (other["outcome"], other["reason_codes"]) == ("DENY", ["budget_exhausted"])
+        with tenant_a.conn() as c:
+            assert scalar(c, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-one'") == 1
+            assert scalar(c, "SELECT count(*) FROM ai_fixture_effects WHERE request_id LIKE 'one-%'") == 1
+            gid = scalar(c, "SELECT id FROM ai_delegations WHERE external_id = 'grant-one'")
+        assert tenant_a.post(f"/ai/delegations/{gid}/revoke", role="tenant_admin").status_code == 200
+        assert tenant_a.post("/ai/decisions", ask("one-1")).json()["reason_codes"] == ["delegation_revoked"]
+    # The pure decision: the flag lifts the budget check and nothing else.
+    with tenant_a.conn() as c:
+        facts, _ = service.resolve(c, tenant_a.id, ProposalIn.model_validate(proposal("req-1", request_id="one-pure")), datetime.now(UTC))
+    spent = dataclasses.replace(facts, grant=dataclasses.replace(facts.grant, calls_used=facts.grant.budget_calls))
+    assert D.decide(spent).reason_codes[0] == "budget_exhausted"
+    assert D.decide(dataclasses.replace(spent, already_performed=True)).outcome == "ALLOW"
+    assert D.decide(dataclasses.replace(spent, already_performed=True, agent_paused=True)).outcome == "DENY"
+
+
 # ---- review ----------------------------------------------------------------------------------------------
 @pytest.mark.security
 def test_review_releases_one_identical_request_once_and_never_the_reviewers_own(tenant_a):
@@ -356,6 +392,15 @@ def test_review_releases_one_identical_request_once_and_never_the_reviewers_own(
         assert held["outcome"] == "REQUIRE_REVIEW" and held["what_happened"] == "held for review locally" and held["local_effect"] is None
         rid, ver = held["review"]["id"], held["review"]["version"]
         ok = {"decision": "approve", "expected_version": ver}
+        # Asked again while the review is open (an agent retrying): it waits on the same review, the queue does not grow.
+        retry = tenant_a.post("/ai/decisions", proposal("req-3")).json()
+        assert retry["outcome"] == "REQUIRE_REVIEW" and retry["review"]["id"] == rid and retry["decision_id"] != held["decision_id"]
+        # The same request under the same id from another person is a review of its own: nobody decides what they asked.
+        theirs = tenant_a.post("/ai/decisions", proposal("req-3"), role="tenant_admin").json()
+        assert theirs["review"]["id"] != rid
+        with tenant_a.conn() as c:
+            assert scalar(c, "SELECT count(*) FROM ai_reviews") == 2
+        assert tenant_a.post(f"/ai/reviews/{theirs['review']['id']}/decision", {"decision": "reject", "expected_version": 1}, role="approver").status_code == 200
         assert tenant_a.post(f"/ai/reviews/{rid}/decision", ok).status_code == 403                        # an analyst may not review
         own = tenant_a.post("/ai/decisions", proposal("req-3", request_id="req-3-admin"), role="tenant_admin").json()
         self_review = tenant_a.post(f"/ai/reviews/{own['review']['id']}/decision", {"decision": "approve", "expected_version": 1}, role="tenant_admin")

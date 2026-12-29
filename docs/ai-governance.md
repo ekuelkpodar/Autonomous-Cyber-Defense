@@ -105,7 +105,7 @@ deny and not permission: nothing was evaluated and nothing ran.
 | No, expired, not started, revoked delegation; for another agent; cycle | DENY | `delegation_missing`, `delegation_expired`, `delegation_not_started`, `delegation_revoked`, `delegation_for_another_agent`, `delegation_cycle` |
 | Task, tool or action outside the grant | DENY | `task_outside_delegation`, `tool_outside_delegation`, `action_outside_delegation` |
 | Unknown resource, outside the grant, unknown classification, above the ceiling | DENY | `resource_not_named` (no resource given, since policy version 2026.12.2), `resource_unknown`, `resource_outside_delegation`, `classification_unknown`, `classification_above_delegation_ceiling` |
-| Budget used up | DENY | `budget_exhausted` |
+| Budget used up | DENY | `budget_exhausted` (not for a repeat of a request that already ran, since policy version 2026.12.6: it asks for no further call) |
 
 ## API and roles
 

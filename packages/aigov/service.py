@@ -290,6 +290,8 @@ def resolve(conn: Connection, tenant_id: str, p: ProposalIn, now: datetime, lock
                                  AND outcome = 'ALLOW' AND decided_at > :since AND request_id <> :rid LIMIT 601) x""",
                         d=p.delegation_ref, since=now - timedelta(seconds=60), rid=p.request_id)
     digest = request_digest(tenant_id, p)
+    performed = bool(scalar(conn, """SELECT 1 FROM ai_fixture_effects e JOIN ai_decisions d ON d.id = e.decision_id
+                                     WHERE e.request_id = :r AND d.request_digest = :dg""", r=p.request_id, dg=digest))
     review = one(conn, """SELECT id FROM ai_reviews WHERE request_digest = :d AND policy_version = :pv AND status = 'approved'
                           AND expires_at > :now AND consumed_at IS NULL ORDER BY reviewed_at DESC LIMIT 1""",
                  d=digest, pv=D.AI_POLICY_VERSION, now=now)
@@ -297,7 +299,8 @@ def resolve(conn: Connection, tenant_id: str, p: ProposalIn, now: datetime, lock
                     tool=tool, tool_version_known=known, reported_manifest_sha256=p.manifest_sha256, grant=grant, grant_cycle=cycle,
                     resource=res, resource_requested=p.resource_ref is not None, destination=dest,
                     destination_requested=p.destination_ref is not None, approved_review=review is not None,
-                    agent_paused=paused, delegation_suspended=suspended, calls_last_minute=recent)
+                    agent_paused=paused, delegation_suspended=suspended, calls_last_minute=recent,
+                    already_performed=performed)
     return facts, {"agent": agent, "digest": digest, "review_id": review["id"] if review else None, "grant_ids": link_ids}
 
 
@@ -426,6 +429,14 @@ def evaluate(conn: Connection, tenant_id: str, actor_id: str | None, mode: str, 
     # A review asked for by a machine carries the credential's id as its requester. Any reviewer may decide it except
     # the person who registered that credential (decide_review); a person's own request cannot be decided by that person.
     if outcome == "REQUIRE_REVIEW" and requester:
+        # The same request id asked again by the same requester while its review is still open waits on that review: a
+        # retrying agent must not fill the queue. Another requester gets a review of their own, so that nobody decides
+        # a request they asked themselves.
+        review = one(conn, """SELECT v.id, v.status, v.expires_at, v.version FROM ai_reviews v JOIN ai_decisions d ON d.id = v.decision_id
+                              WHERE v.request_digest = :dg AND v.status = 'pending' AND v.policy_version = :pv AND v.requested_by = :by
+                                AND v.expires_at > :now AND d.request_id = :rid
+                              ORDER BY v.created_at LIMIT 1""", dg=ctx["digest"], pv=D.AI_POLICY_VERSION, by=requester, now=now, rid=p.request_id)
+    if outcome == "REQUIRE_REVIEW" and requester and review is None:
         review = one(conn, """INSERT INTO ai_reviews (tenant_id, decision_id, request_digest, policy_version, requested_by, expires_at)
                               VALUES (:t, :d, :dg, :pv, :by, :x) RETURNING id, status, expires_at, version""",
                      t=tenant_id, d=decision_id, dg=ctx["digest"], pv=D.AI_POLICY_VERSION, by=requester, x=now + REVIEW_TTL)

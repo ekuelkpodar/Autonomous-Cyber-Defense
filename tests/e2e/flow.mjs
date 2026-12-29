@@ -421,7 +421,7 @@ try {
   await page.getByRole("tab", { name: "Decisions" }).click();
   await page.getByRole("row", { name: /req-7/ }).click();
   const dec = page.getByTestId("ai-decision");
-  await dec.getByText("ai-authz-2026.12.5").waitFor();
+  await dec.getByText("ai-authz-2026.12.6").waitFor();
   await dec.getByText("Nothing ran").waitFor();
   await page.getByTestId("ai-related").getByText(/same request/).first().waitFor();
   await page.getByTestId("ai-related").getByText("counter-evidence").first().waitFor();

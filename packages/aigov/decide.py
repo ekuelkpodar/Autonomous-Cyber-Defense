@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-AI_POLICY_VERSION = "ai-authz-2026.12.5"   # .5: a delegation may state a rate; a request beyond it is denied
+AI_POLICY_VERSION = "ai-authz-2026.12.6"   # .6: a repeat of a request that already ran is not denied for a used-up call budget
 MODES = ("OBSERVE", "SHADOW", "LOCAL_ENFORCE")
 CLASS_RANK = {"public": 0, "internal": 1, "restricted": 2}
 MAX_CHAIN = 5
@@ -68,6 +68,7 @@ class Facts:
     agent_paused: bool = False                   # an authorized containment of this agent is applied and its lease has not ended
     delegation_suspended: bool = False           # the same, for the delegation the request names or one it is derived from
     calls_last_minute: int = 0                   # requests this service allowed under the named delegation in the last 60 seconds
+    already_performed: bool = False              # the demo tool already ran for this request (same id, same content)
 
 
 @dataclass(frozen=True)
@@ -209,7 +210,9 @@ def decide(f: Facts) -> Outcome:   # noqa: C901, PLR0911, PLR0912 - one ordered 
         else:
             return _deny("restricted_data_to_unapproved_destination" if cls == "restricted" else "destination_not_approved", **shown)
     # 5. Limits.
-    if eff["calls_left"] <= 0:
+    # A repeat of a request that already ran asks for no further call: it is answered as before even when that call
+    # was the budget's last. Every other check above was made again and still applies to it.
+    if eff["calls_left"] <= 0 and not f.already_performed:
         return _deny("budget_exhausted", **shown)
     if eff["rate_per_minute"] is not None and f.calls_last_minute >= eff["rate_per_minute"]:
         return _deny("rate_limit_exceeded", **shown, rate_per_minute=eff["rate_per_minute"])

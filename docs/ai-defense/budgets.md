@@ -1,6 +1,6 @@
 # Budgets on a delegation
 
-`packages/aigov/decide.py`, `packages/aigov/service.py`, migration 0041, policy `ai-authz-2026.12.5`.
+`packages/aigov/decide.py`, `packages/aigov/service.py`, migration 0041, policy `ai-authz-2026.12.6`.
 
 A delegation carries two limits, both decided by this service from its own records:
 
@@ -27,3 +27,19 @@ The stated rate is part of the delegation's recorded limits in its history.
 - The rate counts requests that named this delegation. A grant derived from a rate-limited grant has the same rate
   applied to its own requests; the two are not added together.
 - In SHADOW a request that "would be allowed" counts toward the rate, so SHADOW shows what enforcement would do.
+
+## A repeat of a request that used the last call
+
+Since policy `ai-authz-2026.12.6`. A request that is asked again under the same id with the same content is decided
+again and runs nothing again. Before this version, when the first answer had used the last call of the budget, the
+repeat was denied as `budget_exhausted`, although it asked for no further call. Now the budget
+check does not apply to a request whose demo-tool effect is already stored; every other check (delegation still
+valid, tool, destination, pause, rate) is made again and can still deny it. A generated test found this
+(`tests/test_ai_decision_properties.py`).
+
+## A held request asked again
+
+A request held for review that is asked again under the same id by the same requester, while its review is still
+open, waits on that review: the answer names the same review and no second one is opened (migration 0047 adds the
+index for that lookup). Before, every repeat opened another review, so a retrying agent could fill the queue. The
+same request from another requester still gets a review of its own, so nobody decides a request they asked.

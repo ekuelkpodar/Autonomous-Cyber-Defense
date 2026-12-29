@@ -150,7 +150,8 @@
 - A list whose joins add at most one row per record passes `page_of=` to `paginate`, so the page is cut from its
   own table before anything is joined. Put filters in `page_where` (constant text); never join the inventory first.
 - A continued `GET /audit/verify` reply is never `ok: true` (it trusted the stored hash it started from): keep `ok_after_seq`.
-  The audit hash takes its time in UTC. A request id names one AI request: keep the 409 for the same id with other content.
+  The audit hash takes its time in UTC. A request id names one AI request: keep the 409 for the same id with other content. A repeat of a held request by the same requester
+  waits on its open review (no second one); a repeat of a request that already ran is not denied for the call budget (`already_performed`).
   Contracts refuse what PostgreSQL cannot hold (`packages/core/storable.py`); a new raw-body route must check `storable.problem`
   itself, and a copy kept in quarantine goes through `storable.scrub`.
 - Audit entries on request paths are held and appended together just before the commit (`tenant_conn(..., defer_audit=True)`,

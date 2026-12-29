@@ -68,7 +68,7 @@ def test_a_pause_is_proposed_authorized_applied_released_and_verified_and_change
                                      scalar(conn, "SELECT count(*) FROM ai_fixture_effects"), scalar(conn, "SELECT count(*) FROM alerts"))
         paused = _ask(tenant_a, "during-1")
         assert (paused["outcome"], paused["reason_codes"], paused["local_effect"]) == ("DENY", [containment.PAUSED], None)
-        assert paused["policy_version"] == D.AI_POLICY_VERSION == "ai-authz-2026.12.5"
+        assert paused["policy_version"] == D.AI_POLICY_VERSION == "ai-authz-2026.12.6"
         with tenant_a.conn() as conn:
             assert used == scalar(conn, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'")
             assert effects == scalar(conn, "SELECT count(*) FROM ai_fixture_effects") and alerts == scalar(conn, "SELECT count(*) FROM alerts")
