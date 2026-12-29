@@ -141,8 +141,18 @@ def propose(conn: Connection, tenant_id: str, actor_id: str, body: Any) -> dict[
     if sim is None or sim["scenario"].get("kind") != "paused_agent" or sim["scenario"].get("ref") != body.agent_ref:
         raise ContainmentError(422, "simulation_does_not_match", "A stored what-if of pausing exactly this agent is required. "
                                "Run one under Digital twin and name it here.")
-    if body.incident_id and not scalar(conn, "SELECT 1 FROM incidents WHERE id = :i", i=body.incident_id):
-        raise ContainmentError(404, "incident_not_found", "Incident not found.")
+    if body.incident_id:
+        inc = one(conn, """SELECT i.status, EXISTS (SELECT 1 FROM incident_alerts ia WHERE ia.incident_id = i.id AND ia.alert_id = :al) AS holds
+                           FROM incidents i WHERE i.id = :i""", i=body.incident_id, al=alert["id"])
+        if inc is None:
+            raise ContainmentError(404, "incident_not_found", "Incident not found.")
+        if inc["status"] == "closed" or not inc["holds"]:
+            raise ContainmentError(409, "incident_not_usable", "The incident must be open and hold the alert the proposal names.")
+    incident_id = body.incident_id
+    if incident_id is None:                    # an exact join, not a guess: the one open incident that already holds this alert
+        held = rows(conn, """SELECT i.id FROM incidents i JOIN incident_alerts ia ON ia.incident_id = i.id
+                             WHERE ia.alert_id = :al AND i.status <> 'closed' ORDER BY i.id LIMIT 2""", al=alert["id"])
+        incident_id = held[0]["id"] if len(held) == 1 else None
     busy = one(conn, """SELECT id, status FROM ai_containments WHERE agent_id = :a AND (status IN ('proposed','authorized')
                           OR (status = 'applied' AND released_at IS NULL)) LIMIT 1""", a=agent["id"])
     if busy:
@@ -150,7 +160,7 @@ def propose(conn: Connection, tenant_id: str, actor_id: str, body: Any) -> dict[
     row = one(conn, """INSERT INTO ai_containments (tenant_id, action, action_version, agent_id, agent_ref, alert_id, incident_id, simulation_id,
                                                     reason, lease_minutes, idempotency_key, request_digest, proposed_by)
                        VALUES (:t, :ac, :av, :a, :ar, :al, :inc, :s, :r, :l, :k, :d, :u) RETURNING id""",
-              t=tenant_id, ac=body.action, av=ACTION_VERSION, a=agent["id"], ar=agent["external_id"], al=alert["id"], inc=body.incident_id,
+              t=tenant_id, ac=body.action, av=ACTION_VERSION, a=agent["id"], ar=agent["external_id"], al=alert["id"], inc=incident_id,
               s=sim["id"], r=body.reason, l=body.lease_minutes, k=body.idempotency_key, d=digest, u=actor_id) or {}
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.containment.propose", object_type="ai_containment", object_id=str(row["id"]),
           reason=f"{body.action} {agent['external_id']} for {body.lease_minutes} minutes", policy_version=D.AI_POLICY_VERSION,

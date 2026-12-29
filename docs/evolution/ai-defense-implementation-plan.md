@@ -23,7 +23,7 @@ synthetic records pass; nothing below is VALIDATED or OPERATIONALLY_APPROVED. Ex
 | T4.2 | 4 | Spectral and symmetry measures on bounded graphs with synthetic benchmarks | T4.1 | NOT_STARTED | | | |
 | T5.1 | 5 | AI risk dimensions kept separate, versioned | T1.2 | NOT_STARTED | | No single added score; missing inputs stated | |
 | T5.2 | 5 | What-if scenarios beyond the five existing kinds | | NOT_STARTED | | | |
-| T6.2 | 6 | Incident state machine of section 23 with dispositions; containment and verification shown on the incident | T6.1 | NOT_STARTED | | Invalid transition refused; no auto-close | |
+| T6.2 | 6 | Response stage of an incident derived from its containments; coded disposition; close guard | T6.1 | INTEGRATION_TESTED | `tests/test_ai_containment.py`, browser run | Closing refused over an unfinished containment; no auto-close; stage shown on the incident | the wider state list (triaged, reopen) for incidents in general |
 | T6.3 | 6 | Further local actions: suspend delegation, quarantine document, quarantine memory proposal | T6.1 | NOT_STARTED | | Each with handler, lease or reversal, verification, test | |
 | T6.4 | 6 | Autonomy policy A0 to A6 as an explicit, tested table | T6.1 | NOT_STARTED | | Higher uncertainty never grants more autonomy (property test) | |
 | T7.1 | 7 | Specialist registry extended towards the 40 roles; each unavailable until it has a handler and test | | NOT_STARTED | | | |

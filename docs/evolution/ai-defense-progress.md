@@ -9,8 +9,9 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
   built (T6.1).
 - Last completed tasks: T6.1 (local pause), T1.0 (the 24-step walk as one test), T1.1 to T1.3 (domain registry, coverage
   read, console view). The first vertical slice passes its acceptance test.
-- Also done: T1.4 (stored versions of the ATLAS list; migration 0038, head is now 0038).
-- Next incomplete task: T6.2 (incident state machine for AI incidents), then T6.3 (further local actions), T1.5 and T1.6.
+- Also done: T1.4 (stored versions of the ATLAS list; migration 0038) and T6.2 (response stage on the incident, coded
+  disposition, close guard; migration 0039, head is now 0039).
+- Next incomplete task: T6.3 (further local actions: suspend a delegation, quarantine a document), then T6.4, T1.5, T1.6.
   See the plan for order and the backlog for what is not built.
 
 ## T6.1 summary

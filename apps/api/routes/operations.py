@@ -9,6 +9,7 @@ from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
 from packages.agents import gateway, retrieval
 from packages.agents.contracts import AgentRequest, EvidenceItem
 from packages.agents.providers import DisabledProvider, MockProvider, Provider
+from packages.aigov import response as ai_response
 from packages.compliance.service import attach_linked_controls
 from packages.core import cases, telemetry
 from packages.core.anchors import NOTE as ANCHOR_NOTE
@@ -138,13 +139,32 @@ class IncidentPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal["investigating", "contained_simulated", "closed"]
     disposition: str | None = Field(default=None, max_length=2000)
+    disposition_code: Literal["confirmed_policy_violation", "authorized_activity", "false_positive", "insufficient_evidence", "duplicate",
+                              "exercise"] | None = None
 
 
 @router.patch("/incidents/{incident_id}")
 def patch_incident(incident_id: str, body: IncidentPatch, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("incident.write")
     get_or_404(ctx.conn, "incidents", incident_id, "Incident")
-    return cases.set_incident_status(ctx.conn, ctx.tenant_id, ctx.user_id, incident_id, body.status, body.disposition)
+    if body.disposition_code and body.status != "closed":
+        raise ApiError(422, "disposition_only_on_close", "A disposition code is given when an incident is closed.")
+    if body.status == "closed":
+        # An incident that a containment names is not closed over an open containment, and says why it is closed.
+        problems = ai_response.closing_problems(ctx.conn, incident_id, body.disposition_code)
+        if problems:
+            raise ApiError(409, "response_not_finished", " ".join(problems))
+    return cases.set_incident_status(ctx.conn, ctx.tenant_id, ctx.user_id, incident_id, body.status, body.disposition, body.disposition_code)
+
+
+@router.get("/incidents/{incident_id}/ai-response")
+def incident_ai_response(incident_id: uuid.UUID, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Where the incident stands in its AI response, derived from the containments that name it. Read-only."""
+    ctx.require("tenant.read")
+    out = ai_response.stage(ctx.conn, str(incident_id))
+    if out is None:
+        raise ApiError(404, "not_found", "Incident not found.")
+    return plain(out)
 
 
 # ---- evidence -------------------------------------------------------------------------------

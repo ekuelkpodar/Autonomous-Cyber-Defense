@@ -245,6 +245,8 @@
   for a pause denial, and probes that record nothing. A missing probe is `insufficient`, never verified. Never let a rule, score,
   model or job propose, authorize, apply or extend one, never add an action to `ACTIONS` as implemented without a handler and a
   test, and never word a pause as stopping an agent outside this service. `containment.py` may import `service`; not the reverse.
+  The response stage of an incident (`packages/aigov/response.py`) is derived on read and never stored; nothing closes an incident
+  automatically, and the close route keeps refusing (409) while a containment that names it is unfinished or no disposition code is given.
 - AI risk registry (`packages/aigov/domains.py`): the maintainers' own taxonomy; keep it labelled so and assign no published
   identifier to a category (references come only through the rules among its controls). A state is derived from `CONTROLS`, never
   typed per category; a control names an existing test file or rule (a test checks) and none may exceed `CEILING` without an

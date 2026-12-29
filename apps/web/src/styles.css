@@ -71,3 +71,4 @@ pre.small { overflow:auto; max-height:260px; background:var(--hover); padding:8p
 .dnode { cursor:pointer; } .dnode rect { fill:var(--panel); stroke:var(--muted); stroke-width:1.2; } .dnode.off rect { stroke-dasharray:5 3; }
 .dnode.on rect { stroke:var(--accent); stroke-width:2.2; } .dnode.dim, .dedge.dim { opacity:.3; } .dnode:focus-visible rect { stroke:var(--accent); stroke-width:3; }
 .dedge { fill:none; stroke:var(--muted); stroke-width:1.1; } .dedge.on { stroke:var(--accent); stroke-width:2; }
+.stages { list-style:none; display:flex; flex-wrap:wrap; gap:4px 14px; margin:6px 0 10px; padding:0; color:var(--muted); font-size:13px; } .stages li[aria-current] { color:inherit; } .stages li + li::before { content:"→"; margin-right:14px; color:var(--muted); }

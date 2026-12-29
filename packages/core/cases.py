@@ -53,7 +53,7 @@ def create_incident(conn: Connection, tenant_id: str, actor_id: str, body: Incid
 
 
 def set_incident_status(conn: Connection, tenant_id: str, actor_id: str, incident_id: str, status: str,
-                        disposition: str | None) -> dict[str, Any]:
+                        disposition: str | None, disposition_code: str | None = None) -> dict[str, Any]:
     # Locked: two changes at once would both pass the transition check on the same reading, and a closed incident
     # could end as "investigating".
     inc = one(conn, "SELECT * FROM incidents WHERE id = CAST(:i AS uuid) FOR UPDATE", i=incident_id)
@@ -62,13 +62,15 @@ def set_incident_status(conn: Connection, tenant_id: str, actor_id: str, inciden
     if status not in INCIDENT_TRANSITIONS.get(inc["status"], set()):
         raise CaseError("invalid_state", f"incident cannot move from {inc['status']} to {status}")
     out = one(conn, """UPDATE incidents SET status = :s, disposition = coalesce(:d, disposition),
+                         disposition_code = coalesce(:dc, disposition_code),
                          updated_at = now(), version = version + 1 WHERE id = :i RETURNING *""",
-              s=status, d=disposition, i=inc["id"]) or {}
+              s=status, d=disposition, dc=disposition_code, i=inc["id"]) or {}
     execute(conn, """INSERT INTO incident_timeline (tenant_id, incident_id, at, kind, description, actor_id)
                      VALUES (:t, :i, now(), 'case', :d, :a)""",
             t=tenant_id, i=inc["id"], d=f"Status {inc['status']} -> {status}", a=actor_id)
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="incident.status", object_type="incident",
-          object_id=str(inc["id"]), before={"status": inc["status"]}, after={"status": status})
+          object_id=str(inc["id"]), before={"status": inc["status"]},
+          after={"status": status, **({"disposition_code": disposition_code} if disposition_code else {})})
     enqueue_projection(conn, tenant_id, [inc["id"]])
     return out
 

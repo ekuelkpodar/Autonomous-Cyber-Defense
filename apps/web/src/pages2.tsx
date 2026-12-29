@@ -336,6 +336,8 @@ const NEXT: Record<string, string[]> = { open: ["investigating", "closed"], inve
 
 function IncidentDetail({ me, id }: { me: Me; id: string }) {
   const q = useFetch(`/incidents/${id}`);
+  const resp = useFetch(`/incidents/${id}/ai-response`);
+  const [code, setCode] = useState("");
   const [run, setRun] = useState<any>(null);
   const act = useAction();
   const analyst = isAnalyst(me);
@@ -359,12 +361,25 @@ function IncidentDetail({ me, id }: { me: Me; id: string }) {
             <h2>{i.title}</h2>
             <p><Sev v={i.severity} /> <State v={i.status} /> opened {when(i.created_at)}</p>
             <div className="actions wrap">
-              {analyst && NEXT[i.status].map((s) => <button key={s} disabled={act.busy} onClick={() => act.run(async () => { await api(`/incidents/${id}`, { method: "PATCH", body: { status: s } }); q.reload(); })}>Mark {s.replace("_", " ")}</button>)}
+              {analyst && NEXT[i.status].map((s) => <button key={s} disabled={act.busy} onClick={() => act.run(async () => { await api(`/incidents/${id}`, { method: "PATCH", body: s === "closed" && code ? { status: s, disposition_code: code } : { status: s } }); q.reload(); resp.reload(); })}>Mark {s.replace("_", " ")}</button>)}
               {analyst && <button disabled={act.busy} onClick={analyse}>Run evidence-backed summary</button>}
               {analyst && <a className="button" href={`#/plans/new-${id}`}>Draft response plan</a>}
               {["analyst", "auditor", "tenant_admin"].includes(me.user.role) && <button disabled={act.busy} onClick={exportIt}>Export evidence bundle</button>}
             </div>
           </div>
+          {resp.data?.has_containment && <div className="card" data-testid="ai-response">
+            <h3>AI response: {String(resp.data.stage).replace(/_/g, " ")}</h3>
+            <ol className="stages" aria-label="Stages of the response">{resp.data.stages.map((s: string) => <li key={s} aria-current={s === resp.data.stage ? "step" : undefined}>{s === resp.data.stage ? <strong>{s.replace(/_/g, " ")} (now)</strong> : s.replace(/_/g, " ")}</li>)}</ol>
+            <Table caption="What was recorded" rows={resp.data.steps.map((s: any, n: number) => ({ ...s, id: `${n}` }))} cols={[
+              { h: "When", r: (s: any) => when(s.at) }, { h: "Step", r: (s: any) => s.step }, { h: "Agent", r: (s: any) => s.agent },
+              { h: "By", r: (s: any) => s.by ? short(s.by) : "—" }]} />
+            {resp.data.closing_problems.length > 0 ? <p data-testid="closing-problems"><strong>Cannot be closed yet.</strong> {resp.data.closing_problems.join(" ")} See <a href="#/ai">AI activity</a>, Response review, Containment.</p>
+              : i.status !== "closed" && analyst && <p><label>Disposition, needed to close this incident{" "}
+                <select data-testid="disposition-code" value={code} onChange={(e) => setCode(e.target.value)}><option value="">choose</option>
+                  {Object.entries(resp.data.dispositions).map(([k, v]) => <option key={k} value={k}>{String(v)}</option>)}</select></label></p>}
+            {i.disposition_code && <p>Closed as: {resp.data.dispositions[i.disposition_code]}</p>}
+            <p className="muted small">{resp.data.note}</p>
+          </div>}
           {run && <AgentResult run={run} />}
           <div className="split even">
             <div>

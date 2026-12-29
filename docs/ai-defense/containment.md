@@ -70,3 +70,35 @@ outside the application changed.
 The other actions of the catalog (suspend a delegation, quarantine a document or memory proposal, spending limit,
 circuit breaker, restore of memory or an index, manual-review routing). They are listed by
 `GET /ai/containment/actions` as not implemented and cannot be proposed.
+
+## On the incident
+
+`packages/aigov/response.py`, `GET /incidents/{id}/ai-response`, migration 0039, the card "AI response" on an incident.
+
+A proposal names an incident, or is linked to the one open incident that already holds its alert (an exact join; with
+none or several, nothing is linked). The incident must be open and hold the alert.
+
+The stage is derived on every read from the incident's status and the containments that name it; nothing is stored:
+
+| Stage | From |
+|---|---|
+| detected, investigating | the incident's own status, when no containment is under way |
+| containment proposed | a proposal awaits a decision (its what-if is shown as an earlier step) |
+| authorized | authorized, not applied |
+| contained | a pause is in effect |
+| recovering | the lease ended and no person has closed the pause yet |
+| verifying | released, not verified, or a verification failed |
+| recovered | verified |
+| closed | the incident is closed |
+
+With several containments the least advanced one decides. Each step shown is a stored fact with its time and person.
+
+Closing: an incident that a containment names is refused closure (409) while a containment is undecided, authorized,
+in effect, ended but not released, or released but not verified, and needs a disposition code from a fixed list
+(confirmed policy violation, authorized activity, false positive, insufficient evidence, duplicate, exercise). A
+failed verification does not block closing; the stage record then says no recovery was verified. Nothing closes an
+incident automatically: not a verification, not the end of a lease, not the absence of new alerts. Incidents that no
+containment names behave as before.
+
+Not built: the directive's wider state list for incidents in general (triaged, false positive as a state), reopening,
+and a response stage for anything other than a local pause.

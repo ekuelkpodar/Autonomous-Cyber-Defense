@@ -1719,6 +1719,25 @@
       ],
       "title": "Disposition"
      },
+     "disposition_code": {
+      "anyOf": [
+       {
+        "enum": [
+         "confirmed_policy_violation",
+         "authorized_activity",
+         "false_positive",
+         "insufficient_evidence",
+         "duplicate",
+         "exercise"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Disposition Code"
+     },
      "status": {
       "enum": [
        "investigating",
@@ -10056,6 +10075,48 @@
      }
     },
     "summary": "Patch Incident",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/incidents/{incident_id}/ai-response": {
+   "get": {
+    "description": "Where the incident stands in its AI response, derived from the containments that name it. Read-only.",
+    "operationId": "incident_ai_response_api_v1_incidents__incident_id__ai_response_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "incident_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Incident Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Incident Ai Response",
     "tags": [
      "operations"
     ]

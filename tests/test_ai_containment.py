@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from packages.aigov import containment
+from packages.aigov import containment, response
 from packages.aigov import decide as D
 from packages.core.audit import verify_chain
 from packages.core.db import rows, scalar
@@ -204,3 +204,78 @@ def test_verification_without_an_earlier_allowed_request_is_insufficient_and_a_f
         f = containment.verify(conn, tenant_a.id, approver, str(c["id"]), v["version"])
         assert f["status"] == "verification_failed" and "delegation_revoked" in f["verification"]["why"]
         assert containment.verify(conn, tenant_a.id, approver, str(c["id"]), f["version"])["status"] == "verification_failed"   # can be run again
+
+
+def test_an_incident_shows_its_response_stage_and_cannot_be_closed_over_an_unfinished_containment(tenant_a, tenant_b):
+    seed(tenant_a)
+    with mode(tenant_a, "LOCAL_ENFORCE"):
+        deny = tenant_a.post("/ai/decisions", proposal("req-7", request_id="st-deny")).json()
+        other = tenant_a.post("/ai/decisions", proposal("req-3", request_id="st-other")).json()
+        inc = tenant_a.post("/incidents", {"title": "Synthetic: stage walk", "severity": "medium", "alert_ids": [deny["alert_id"]]}).json()
+        url = f"/incidents/{inc['id']}"
+        stage = lambda: tenant_a.get(url + "/ai-response").json()   # noqa: E731
+        first = stage()
+        assert (first["stage"], first["has_containment"], first["steps"], first["closing_problems"]) == ("detected", False, [], [])
+        assert tenant_a.patch(url, {"status": "investigating"}).status_code == 200 and stage()["stage"] == "investigating"
+        assert tenant_a.patch(url, {"status": "investigating", "disposition_code": "duplicate"}).status_code == 422
+        sim = tenant_a.post("/ai/simulations", {"scenario": {"kind": "paused_agent", "ref": AGENT}}).json()["id"]
+        body = {"action": "pause_agent", "agent_ref": AGENT, "alert_id": deny["alert_id"], "simulation_id": sim, "incident_id": inc["id"],
+                "reason": "Stage walk.", "lease_minutes": 15, "idempotency_key": "stage-1"}
+        # An incident that does not hold the alert, or is closed, cannot be named.
+        spare = tenant_a.post("/incidents", {"title": "Synthetic: another incident", "severity": "low",
+                                             "alert_ids": [other["alert_id"]] if other.get("alert_id") else []}).json()
+        assert tenant_a.post("/ai/containment", {**body, "incident_id": spare["id"], "idempotency_key": "stage-x"}).json()["error"]["code"] == "incident_not_usable"
+        c = tenant_a.post("/ai/containment", body).json()
+        curl = f"/ai/containment/{c['id']}"
+        s = stage()
+        assert s["stage"] == "containment_proposed" and [x["step"] for x in s["steps"]] == ["what-if stored", "containment proposed"]
+        # Closing is refused at every unfinished point, with the reason.
+        refused = tenant_a.patch(url, {"status": "closed", "disposition_code": "confirmed_policy_violation"})
+        assert refused.status_code == 409 and refused.json()["error"]["code"] == "response_not_finished" and "undecided" in refused.json()["error"]["message"]
+        c = tenant_a.post(curl + "/decision", {"decision": "approve", "expected_version": c["version"]}, role="approver").json()
+        assert stage()["stage"] == "authorized" and tenant_a.patch(url, {"status": "closed", "disposition_code": "duplicate"}).status_code == 409
+        c = tenant_a.post(curl + "/apply", {"expected_version": c["version"]}).json()
+        assert stage()["stage"] == "contained" and "in effect" in tenant_a.patch(url, {"status": "closed", "disposition_code": "duplicate"}).json()["error"]["message"]
+        # The lease ending moves the stage by itself, but closes nothing.
+        with tenant_a.conn() as conn:
+            later = datetime.now(UTC) + timedelta(minutes=16)
+            assert response.stage(conn, inc["id"], now=later)["stage"] == "recovering"
+            assert "lease ended" in [x["step"] for x in response.stage(conn, inc["id"], now=later)["steps"]]
+        c = tenant_a.post(curl + "/release", {"expected_version": c["version"]}).json()
+        s = stage()
+        assert s["stage"] == "verifying" and "not verified" in s["closing_problems"][0]
+        assert tenant_a.patch(url, {"status": "closed", "disposition_code": "duplicate"}).status_code == 409
+        c = tenant_a.post(curl + "/verify", {"expected_version": c["version"]}, role="auditor").json()
+        s = stage()
+        assert c["status"] == "verified" and s["stage"] == "recovered" and s["closing_problems"] == [] and s["incident_status"] == "investigating"
+        assert [x["step"] for x in s["steps"]] == ["what-if stored", "containment proposed", "containment authorized", "pause applied", "pause released",
+                                                   "verification: verified"]
+        assert all(x["at"] for x in s["steps"]) and s["steps"][2]["by"] != s["steps"][1]["by"]
+        # Verified recovery does not close the incident: a person does, and says why.
+        no_code = tenant_a.patch(url, {"status": "closed"})
+        assert no_code.status_code == 409 and "disposition code" in no_code.json()["error"]["message"]
+        assert tenant_a.patch(url, {"status": "closed", "disposition_code": "not_a_code"}).status_code == 422
+        closed = tenant_a.patch(url, {"status": "closed", "disposition_code": "confirmed_policy_violation", "disposition": "Grant narrowed."})
+        assert closed.status_code == 200 and closed.json()["disposition_code"] == "confirmed_policy_violation"
+        assert stage()["stage"] == "closed"
+        assert tenant_a.post("/ai/containment", {**body, "idempotency_key": "stage-2"}).json()["error"]["code"] == "incident_not_usable"
+        # An incident no containment names closes as before, without a code.
+        assert tenant_a.patch(f"/incidents/{spare['id']}", {"status": "closed"}).status_code == 200
+    assert tenant_b.get(url + "/ai-response").status_code == 404
+    with tenant_a.conn() as conn:
+        # Each status change of the incident is one audit entry; the refused attempts left none.
+        assert scalar(conn, "SELECT count(*) FROM audit_log WHERE action = 'incident.status' AND object_id = :i", i=inc["id"]) == 2
+        assert verify_chain(conn)["ok"] is True
+
+
+def test_a_proposal_without_an_incident_is_linked_to_the_one_open_incident_that_holds_its_alert(tenant_a):
+    seed(tenant_a)
+    alert, sim = _evidence(tenant_a)
+    body = {"action": "pause_agent", "agent_ref": AGENT, "alert_id": alert, "simulation_id": sim, "reason": "Link check.", "lease_minutes": 15}
+    none = tenant_a.post("/ai/containment", {**body, "idempotency_key": "link-0"}).json()
+    assert none["incident_id"] is None                                                     # no incident holds the alert: nothing is invented
+    assert tenant_a.post(f"/ai/containment/{none['id']}/withdraw", {"expected_version": none["version"]}).status_code == 200
+    inc = tenant_a.post("/incidents", {"title": "Synthetic: link check", "severity": "low", "alert_ids": [alert]}).json()
+    linked = tenant_a.post("/ai/containment", {**body, "idempotency_key": "link-1"}).json()
+    assert linked["incident_id"] == inc["id"]
+    assert tenant_a.get(f"/incidents/{inc['id']}/ai-response").json()["stage"] == "containment_proposed"

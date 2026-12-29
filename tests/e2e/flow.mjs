@@ -633,6 +633,18 @@ try {
   await cont.getByText("No containment has been proposed.").waitFor();
   const deniedOption = await cont.locator("select").first().locator("option", { hasText: "restricted_data_to_unapproved_destination" }).first().getAttribute("value");
   await cont.locator("select").first().selectOption(deniedOption);
+  // One open incident already holds the alert of that denied request (opened earlier in this run), so the proposal is linked to it.
+  const aiIncident = await page.evaluate(async () => {
+    const h = { Authorization: `Bearer ${sessionStorage.getItem("acip.token")}` };
+    const denied = (await (await fetch("/api/v1/ai/decisions?outcome=DENY&limit=100", { headers: h })).json()).items
+      .find((d) => d.alert_id && d.reason_codes[0] === "restricted_data_to_unapproved_destination");
+    for (const inc of (await (await fetch("/api/v1/incidents?limit=50", { headers: h })).json()).items) {
+      const full = await (await fetch(`/api/v1/incidents/${inc.id}`, { headers: h })).json();
+      if (full.status !== "closed" && full.alerts.some((x) => x.id === denied.alert_id)) return inc.id;
+    }
+    return null;
+  });
+  assert.match(aiIncident, /^[0-9a-f-]{36}$/);
   await cont.getByRole("button", { name: "Run a what-if now" }).click();
   await cont.getByText(/What-if [0-9a-f]{8} stored/).waitFor();
   await cont.getByLabel("Reason").fill("E2E: denied request to an unapproved recipient; pause while the grant is reviewed.");
@@ -670,6 +682,14 @@ try {
   await shot("ai-containment-in-effect");
   await cont.getByRole("button", { name: "Release now" }).click();
   await cont.getByText("You applied this; someone else verifies").waitFor();
+  // The incident shows where the response stands and cannot be closed before the release is verified.
+  await page.goto(`${BASE}/#/incidents/${aiIncident}`);
+  const aiResp = page.getByTestId("ai-response");
+  await aiResp.getByRole("heading", { name: "AI response: verifying" }).waitFor();
+  await aiResp.getByTestId("closing-problems").getByText(/A pause was released and is not verified/).waitFor();
+  await page.getByRole("button", { name: "Mark closed" }).click();
+  await page.getByText(/A pause was released and is not verified/).first().waitFor();
+  await shot("ai-incident-response");
   await signIn(cfg.f, "approver");
   await page.goto(`${BASE}/#/ai/response`);
   await cont.getByRole("button", { name: "Verify" }).click();
@@ -677,6 +697,15 @@ try {
   await cont.getByRole("cell", { name: "dispatch-assistant" }).click();
   await page.getByTestId("containment-detail").getByText("The request allowed before the pause would be allowed again, and the denied request stays denied.").waitFor();
   await shot("ai-containment-verified");
+  // Verified: the stage is "recovered", and the incident is still open until a person closes it with a disposition.
+  await signIn(cfg.f, "analyst");
+  await page.goto(`${BASE}/#/incidents/${aiIncident}`);
+  await aiResp.getByRole("heading", { name: "AI response: recovered" }).waitFor();
+  await aiResp.getByRole("cell", { name: "verification: verified" }).waitFor();
+  await aiResp.getByTestId("disposition-code").selectOption("confirmed_policy_violation");
+  await page.getByRole("button", { name: "Mark closed" }).click();
+  await aiResp.getByRole("heading", { name: "AI response: closed" }).waitFor();
+  await aiResp.getByText("Closed as: A request against policy was confirmed.").waitFor();
   await signIn(cfg.b, "analyst");
   await nav("AI activity");
   await page.getByTestId("ai-attention").getByText("No collector has sent an event").waitFor();
