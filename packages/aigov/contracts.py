@@ -80,6 +80,7 @@ class DelegationIn(Strict):
     expires_at: AwareDatetime
     max_depth: int = Field(default=1, ge=1, le=5)
     budget_calls: int = Field(default=20, ge=0, le=100_000)
+    max_calls_per_minute: StrictInt | None = Field(default=None, ge=1, le=600)   # optional rate: allowed requests in any 60 seconds
 
 
 class AiInventoryImport(Strict):

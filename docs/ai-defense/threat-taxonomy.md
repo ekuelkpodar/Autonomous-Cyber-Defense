@@ -1,6 +1,6 @@
 # AI risk taxonomy and coverage
 
-`packages/aigov/domains.py` (`ai-domains-2026.12.2`), `GET /ai/coverage/domains`, console: AI activity, Governance,
+`packages/aigov/domains.py` (`ai-domains-2026.12.3`), `GET /ai/coverage/domains`, console: AI activity, Governance,
 Risk coverage.
 
 ## What it is

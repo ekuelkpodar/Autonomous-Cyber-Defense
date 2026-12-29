@@ -593,3 +593,58 @@ def test_a_batch_stored_in_sets_leaves_what_the_same_events_one_by_one_leave(ten
     assert new_a["started_at"] == at(3) and new_a["ended_at"] == at(20) and new_a["parent_run_ref"] == "run-42"
     assert next(r for r in a[0] if r["external_id"] == "run-new-b")["agent_ref"] == "dispatch-assistant"
     assert len(a[3]) == 1                                                          # the reported result raised its AI-01 alert either way
+
+
+def test_a_delegation_that_states_a_rate_denies_the_request_beyond_it_and_allows_again_a_minute_later(tenant_a):
+    seed(tenant_a)
+    grant = next(d for d in demo.inventory(datetime.now(UTC))["delegations"] if d["external_id"] == "grant-01")
+    rated = {"data_label": "synthetic", "agents": [], "tools": [], "resources": [], "destinations": [],
+             "delegations": [{**grant, "external_id": "grant-rated", "task_ref": "rated-task", "max_calls_per_minute": 2, "budget_calls": 50}]}
+    assert tenant_a.post("/ai/inventory", rated, role="tenant_admin").status_code == 201
+    for bad in (0, 601, 1.5, "2"):
+        body = {**rated, "delegations": [{**rated["delegations"][0], "max_calls_per_minute": bad}]}
+        assert tenant_a.post("/ai/inventory", body, role="tenant_admin").status_code == 422, bad
+    ask = lambda rid, **over: proposal("req-1", request_id=rid, delegation_ref="grant-rated", task_ref="rated-task", run_id="run-rated", **over)   # noqa: E731
+    with mode(tenant_a, "LOCAL_ENFORCE"):
+        with tenant_a.conn() as c:
+            alerts = scalar(c, "SELECT count(*) FROM alerts")
+        assert [tenant_a.post("/ai/decisions", ask(f"rate-{i}")).json()["outcome"] for i in (1, 2)] == ["ALLOW", "ALLOW"]
+        third = tenant_a.post("/ai/decisions", ask("rate-3")).json()
+        assert (third["outcome"], third["reason_codes"], third["local_effect"], third["alert_id"]) == ("DENY", ["rate_limit_exceeded"], None, None)
+        assert third["trusted_facts"]["rate_per_minute"] == 2
+        # A repeat of an allowed request is answered as before and is not a new call; a delegation without a rate is not limited.
+        assert tenant_a.post("/ai/decisions", ask("rate-1")).json()["outcome"] == "ALLOW"
+        assert tenant_a.post("/ai/decisions", proposal("req-1", request_id="rate-free")).json()["outcome"] == "ALLOW"
+        with tenant_a.conn() as c:
+            assert scalar(c, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-rated'") == 2     # the denied one used no budget
+            assert scalar(c, "SELECT count(*) FROM alerts") == alerts                                            # and raised no alert
+            # A minute later the window is empty again: judged at the decision, no job resets anything.
+            later = datetime.now(UTC) + timedelta(seconds=61)
+            facts, _ = service.resolve(c, tenant_a.id, ProposalIn.model_validate(ask("rate-4")), later)
+            assert facts.calls_last_minute == 0 and D.decide(facts).outcome == "ALLOW"
+            # The stated rate is part of the delegation's recorded limits.
+            state = scalar(c, "SELECT state FROM ai_delegation_revisions WHERE external_id = 'grant-rated' ORDER BY seq DESC LIMIT 1")
+            assert state["max_calls_per_minute"] == 2
+            assert "max_calls_per_minute" not in scalar(c, "SELECT state FROM ai_delegation_revisions WHERE external_id = 'grant-01' ORDER BY seq DESC LIMIT 1")
+
+
+@pytest.mark.security
+def test_concurrent_requests_at_a_stated_rate_let_exactly_that_many_through(tenant_a):
+    seed(tenant_a, gateway="OBSERVE")
+    with tenant_a.conn() as c:
+        c.exec_driver_sql("UPDATE ai_delegations SET max_calls_per_minute = 2, budget_calls = 50 WHERE external_id = 'grant-01'")
+    results: list[str] = []
+    now = datetime.now(UTC) + timedelta(minutes=5)                          # a window that holds none of the seed's decisions
+
+    def call(i: int) -> None:
+        with tenant_conn(tenant_a.app, tenant_a.id) as c:
+            r = service.evaluate(c, tenant_a.id, None, "LOCAL_ENFORCE", ProposalIn.model_validate(proposal("req-1", request_id=f"rate-race-{i}")), now=now)
+            results.append(r["outcome"] + ":" + r["reason_codes"][0])
+    threads = [threading.Thread(target=call, args=(i,)) for i in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(results) == ["ALLOW:within_delegation"] * 2 + ["DENY:rate_limit_exceeded"] * 4
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM ai_fixture_effects WHERE request_id LIKE 'rate-race-%'") == 2

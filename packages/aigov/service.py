@@ -133,9 +133,9 @@ def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, dat
             continue
         execute(conn, """INSERT INTO ai_delegations (tenant_id, external_id, agent_id, delegator_ref, delegator_identity_id, parent_id,
                            task_ref, purpose, allowed_actions, allowed_tools, resource_refs, destination_refs,
-                           classification_ceiling, starts_at, expires_at, max_depth, budget_calls, data_label)
+                           classification_ceiling, starts_at, expires_at, max_depth, budget_calls, max_calls_per_minute, data_label)
                          VALUES (:t, :e, :a, :dr, :di, :p, :task, :pu, CAST(:aa AS jsonb), CAST(:at AS jsonb), CAST(:rr AS jsonb),
-                           CAST(:dd AS jsonb), :c, :s, :x, :md, :b, :l)
+                           CAST(:dd AS jsonb), :c, :s, :x, :md, :b, :rate, :l)
                          ON CONFLICT (tenant_id, external_id) DO UPDATE SET agent_id = EXCLUDED.agent_id,
                            delegator_ref = EXCLUDED.delegator_ref, delegator_identity_id = EXCLUDED.delegator_identity_id,
                            parent_id = EXCLUDED.parent_id, task_ref = EXCLUDED.task_ref, purpose = EXCLUDED.purpose,
@@ -144,11 +144,12 @@ def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, dat
                            classification_ceiling = EXCLUDED.classification_ceiling, starts_at = EXCLUDED.starts_at,
                            expires_at = EXCLUDED.expires_at, max_depth = EXCLUDED.max_depth,
                            budget_calls = GREATEST(EXCLUDED.budget_calls, ai_delegations.calls_used),
+                           max_calls_per_minute = EXCLUDED.max_calls_per_minute,
                            data_label = EXCLUDED.data_label, updated_at = now(), version = ai_delegations.version + 1""",
                 t=tenant_id, e=g.external_id, a=agent, dr=g.delegator_ref, di=ident, p=parent, task=g.task_ref, pu=g.purpose,
                 aa=jdump(sorted(set(g.allowed_actions))), at=jdump(sorted(set(g.allowed_tools))),
                 rr=jdump(sorted(set(g.resource_refs))), dd=jdump(sorted(set(g.destination_refs))),
-                c=g.classification_ceiling, s=g.starts_at, x=g.expires_at, md=g.max_depth, b=g.budget_calls, l=label)
+                c=g.classification_ceiling, s=g.starts_at, x=g.expires_at, md=g.max_depth, b=g.budget_calls, rate=g.max_calls_per_minute, l=label)
         _delegation_revision(conn, tenant_id, g.external_id, actor_id)
         out["delegations"] += 1
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.inventory.import", object_type="ai_inventory",
@@ -164,7 +165,8 @@ DELEGATION_STATE = f"""jsonb_build_object('agent', a.external_id, 'parent', p.ex
   'allowed_actions', d.allowed_actions, 'allowed_tools', d.allowed_tools, 'resource_refs', d.resource_refs,
   'destination_refs', d.destination_refs, 'classification_ceiling', d.classification_ceiling,
   'starts_at', {_TS.format(c='d.starts_at')}, 'expires_at', {_TS.format(c='d.expires_at')},
-  'max_depth', d.max_depth, 'budget_calls', d.budget_calls, 'revoked', d.revoked_at IS NOT NULL)"""
+  'max_depth', d.max_depth, 'budget_calls', d.budget_calls, 'revoked', d.revoked_at IS NOT NULL)
+  || CASE WHEN d.max_calls_per_minute IS NULL THEN '{{}}'::jsonb ELSE jsonb_build_object('max_calls_per_minute', d.max_calls_per_minute) END"""
 
 
 def _delegation_revision(conn: Connection, tenant_id: str, external_id: str, actor_id: str | None) -> None:
@@ -230,7 +232,7 @@ def _grant(row: dict[str, Any], agent_ref: str | None, parent: D.Grant | None) -
                    resource_refs=frozenset(row["resource_refs"]), destination_refs=frozenset(row["destination_refs"]),
                    classification_ceiling=row["classification_ceiling"], starts_at=row["starts_at"], expires_at=row["expires_at"],
                    revoked_at=row["revoked_at"], max_depth=row["max_depth"], budget_calls=row["budget_calls"],
-                   calls_used=row["calls_used"], parent=parent)
+                   calls_used=row["calls_used"], parent=parent, max_calls_per_minute=row["max_calls_per_minute"])
 
 
 def _resolve_grant(conn: Connection, ref: str | None) -> tuple[D.Grant | None, bool, list[str]]:
@@ -256,8 +258,10 @@ def _resolve_grant(conn: Connection, ref: str | None) -> tuple[D.Grant | None, b
     return grant, False, [str(x["id"]) for x in links]
 
 
-def resolve(conn: Connection, tenant_id: str, p: ProposalIn, now: datetime) -> tuple[D.Facts, dict[str, Any]]:
-    """Look every reference up in this tenant's own records. Row-level security scopes each query."""
+def resolve(conn: Connection, tenant_id: str, p: ProposalIn, now: datetime, lock: bool = False) -> tuple[D.Facts, dict[str, Any]]:
+    """Look every reference up in this tenant's own records. Row-level security scopes each query.
+    ``lock``: set by ``evaluate`` only. A delegation that states a rate is then locked before its recent requests are
+    counted, so two requests at the same moment cannot both be the last one the rate allows."""
     agent = one(conn, "SELECT id, external_id, status, approval_state, model_version, asset_id FROM ai_agents WHERE external_id = :e",
                 e=p.agent_ref)
     tool = one(conn, "SELECT external_id, tool_version, status, actions, manifest_sha256 FROM ai_tools WHERE external_id = :e AND tool_version = :v",
@@ -276,6 +280,15 @@ def resolve(conn: Connection, tenant_id: str, p: ProposalIn, now: datetime) -> t
     suspended = bool(link_ids) and bool(scalar(conn, """SELECT 1 FROM ai_containments WHERE delegation_id = ANY(CAST(:ids AS uuid[]))
                                                         AND action = 'suspend_delegation' AND status = 'applied' AND expires_at > :now
                                                         LIMIT 1""", ids=link_ids, now=now))
+    # A rate, when the chain states one, is judged from this service's own allowed decisions of the last 60 seconds.
+    recent = 0
+    if grant is not None and not cycle and D.effective_grant(grant)["rate_per_minute"] is not None:
+        if lock:
+            scalar(conn, "SELECT 1 FROM ai_delegations WHERE external_id = :d FOR UPDATE", d=p.delegation_ref)
+        # Other requests only, each once: a repeat of this request, or of an earlier one, is not a new call.
+        recent = scalar(conn, """SELECT count(*) FROM (SELECT DISTINCT request_id FROM ai_decisions WHERE delegation_ref = :d
+                                 AND outcome = 'ALLOW' AND decided_at > :since AND request_id <> :rid LIMIT 601) x""",
+                        d=p.delegation_ref, since=now - timedelta(seconds=60), rid=p.request_id)
     digest = request_digest(tenant_id, p)
     review = one(conn, """SELECT id FROM ai_reviews WHERE request_digest = :d AND policy_version = :pv AND status = 'approved'
                           AND expires_at > :now AND consumed_at IS NULL ORDER BY reviewed_at DESC LIMIT 1""",
@@ -284,7 +297,7 @@ def resolve(conn: Connection, tenant_id: str, p: ProposalIn, now: datetime) -> t
                     tool=tool, tool_version_known=known, reported_manifest_sha256=p.manifest_sha256, grant=grant, grant_cycle=cycle,
                     resource=res, resource_requested=p.resource_ref is not None, destination=dest,
                     destination_requested=p.destination_ref is not None, approved_review=review is not None,
-                    agent_paused=paused, delegation_suspended=suspended)
+                    agent_paused=paused, delegation_suspended=suspended, calls_last_minute=recent)
     return facts, {"agent": agent, "digest": digest, "review_id": review["id"] if review else None, "grant_ids": link_ids}
 
 
@@ -366,7 +379,7 @@ def evaluate(conn: Connection, tenant_id: str, actor_id: str | None, mode: str, 
     now = now or datetime.now(UTC)
     try:
         scalar(conn, "SELECT pg_advisory_xact_lock(hashtext(:k))", k=f"ai-request:{tenant_id}:{p.request_id}")
-        facts, ctx = resolve(conn, tenant_id, p, now)
+        facts, ctx = resolve(conn, tenant_id, p, now, lock=True)
     except OperationalError as e:
         telemetry.count("acip.policy.decisions", kind="ai_action", outcome="unavailable", rule="facts_unavailable")
         raise AiUnavailable from e

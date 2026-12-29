@@ -13,7 +13,8 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
   disposition, close guard; migration 0039, head is now 0039).
 - Also done: first part of T6.3 (suspending one delegation; migration 0040, head is now 0040; policy `ai-authz-2026.12.4`).
 - Also done: T6.4 (autonomy table, asked by containment) and part of T9.1 (generated-input property tests).
-- Next incomplete task: the rest of T6.3 (document and memory quarantine), then T1.5, T1.6, T2.1, T3.1.
+- Also done: part of T3.1 (optional rate per delegation; migration 0041, head is now 0041; policy `ai-authz-2026.12.5`).
+- Next incomplete task: the rest of T6.3 (document and memory quarantine), then T1.5, T1.6, T2.1.
   See the plan for order and the backlog for what is not built.
 
 ## T6.1 summary

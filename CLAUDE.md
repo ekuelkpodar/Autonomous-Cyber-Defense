@@ -171,6 +171,9 @@
   `ai_decisions` are append-only. A changed rule needs a new `AI_POLICY_VERSION`; a review releases one identical
   request once and the request is evaluated again. Keep the wording "would allow" / "allowed locally", keep gaps
   stated, and never word a decision as an observation or as prevention outside the demo tool.
+- Delegation rate (`max_calls_per_minute`, policy .5): optional, off unless stated, counted from this service's own allowed decisions
+  (other request ids, each once). Keep the row lock in `resolve(..., lock=True)` that only `evaluate` sets, keep a denial free of budget,
+  effect and alert, and never word it as a cost or token limit.
 - AI rules (`packages/aigov/rules.py`) are evaluated read-only: never write an alert, label or parameter from there,
   and never move a rule from `shadow` to `alerting` without an owner decision. AI-01 is alerting since the owner decision of
   2026-12-29: its alert is written only in `packages/aigov/observed.py`, at event intake, with the same `judge` the

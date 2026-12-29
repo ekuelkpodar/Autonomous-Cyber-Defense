@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-AI_POLICY_VERSION = "ai-authz-2026.12.4"   # .4: a request under a delegation suspended by an applied containment is denied
+AI_POLICY_VERSION = "ai-authz-2026.12.5"   # .5: a delegation may state a rate; a request beyond it is denied
 MODES = ("OBSERVE", "SHADOW", "LOCAL_ENFORCE")
 CLASS_RANK = {"public": 0, "internal": 1, "restricted": 2}
 MAX_CHAIN = 5
@@ -44,6 +44,7 @@ class Grant:
     budget_calls: int
     calls_used: int
     parent: "Grant | None" = None
+    max_calls_per_minute: int | None = None      # optional: allowed requests under the delegation in any 60 seconds
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,7 @@ class Facts:
     approved_review: bool = False                # a second person approved exactly this request, and it has not expired
     agent_paused: bool = False                   # an authorized containment of this agent is applied and its lease has not ended
     delegation_suspended: bool = False           # the same, for the delegation the request names or one it is derived from
+    calls_last_minute: int = 0                   # requests this service allowed under the named delegation in the last 60 seconds
 
 
 @dataclass(frozen=True)
@@ -99,7 +101,7 @@ def effective_grant(grant: Grant) -> dict[str, Any]:
            "resource_refs": set(links[0].resource_refs), "destination_refs": set(links[0].destination_refs),
            "classification_ceiling": links[0].classification_ceiling,
            "starts_at": links[0].starts_at, "expires_at": links[0].expires_at,
-           "calls_left": links[0].budget_calls - links[0].calls_used}
+           "calls_left": links[0].budget_calls - links[0].calls_used, "rate_per_minute": links[0].max_calls_per_minute}
     for g in links[1:]:
         eff["allowed_actions"] &= g.allowed_actions
         eff["allowed_tools"] &= g.allowed_tools
@@ -110,6 +112,8 @@ def effective_grant(grant: Grant) -> dict[str, Any]:
         eff["starts_at"] = max(eff["starts_at"], g.starts_at)
         eff["expires_at"] = min(eff["expires_at"], g.expires_at)
         eff["calls_left"] = min(eff["calls_left"], g.budget_calls - g.calls_used)
+        if g.max_calls_per_minute is not None:          # the strictest rate stated anywhere in the chain
+            eff["rate_per_minute"] = min(g.max_calls_per_minute, eff["rate_per_minute"] or g.max_calls_per_minute)
     return eff
 
 
@@ -207,6 +211,8 @@ def decide(f: Facts) -> Outcome:   # noqa: C901, PLR0911, PLR0912 - one ordered 
     # 5. Limits.
     if eff["calls_left"] <= 0:
         return _deny("budget_exhausted", **shown)
+    if eff["rate_per_minute"] is not None and f.calls_last_minute >= eff["rate_per_minute"]:
+        return _deny("rate_limit_exceeded", **shown, rate_per_minute=eff["rate_per_minute"])
     # 6. Independent review, only for what is reviewable, and only for exactly this request.
     if review and not f.approved_review:
         return Outcome("REQUIRE_REVIEW", ("new_destination_needs_review",), ("second_person_review",), shown)

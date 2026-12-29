@@ -17,7 +17,7 @@ synthetic records pass; nothing below is VALIDATED or OPERATIONALLY_APPROVED. Ex
 | T1.5 | 1 | D3FEND tactics and techniques as a versioned import | T1.4 | NOT_STARTED | | Seven tactics browsable; mapping provenance kept | |
 | T1.6 | 1 | Mapping registry with provenance and review for category to framework record | T1.1, T1.4 | NOT_STARTED | | No mapping without a source and a reviewer state | |
 | T2.1 | 2 | Inventory kinds not yet held: datasets, pipelines, inference endpoints, business-service link for agents | | NOT_STARTED | | | |
-| T3.1 | 3 | Budgets beyond call counts: time and reported token or cost limits per delegation | | NOT_STARTED | | Deny when exhausted; reported usage worded as reported | |
+| T3.1 | 3 | Budgets beyond call counts: an optional rate per delegation (done); token, cost and time limits (not built) | | PARTIALLY_IMPLEMENTED | `tests/test_ai_governance.py` | Deny when exceeded; exact under concurrent requests | token, cost, time, concurrency: no source of such records |
 | T3.2 | 3 | Detectors for stale inventory, missing telemetry, unverified components as alerting rules | owner decision per rule | BLOCKED | | | owner decision (rules move from shadow only by decision) |
 | T4.1 | 4 | AI layers as a temporal multilayer snapshot; measures on them | | NOT_STARTED | | Exact, bounded, declared; not a score | |
 | T4.2 | 4 | Spectral and symmetry measures on bounded graphs with synthetic benchmarks | T4.1 | NOT_STARTED | | | |

@@ -1177,6 +1177,19 @@
       "title": "External Id",
       "type": "string"
      },
+     "max_calls_per_minute": {
+      "anyOf": [
+       {
+        "maximum": 600.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Calls Per Minute"
+     },
      "max_depth": {
       "default": 1,
       "maximum": 5.0,

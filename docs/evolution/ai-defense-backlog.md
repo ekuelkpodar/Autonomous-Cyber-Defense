@@ -13,7 +13,7 @@ What is not built, so that nothing reads as done. Section numbers are the direct
   business service, control or time, an ATLAS matrix overlay.
 - Sections 12 and 27 (detection): no statistical, graph or learned detector raises an alert, and none will without an
   owner decision per rule. Twelve AI rules stay in shadow; three are not evaluated for lack of inputs.
-- Section 13 (budgets): only call counts are limited. Token, cost, time and concurrency budgets are not built.
+- Section 13 (budgets): a call budget and an optional rate per delegation. Token, cost, time and concurrency budgets are not built: no such records are received.
 - Section 14 (retrieval): no vector index is connected; no index versions or staged replacement.
 - Section 15 (memory): no memory tiers; memory records are metadata with a second-person review.
 - Sections 17 to 19 (network science): AI records are not a layer of the network measures; no spectral or symmetry

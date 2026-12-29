@@ -20,7 +20,7 @@ from sqlalchemy import Connection
 from packages.aigov import autonomy, frameworks, rules
 from packages.core.db import scalar
 
-REGISTRY_VERSION = "ai-domains-2026.12.2"   # .2: suspending one delegation is a tested local containment
+REGISTRY_VERSION = "ai-domains-2026.12.3"   # .3: a delegation may state a rate
 REVIEWED = "2026-12-29"
 ROOT = Path(__file__).resolve().parents[2]
 STATES = ("UNKNOWN", "UNMAPPED", "MAPPED", "PLANNED", "IMPLEMENTED", "FIXTURE_TESTED", "SHADOW_EVALUATED", "INDEPENDENTLY_VALIDATED",
@@ -57,6 +57,8 @@ CONTROLS: dict[str, tuple[str, str, tuple[str, ...], str | None, str]] = {
                               "or held for a second person.", (T_GOV,), "LOCAL_ENFORCE", "Classification is the tenant's own label; content is never read."),
     "decide.budget": ("prevention", "A request beyond the delegation's call budget is denied.", (T_GOV,), "LOCAL_ENFORCE",
                       "Calls only. Tokens, cost and time are not limited."),
+    "decide.rate": ("prevention", "A request beyond the rate a delegation states (allowed requests in any 60 seconds) is denied.", (T_GOV,),
+                    "LOCAL_ENFORCE", "Only where a delegation states a rate, and only requests sent to this service. Not a cost or token limit."),
     "decide.prohibited": ("prevention", "Listed actions are denied whatever a delegation says.", (T_GOV,), "LOCAL_ENFORCE", "A short fixed list."),
     "review.second_person": ("prevention", "A held request, a memory proposal and a containment are decided by a person other than the requester.",
                              (T_GOV, T_DATA, "tests/test_ai_containment.py"), None, "Separation by user account; collusion is not addressed."),
@@ -173,9 +175,10 @@ _ROWS: tuple[tuple[str, str, str, str, tuple[str, ...], tuple[str, ...], str], .
      "Listings are an inventory with a stated age; no change is detected."),
     ("Inference endpoint abuse", "An endpoint used beyond its intended use.", "inference endpoint", "inference", (), (), NO_SOURCE),
     ("Denial of service", "An AI service made unavailable.", "service", "operation", (), (), NO_SOURCE),
-    ("Denial of wallet", "Cost driven up through an AI service.", "service, budget", "operation", (), (), "Cost and tokens are not recorded."),
+    ("Denial of wallet", "Cost driven up through an AI service.", "service, budget", "operation", ("decisions",), ("decide.budget", "decide.rate"),
+     "Call counts and rates only, for requests sent to this service. Cost and tokens are not recorded."),
     ("Unbounded agent execution", "An agent that keeps acting without limit.", "agent", "inference", ("decisions",),
-     ("decide.budget", "rule.AI-09", *_PAUSE), "Calls through this service only."),
+     ("decide.budget", "decide.rate", "rule.AI-09", *_PAUSE), "Calls through this service only."),
     ("Resource exhaustion", "Compute, memory or quota used up.", "infrastructure", "operation", (), (), NO_SOURCE),
     ("Untrusted visual content", "Images carrying instructions or misleading content.", "model input", "inference", (), (), "Content is not received."),
     ("Audio instruction manipulation", "Audio carrying instructions.", "model input", "inference", (), (), "Content is not received."),
