@@ -253,6 +253,7 @@
   for a pause denial, and probes that record nothing. A missing probe is `insufficient`, never verified. Never let a rule, score,
   model or job propose, authorize, apply or extend one, never add an action to `ACTIONS` as implemented without a handler and a
   test, and never word a pause as stopping an agent outside this service. `containment.py` may import `service`; not the reverse.
+  `containment.readiness` is a read-only list of what a proposal check would find: never let it propose, store or be read by anything that decides.
   Autonomy (`packages/aigov/autonomy.py`): pure table; containment asks it at proposal and at apply. Keep each input able only to lower the
   level (property tests), A5 and A6 unavailable, an unknown input most restrictive, OT and safety-critical assets at A1, and every action in
   `ACTION_LEVEL` exactly when it is implemented. A changed row needs a new `AUTONOMY_VERSION`.

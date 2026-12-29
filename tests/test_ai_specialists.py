@@ -7,15 +7,17 @@ from packages.core.db import scalar
 
 EXPECTED = ["inventory_reconciliation", "threat_summaries", "vulnerability_prioritization", "identity_review", "cloud_evidence",
             "ai_event_analysis", "mcp_governance", "data_protection", "incident_timelines", "dependency_analysis", "simulation",
-            "compliance_mapping", "mitigation_planning", "independent_verification", "executive_summaries", "governance_checks"]
-UNAVAILABLE = {"threat_summaries", "cloud_evidence", "mitigation_planning", "executive_summaries"}
+            "compliance_mapping", "mitigation_planning", "independent_verification", "executive_summaries", "governance_checks",
+            "risk_coverage_review", "containment_readiness", "response_status", "framework_versions"]
+UNAVAILABLE = {"threat_summaries", "mitigation_planning", "executive_summaries"}
 WRITE_FREE = ("alerts", "ai_decisions", "ai_events", "ai_reviews", "ai_simulations", "ai_snapshots", "action_plans", "alert_labels",
+              "ai_containments", "incidents", "ai_category_mappings", "ai_cloud_resources",
               "product_aliases", "ai_memory_revisions", "ai_retrieval_checks", "risk_assessments")
 
 
-def test_registry_lists_sixteen_entries_and_marks_what_is_not_available():
+def test_registry_lists_twenty_entries_and_marks_what_is_not_available():
     cat = specialists.catalog()
-    assert [s["id"] for s in cat["items"]] == EXPECTED and cat["version"] == "specialists-1.0"
+    assert [s["id"] for s in cat["items"]] == EXPECTED and cat["version"] == "specialists-1.1" and len(EXPECTED) == 20
     assert {s["id"] for s in cat["items"] if not s["available"]} == UNAVAILABLE
     for s in cat["items"]:
         assert s["owner"] and s["budget_ms"] > 0 and s["evidence"] and s["role"]
@@ -29,9 +31,12 @@ def test_every_available_specialist_runs_its_handler_and_writes_nothing_but_one_
         demo.seed_freight(c, tenant_a.id, tenant_a.users["analyst"], "SHADOW")
         alert_id = str(scalar(c, "SELECT id FROM alerts WHERE rule_id LIKE 'ai-%' ORDER BY created_at LIMIT 1"))
         agent_ref = scalar(c, "SELECT external_id FROM ai_agents ORDER BY external_id LIMIT 1")
+    incident_id = tenant_a.post("/incidents", {"title": "Synthetic: specialist run", "severity": "low", "alert_ids": [alert_id]}).json()["id"]
+    with tenant_a.conn() as c:
         before = {t: scalar(c, f"SELECT count(*) FROM {t}") for t in WRITE_FREE}
         audits = scalar(c, "SELECT count(*) FROM audit_log")
-    inputs = {"incident_timelines": {"alert_id": alert_id}, "simulation": {"scenario": {"kind": "paused_agent", "ref": agent_ref}}}
+    inputs = {"incident_timelines": {"alert_id": alert_id}, "simulation": {"scenario": {"kind": "paused_agent", "ref": agent_ref}},
+              "containment_readiness": {"alert_id": alert_id}, "response_status": {"incident_id": incident_id}}
     ran = 0
     for sid in EXPECTED:
         # The audit chain's verdict is kept to those who may read the audit log, here as on GET /audit/verify.
@@ -46,7 +51,7 @@ def test_every_available_specialist_runs_its_handler_and_writes_nothing_but_one_
         assert out["status"] == "completed" and all(k in out["result"] for k in spec.output), (sid, out["status"])
         assert "approves nothing" in out["kind_of_result"] and out["elapsed_ms"] <= out["budget_ms"]
         ran += 1
-    assert ran == 12
+    assert ran == 17
     with tenant_a.conn() as c:
         assert before == {t: scalar(c, f"SELECT count(*) FROM {t}") for t in WRITE_FREE}
         assert scalar(c, "SELECT count(*) FROM audit_log") == audits + ran
@@ -97,3 +102,37 @@ def test_a_specialist_cannot_start_another_and_a_late_or_malformed_result_is_not
         # The guard is released after a run, including a failed one.
         patched(handler=lambda conn, i, now: {"sources": [], "note": ""})
         assert specialists.run(c, tenant_a.id, tenant_a.users["analyst"], "governance_checks", {})["status"] == "completed"
+
+
+def test_containment_readiness_lists_what_a_proposal_would_find_and_proposes_nothing(tenant_a, tenant_b):
+    from tests.test_ai_governance import seed
+    seed(tenant_a)
+    with tenant_a.conn() as c:                               # the seed's denied request req-7 raised an alert
+        deny = {"alert_id": str(scalar(c, "SELECT alert_id FROM ai_decisions WHERE request_id = 'req-7' AND alert_id IS NOT NULL"))}
+        agent_ref = scalar(c, "SELECT a.external_id FROM ai_decisions d JOIN ai_agents a ON a.id = d.agent_id WHERE d.request_id = 'req-7'")
+    run = lambda body, t=tenant_a: t.post("/ai/specialists/containment_readiness/run", body, role="analyst").json()   # noqa: E731
+    out = run({"alert_id": deny["alert_id"]})["result"]
+    agent = out["agents"][0]
+    checks = {c["check"]: c["met"] for c in agent["checks"]}
+    assert agent["agent_ref"] == agent_ref and checks["the alert holds a denied request of this agent"] is True
+    assert checks["a stored what-if of this agent being paused exists"] is False and checks["the agent has no open containment"] is True
+    assert agent["most_this_application_may_do"] == {"LOCAL_ENFORCE": {"level": "A4", "name": "local containment with a second person"},
+                                                    "SHADOW": {"level": "A2", "name": agent["most_this_application_may_do"]["SHADOW"]["name"]},
+                                                    "OBSERVE": {"level": "A2", "name": agent["most_this_application_may_do"]["OBSERVE"]["name"]}}
+    assert "not a proposal" in out["note"] and "another person authorizes" in out["still_needed_from_people"]
+    # After a what-if is stored the check is met; a protected asset shows its ceiling; nothing was proposed along the way.
+    sim = tenant_a.post("/ai/simulations", {"scenario": {"kind": "paused_agent", "ref": agent_ref}})
+    assert sim.status_code == 201, sim.text
+    with tenant_a.conn() as c:
+        c.exec_driver_sql("UPDATE assets SET safety_class = 'ot' WHERE id = (SELECT asset_id FROM ai_agents WHERE external_id = %s)", (agent_ref,))
+    agent = run({"alert_id": deny["alert_id"]})["result"]["agents"][0]
+    checks = {c["check"]: c["met"] for c in agent["checks"]}
+    assert checks["a stored what-if of this agent being paused exists"] is True and checks["the agent's asset is not OT or safety-critical"] is False
+    assert agent["most_this_application_may_do"]["LOCAL_ENFORCE"]["level"] == "A1"
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM ai_containments") == 0
+        # An alert that holds no denied request (one raised from a reported event, or any other) lists no agent.
+        other = scalar(c, "SELECT id FROM alerts WHERE id NOT IN (SELECT alert_id FROM ai_decisions WHERE alert_id IS NOT NULL) LIMIT 1")
+    if other:
+        assert run({"alert_id": str(other)})["result"]["agents"] == []
+    assert run({"alert_id": deny["alert_id"]}, tenant_b)["status"] == "nothing_found"

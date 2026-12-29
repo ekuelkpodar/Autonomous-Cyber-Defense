@@ -11,6 +11,7 @@ Documents here describe AI defense capabilities that work and are tested. A topi
 | [category-mappings.md](category-mappings.md) | A tenant's own category-to-framework mappings, proposed by one person and reviewed by another | tested on fixtures |
 | [budgets.md](budgets.md) | Call budget and an optional rate per delegation | tested on fixtures |
 | [autonomy.md](autonomy.md) | Levels A0 to A6, the ceiling containment asks, and generated-input property tests | tested on fixtures |
+| [specialists.md](specialists.md) | Five more read-only specialists, including containment readiness for one alert | tested on fixtures |
 | [threat-taxonomy.md](threat-taxonomy.md) | 20 domains, 80 categories; coverage derived from tested controls | tested on fixtures |
 | [limitations.md](limitations.md) | What the platform does not do or show | |
 

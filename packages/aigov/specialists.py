@@ -15,7 +15,7 @@ from typing import Any, Literal
 from pydantic import Field, ValidationError
 from sqlalchemy import Connection
 
-from packages.aigov import correlate, rules, service, supply, whatif
+from packages.aigov import cloud, containment, correlate, domains, frameworks, fwversions, response, rules, service, supply, whatif
 from packages.aigov.contracts import WhatIfScenario
 from packages.aigov.service import AiError
 from packages.compliance import service as compliance
@@ -24,7 +24,7 @@ from packages.core.db import plain, rows
 from packages.detection.alias_suggest import suggest_aliases
 from packages.domain.contracts import Strict
 
-REGISTRY_VERSION = "specialists-1.0"
+REGISTRY_VERSION = "specialists-1.1"   # 1.1: cloud listings, risk coverage, containment readiness, response stage, framework versions
 VERIFY_WINDOW = 20_000
 _running: ContextVar[str | None] = ContextVar("specialist_running", default=None)
 
@@ -39,6 +39,10 @@ class WindowIn(Strict):
 
 class AlertIn(Strict):
     alert_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+class IncidentIn(Strict):
+    incident_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
 class TopIn(Strict):
@@ -99,6 +103,17 @@ def _identity_review(conn: Connection, i: NoInput, now: datetime) -> dict[str, A
             "note": "Granted access on record. No use of it is observed here."}
 
 
+def _coverage_gaps(conn: Connection, i: NoInput, now: datetime) -> dict[str, Any]:
+    cov = domains.coverage(conn, frameworks.latest_reviews(conn), atlas=fwversions.catalog_input(conn))
+    nothing = [{"id": c["id"], "name": c["name"], "domain": c["domain"]} for c in cov["categories"] if not c["controls"]]
+    unsent = [{"id": c["id"], "name": c["name"], "missing": c["tenant"]["records_missing"]} for c in cov["categories"]
+              if (c.get("tenant") or {}).get("records_missing")]
+    return {"registry_version": cov["registry_version"], "categories_total": cov["categories_total"], "summary": cov["summary"],
+            "categories_with_no_control": nothing, "categories_whose_records_this_tenant_has_not_sent": unsent,
+            "note": "Each dimension is read against its denominator; there is no single coverage figure. A state is what was tested on "
+                    "synthetic records, not what is validated or approved for operation."}
+
+
 def _verify(conn: Connection, i: NoInput, now: datetime) -> dict[str, Any]:
     out = verify_chain(conn, limit=VERIFY_WINDOW)
     return {**out, "checked": "the audit log's hash chain, recomputed from the stored entries",
@@ -118,8 +133,9 @@ SPECIALISTS: tuple[Specialist, ...] = (
     Specialist("identity_review", "Identity and delegation review",
                "Lists delegations that are not usable now and why, and agents with no inventory identity.",
                "AI inventory: agents, delegations and the identities they name", ("usable", "unusable"), handler=_identity_review),
-    Specialist("cloud_evidence", "Cloud evidence", "Would read cloud configuration exports.",
-               "none", unavailable="No cloud export parser exists and no cloud connector is allowed."),
+    Specialist("cloud_evidence", "Cloud evidence", "Lists accounts and counts from imported cloud listings, with the age of each export.",
+               "cloud resource listings an operator imported; an inventory with its stated age, not coverage", ("accounts",),
+               handler=lambda c, i, n: cloud.view(c)),
     Specialist("ai_event_analysis", "AI event analysis", "Evaluates the AI rules read-only over a recent window.",
                "AI events and decisions; every rule reports what it examined", ("rules",), WindowIn, 10000,
                handler=lambda c, i, n: rules.evaluate(c, i.hours, n)),
@@ -149,6 +165,21 @@ SPECIALISTS: tuple[Specialist, ...] = (
                "none", unavailable="No summary generator exists. The assistant restates cited records and is not wired here."),
     Specialist("governance_checks", "Governance checks", "Reports which collectors send AI events and what cannot be said.",
                "AI events by source and the inventory", ("sources", "note"), handler=lambda c, i, n: service.coverage(c, n)),
+    Specialist("risk_coverage_review", "Risk coverage review",
+               "Lists the AI risk categories no control addresses and those whose records this tenant has not sent.",
+               "the maintainers' risk registry, its controls' tests, and which kinds of record the tenant has sent",
+               ("summary", "categories_with_no_control"), handler=_coverage_gaps),
+    Specialist("containment_readiness", "Containment readiness",
+               "Lists, for one alert, the facts a containment proposal would be checked against. It proposes nothing.",
+               "the alert, the denied requests it holds, stored what-ifs, open containments and the asset's class", ("alert", "agents", "note"),
+               AlertIn, handler=lambda c, i, n: containment.readiness(c, i.alert_id)),
+    Specialist("response_status", "Incident response status",
+               "Shows where an incident's response stands and what stands in the way of closing it.",
+               "the incident and the local containments that name it; the stage is derived on read", ("stage", "closing_problems"),
+               IncidentIn, handler=lambda c, i, n: response.stage(c, i.incident_id, n)),
+    Specialist("framework_versions", "Framework versions", "Lists the stored ATLAS versions and which one is in use.",
+               "framework versions stored from operator-supplied files", ("items", "note"),
+               handler=lambda c, i, n: fwversions.versions(c, fwversions.ATLAS)),
 )
 BY_ID = {s.id: s for s in SPECIALISTS}
 

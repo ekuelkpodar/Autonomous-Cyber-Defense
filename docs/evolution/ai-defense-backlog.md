@@ -31,7 +31,7 @@ What is not built, so that nothing reads as done. Section numbers are the direct
   proposal path, so the lower rows are stated, not exercised by a workflow.
 - Section 25/AEGIS-T2A: no adapter. The existing inert proposal export (0.2) is unchanged; interoperability is
   unverified because the other repository was not read.
-- Section 26 (specialists): the existing read-only specialists only; most of the 40 named roles do not exist.
+- Section 26 (specialists): twenty entries, seventeen with a tested read-only handler. Most of the 40 named roles have no entry; none calls a model.
 - Section 32 (tests): property tests cover the autonomy table and the decision. Tenant isolation, audit and
   idempotency are example tests, not generated. One measured run at 10,000 agents and 1,000,000 events exists (one client, one machine; `docs/performance.md`); several clients, the graph projection and rule evaluation at that size were not measured.
 - Section 34 (documentation): `docs/ai-defense/` holds a page only for what works: containment, autonomy, taxonomy,

@@ -201,6 +201,51 @@ def propose(conn: Connection, tenant_id: str, actor_id: str, body: Any) -> dict[
     return get(conn, str(row["id"])) or {}
 
 
+READINESS_AGENTS = 20        # agents with a denied request listed for one alert
+
+
+def readiness(conn: Connection, alert_id: str) -> dict[str, Any] | None:
+    """What a proposal that names this alert would find, per agent: read-only, and not a proposal. It lists the facts the
+    proposal check reads (a denied request held by the alert, a stored what-if, an open containment, the asset's class)
+    so that a person can see what is missing before proposing. It suggests no action and nothing reads its answer."""
+    alert = one(conn, "SELECT id, status FROM alerts WHERE id = CAST(:i AS uuid)", i=alert_id)
+    if alert is None:
+        return None
+    named = rows(conn, """SELECT a.id, a.external_id AS agent_ref, s.safety_class,
+                                 array_agg(DISTINCT d.delegation_ref) FILTER (WHERE d.delegation_ref IS NOT NULL) AS delegations
+                          FROM ai_decisions d JOIN ai_agents a ON a.id = d.agent_id JOIN assets s ON s.id = a.asset_id
+                          WHERE d.alert_id = :al AND d.outcome = 'DENY' GROUP BY a.id, a.external_id, s.safety_class
+                          ORDER BY a.external_id LIMIT :n""", al=alert["id"], n=READINESS_AGENTS + 1)
+    incidents = rows(conn, """SELECT i.id, i.status FROM incidents i JOIN incident_alerts ia ON ia.incident_id = i.id
+                              WHERE ia.alert_id = :al AND i.status <> 'closed' ORDER BY i.id LIMIT 5""", al=alert["id"])
+    agents = []
+    for a in named[:READINESS_AGENTS]:
+        what_if = scalar(conn, """SELECT id FROM ai_simulations WHERE scenario->>'kind' = :k AND scenario->>'ref' = :r
+                                  ORDER BY evaluated_at DESC LIMIT 1""", k=WHAT_IF["pause_agent"], r=a["agent_ref"])
+        busy = one(conn, """SELECT id, status FROM ai_containments WHERE agent_id = :a AND (status IN ('proposed','authorized')
+                              OR (status = 'applied' AND released_at IS NULL)) LIMIT 1""", a=a["id"])
+        ceilings = {m: autonomy.ceiling("policy_denial", m, a["safety_class"]) for m in autonomy.MODES}
+        agents.append({
+            "agent_ref": a["agent_ref"], "delegations_in_the_denied_requests": sorted(a["delegations"] or []),
+            "checks": [
+                {"check": "the alert holds a denied request of this agent", "met": True},
+                {"check": "a stored what-if of this agent being paused exists", "met": what_if is not None,
+                 "detail": str(what_if) if what_if else "Run one under Digital twin."},
+                {"check": "the agent has no open containment", "met": busy is None, "detail": f"{busy['status']}: {busy['id']}" if busy else None},
+                {"check": "the agent's asset is not OT or safety-critical", "met": a["safety_class"] == "standard", "detail": a["safety_class"]},
+            ],
+            "most_this_application_may_do": {m: {"level": c["level"], "name": c["name"]} for m, c in ceilings.items()}})
+    return {"alert": {"id": alert["id"], "status": alert["status"]}, "agents": agents, "agents_complete": len(named) <= READINESS_AGENTS,
+            "open_incidents_holding_the_alert": incidents,
+            "incident_link": "one open incident holds the alert: a proposal would be linked to it" if len(incidents) == 1 else
+                             "no single open incident holds the alert: a proposal names one or stays unlinked",
+            "still_needed_from_people": ["a person proposes, with a reason and a lease", "another person authorizes",
+                                         "the gateway is in LOCAL_ENFORCE when it is applied", "someone who did not apply it verifies"],
+            "note": "Read-only facts the proposal check would read. This is not a proposal and not advice to contain: an alert with a "
+                    "denied request shows that this service refused something, not that the agent is compromised. An alert with no "
+                    "denied request (for example one raised from a reported event) lists no agent and cannot support a containment."}
+
+
 def decide(conn: Connection, tenant_id: str, actor_id: str, containment_id: str, decision: str, comment: str | None,
            expected_version: int, now: datetime | None = None) -> dict[str, Any]:
     now = now or datetime.now(UTC)

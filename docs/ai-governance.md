@@ -541,7 +541,7 @@ the test happens to have them open.
 | Grant history: every recorded, changed or revoked delegation kept as an append-only revision; grants as recorded at a past time | fixture-only | `test_a_replaced_or_revoked_grant_stays_readable_in_its_history` |
 | Observed-use edges, probabilistic trials, stale-index scenario | planned | none |
 | Console: twelve views with deep links; command-center summary (`packages/aigov/overview.py`) | fixture-only (see Console views for what each view leaves out) | `test_the_overview_counts_stored_rows_*`, `tests/e2e/flow.mjs` |
-| Specialist registry: 12 of 16 wired to tested read-only functions | fixture-only | `tests/test_ai_specialists.py` |
+| Specialist registry: 17 of 20 wired to tested read-only functions | fixture-only | `tests/test_ai_specialists.py` |
 | Framework reference identifiers with proposed rule links; a person can accept or reject a link per tenant (`POST /ai/frameworks/links/review`, append-only, tied to the catalog version) | fixture-only; a review is an opinion, no link has evidence | `tests/test_ai_frameworks.py` |
 | Sector profiles: 3 of 16 exercised with synthetic records | fixture-only; 13 are templates | `tests/test_ai_sectors.py` |
 | Integration contracts (5 proposed, unconfirmed) with fixture adapters; inert proposal export | fixture-only; off by default | `tests/test_ai_integrations.py` |
@@ -788,7 +788,7 @@ A run pauses, revokes and changes nothing, and no approval of one authorizes an 
 
 ## Specialists
 
-`GET /ai/specialists` lists sixteen named functions; `POST /ai/specialists/{id}/run` runs one (analyst). A specialist
+`GET /ai/specialists` lists twenty named functions (seventeen wired to a tested handler); `POST /ai/specialists/{id}/run` runs one (analyst). A specialist
 is a read-only function, not an agent: typed input only, one audit entry and no other write, no call to a model,
 network or tool, no call to another specialist, no retry. A result is a suggestion and is labelled so; a late result
 (past the time budget) is not delivered, and a result missing a declared key is an error.

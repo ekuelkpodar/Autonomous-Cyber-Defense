@@ -15,7 +15,8 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
 - Also done: T6.4 (autonomy table, asked by containment) and part of T9.1 (generated-input property tests).
 - Also done: part of T3.1 (optional rate per delegation; migration 0041; policy `ai-authz-2026.12.5`), T1.6 (tenant-stated
   category mappings; migration 0042), part of T9.2 (scale run; collector coverage bounded; migration 0043, the head).
-- Next incomplete task: T2.1 (inventory kinds), T7.1 (specialists), T4.x. The rest of T6.3 (document and memory
+- Also done: part of T7.1 (five specialists; registry `specialists-1.1`, 17 of 20 with a handler).
+- Next incomplete task: T2.1 (inventory kinds), T4.x, T5.x. The rest of T6.3 (document and memory
   quarantine) needs an owner decision on what evidence supports one: the autonomy table allows a containment only on a
   stored policy denial. See the plan for order and the backlog for what is not built.
 
