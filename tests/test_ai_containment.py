@@ -2,12 +2,13 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from packages.aigov import containment, demo, response, service
 from packages.aigov import decide as D
 from packages.aigov.contracts import ProposalIn
 from packages.core.audit import verify_chain
-from packages.core.db import rows, scalar
+from packages.core.db import execute, rows, scalar
 from tests.test_ai_governance import mode, proposal, seed
 
 pytestmark = pytest.mark.security
@@ -85,6 +86,12 @@ def test_a_pause_is_proposed_authorized_applied_released_and_verified_and_change
             with pytest.raises(containment.ContainmentError) as own:
                 containment.verify(conn, tenant_a.id, tenant_a.users["analyst"], c["id"], rel["version"])
             assert own.value.code == "own_action"
+        with tenant_a.conn() as conn:
+            # The table refuses it too, whatever code writes the row: neither the applier as verifier nor the proposer as authorizer.
+            for sql in ("UPDATE ai_containments SET verified_by = applied_by WHERE id = CAST(:i AS uuid)",
+                        "UPDATE ai_containments SET decided_by = proposed_by WHERE id = CAST(:i AS uuid)"):
+                with pytest.raises(IntegrityError), conn.begin_nested():
+                    execute(conn, sql, i=c["id"])
         ver = tenant_a.post(url + "/verify", step(rel["version"]), role="auditor").json()
         v = ver["verification"]
         assert ver["status"] == "verified" and v["verdict"] == "verified"

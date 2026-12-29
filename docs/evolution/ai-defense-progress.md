@@ -17,8 +17,10 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
   category mappings; migration 0042), part of T9.2 (scale run; collector coverage bounded; migration 0043, the head).
 - Also done: sweep of all AI reads at 1,000,000 events; three reads bounded (migration 0044, the head).
 - Also done: part of T7.1 (five specialists; registry `specialists-1.1`, 17 of 20 with a handler).
-- Also done: generated tests of intake and decisions and an isolation sweep of every AI read; two defects fixed
-  (policy `ai-authz-2026.12.6`, migration 0047, the head).
+- Also done: generated tests of intake, decisions and requests during a pause, and isolation sweeps of every AI read
+  and every AI route that names a record; defects found and fixed: a second review per repeat, a repeat denied for the
+  budget's last call (policy `ai-authz-2026.12.6`), inventory compared against "the first 5,000" rows in rule
+  evaluation and the component view, reads cut without saying so (`docs/performance.md`). Migration 0048 is the head.
 - Also done: tenant statements per category (owner, residual risk, not applicable; migration 0046).
 - Also done: part of T2.1 (three component kinds; migration 0045, the head) and a guard test on reads of `ai_events`.
 - Next incomplete task: T4.x and T5.x wait for owner decisions (see the decisions file); the projection retries noted in

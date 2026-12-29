@@ -123,3 +123,9 @@ the suspension is offered only when that request named a delegation.
 
 Still named and not implemented: disable demo tool, quarantine document, quarantine memory revision, enforce
 spending limit, circuit breaker, restore memory revision, restore vector index, route to manual review.
+
+## Guards in the table
+
+Two of the separation rules are also table constraints, so a row that breaks one cannot be stored by any code path:
+the person who authorizes a containment is not the one who proposed it, and (migration 0048) the person who verifies
+it is not the one who applied it. The service refuses both first, with `own_proposal` and `own_action`.
