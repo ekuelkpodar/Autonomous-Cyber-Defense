@@ -3956,6 +3956,56 @@
     ]
    }
   },
+  "/api/v1/ai/autonomy": {
+   "get": {
+    "description": "How far this application may go by itself: the table, and for one agent the present ceiling with the reason for\nevery cap. The ceiling is for evidence that is a stored policy denial; weaker evidence allows less.",
+    "operationId": "autonomy_table_api_v1_ai_autonomy_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "agent_ref",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Agent Ref"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Autonomy Table",
+    "tags": [
+     "ai-containment"
+    ]
+   }
+  },
   "/api/v1/ai/baselines": {
    "get": {
     "description": "Each agent's daily counts against its own earlier days. Read-only; a prompt to look, not an alert.",

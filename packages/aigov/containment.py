@@ -18,8 +18,8 @@ from typing import Any
 
 from sqlalchemy import Connection
 
+from packages.aigov import autonomy, service
 from packages.aigov import decide as D
-from packages.aigov import service
 from packages.aigov.contracts import ProposalIn
 from packages.core.audit import audit
 from packages.core.db import jdump, one, rows, scalar
@@ -142,9 +142,16 @@ def propose(conn: Connection, tenant_id: str, actor_id: str, body: Any) -> dict[
         if same["request_digest"] != digest:
             raise ContainmentError(409, "idempotency_key_reused", "This key was used for a different proposal. Nothing was stored.")
         return {**(get(conn, str(same["id"])) or {}), "repeat": True}
-    agent = one(conn, "SELECT id, external_id FROM ai_agents WHERE external_id = :e", e=body.agent_ref)
+    agent = one(conn, """SELECT g.id, g.external_id, s.safety_class FROM ai_agents g JOIN assets s ON s.id = g.asset_id
+                         WHERE g.external_id = :e""", e=body.agent_ref)
     if agent is None:
         raise ContainmentError(404, "agent_not_found", "No agent with this reference is in the AI inventory.")
+    # A proposal is a person's step and possible in any mode, so the ceiling is asked as if the gateway enforced: what is
+    # checked here is the asset. The mode is checked when the containment is applied.
+    ok, limit = autonomy.allows(body.action, "policy_denial", "LOCAL_ENFORCE", agent["safety_class"])
+    if not ok:
+        raise ContainmentError(409, "autonomy_ceiling", f"Not possible for this agent (at most {limit['level']}, {limit['name']}): "
+                               + " ".join(limit["caps"]))
     alert = one(conn, "SELECT id, evidence FROM alerts WHERE id = :i", i=body.alert_id)
     if alert is None:
         raise ContainmentError(404, "alert_not_found", "Alert not found.")
@@ -261,6 +268,11 @@ def apply(conn: Connection, tenant_id: str, actor_id: str, containment_id: str, 
     if mode != "LOCAL_ENFORCE":
         raise ContainmentError(409, "not_enforcing", f"The AI gateway is in {mode} mode. A containment is applied only in LOCAL_ENFORCE.")
     r = _locked(conn, containment_id, expected_version, "authorized")
+    safety = scalar(conn, "SELECT s.safety_class FROM ai_agents g JOIN assets s ON s.id = g.asset_id WHERE g.id = :a", a=r["agent_id"])
+    ok, limit = autonomy.allows(r["action"], "policy_denial", mode, safety)        # the asset may have been reclassified since the proposal
+    if not ok:
+        raise ContainmentError(409, "autonomy_ceiling", f"Not possible for this agent now (at most {limit['level']}, {limit['name']}): "
+                               + " ".join(limit["caps"]))
     if r["authorization_expires_at"] <= now:
         raise ContainmentError(409, "authorization_expired", "The authorization is older than 60 minutes. Propose the containment again.")
     scalar(conn, "SELECT pg_advisory_xact_lock(hashtext(:k))", k=f"ai-containment-apply:{tenant_id}")

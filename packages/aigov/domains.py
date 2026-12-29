@@ -17,7 +17,7 @@ from typing import Any
 
 from sqlalchemy import Connection
 
-from packages.aigov import frameworks, rules
+from packages.aigov import autonomy, frameworks, rules
 from packages.core.db import scalar
 
 REGISTRY_VERSION = "ai-domains-2026.12.2"   # .2: suspending one delegation is a tested local containment
@@ -261,8 +261,7 @@ def registry(reviews: dict[tuple[str, str, str], dict[str, Any]] | None = None, 
     return out
 
 
-AUTONOMY = {"A0": "observe only", "A1": "analyse stored records", "A3": "deny at this service's own decision", "A4": "pause locally, with a second "
-            "person's authorization"}
+AUTONOMY = {k: v["name"] for k, v in autonomy.LEVELS.items() if v["available"]}
 
 
 def coverage(conn: Connection | None = None, reviews: dict[tuple[str, str, str], dict[str, Any]] | None = None, domain: str | None = None,

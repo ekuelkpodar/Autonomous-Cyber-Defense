@@ -8,6 +8,7 @@ Documents here describe AI defense capabilities that work and are tested. A topi
 |---|---|---|
 | [containment.md](containment.md) | Local, reversible pause of an agent; release; verification | tested on fixtures and in integration; not independently validated |
 | [framework-versions.md](framework-versions.md) | Stored versions of the ATLAS list from operator files: quarantine, use, going back, comparison | tested on fixtures; reader checked once against the publisher's file |
+| [autonomy.md](autonomy.md) | Levels A0 to A6, the ceiling containment asks, and generated-input property tests | tested on fixtures |
 | [threat-taxonomy.md](threat-taxonomy.md) | 20 domains, 80 categories; coverage derived from tested controls | tested on fixtures |
 | [limitations.md](limitations.md) | What the platform does not do or show | |
 

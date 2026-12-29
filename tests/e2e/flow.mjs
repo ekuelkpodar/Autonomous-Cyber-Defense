@@ -518,7 +518,7 @@ try {
   await cov.locator("select").selectOption("D07");
   await cov.getByText("Showing 4 of 80 categories.").waitFor();
   await cov.getByRole("cell", { name: /27 Unauthorized tool usage/ }).click();
-  await page.getByTestId("coverage-detail").getByText("A4: pause locally, with a second person's authorization").waitFor();
+  await page.getByTestId("coverage-detail").getByText("A4: local containment with a second person").waitFor();
   await page.getByTestId("coverage-detail").getByText("tests/test_ai_containment.py").first().waitFor();
   await shot("ai-risk-coverage");
   // Governance, Exports: an export of AI records is made, appears in the history with its window, and can be downloaded.
@@ -645,6 +645,7 @@ try {
     return null;
   });
   assert.match(aiIncident, /^[0-9a-f-]{36}$/);
+  await cont.getByTestId("autonomy-ceiling").getByText("A4, local containment with a second person").waitFor();
   await cont.getByRole("button", { name: "Run a what-if now" }).click();
   await cont.getByText(/What-if [0-9a-f]{8} stored/).waitFor();
   await cont.getByLabel("Reason").fill("E2E: denied request to an unapproved recipient; pause while the grant is reviewed.");

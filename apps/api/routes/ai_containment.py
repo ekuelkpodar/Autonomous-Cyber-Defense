@@ -2,9 +2,9 @@
 from fastapi import APIRouter, Depends, Query
 
 from apps.api.deps import ApiError, Ctx, get_ctx
-from packages.aigov import containment, domains, frameworks, fwversions
+from packages.aigov import autonomy, containment, domains, frameworks, fwversions
 from packages.aigov.contracts import ContainmentDecision, ContainmentIn, ContainmentStep
-from packages.core.db import plain
+from packages.core.db import one, plain
 
 router = APIRouter(tags=["ai-containment"])
 
@@ -92,3 +92,17 @@ def domain_coverage(ctx: Ctx = Depends(get_ctx, scope="function"), domain: str |
     if (dimension is None) != (state is None) or (dimension and dimension not in domains.DIMENSIONS) or (state and state not in domains.STATES):
         raise ApiError(422, "bad_filter", "Give dimension and state together, each from the lists this endpoint returns.")
     return plain(domains.coverage(ctx.conn, frameworks.latest_reviews(ctx.conn), domain, dimension, state, fwversions.catalog_input(ctx.conn)))
+
+
+@router.get("/ai/autonomy")
+def autonomy_table(ctx: Ctx = Depends(get_ctx, scope="function"), agent_ref: str | None = Query(default=None, min_length=1, max_length=128)):
+    """How far this application may go by itself: the table, and for one agent the present ceiling with the reason for
+    every cap. The ceiling is for evidence that is a stored policy denial; weaker evidence allows less."""
+    ctx.require("tenant.read")
+    out = autonomy.table()
+    if agent_ref is not None:
+        row = one(ctx.conn, "SELECT s.safety_class FROM ai_agents g JOIN assets s ON s.id = g.asset_id WHERE g.external_id = :e", e=agent_ref)
+        if row is None:
+            raise ApiError(404, "not_found", "No agent with this reference is in the AI inventory.")
+        out["agent"] = {"agent_ref": agent_ref, **autonomy.ceiling("policy_denial", ctx.settings.ai_gateway_mode, row["safety_class"])}
+    return out

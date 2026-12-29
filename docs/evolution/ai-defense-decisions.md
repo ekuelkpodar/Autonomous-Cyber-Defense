@@ -21,3 +21,11 @@ own words; one marked **implementer** is a default the owner can change.
 - The numbers in AD-3.
 - Whether the roles are right: analyst and tenant administrator propose, apply and release; approver and tenant
   administrator authorize; approver, auditor and tenant administrator verify.
+
+## AD-9: an agent on an OT or safety-critical asset cannot be contained locally
+
+Decided by the maintainers on 2026-12-29 from the standing rule that OT and safety-critical assets are observation
+only. A pause denies every request of the agent; for an agent that runs on a protected asset the consequence is not
+known to this application, so the autonomy ceiling there is A1 and a containment is refused at proposal and at
+apply. Open for the owner: whether a second, stricter path (for example two authorizers) should exist for such agents.
+

@@ -662,6 +662,7 @@ function Containment({ me }: { me: Me }) {
   const [kind, setKind] = useState<"pause_agent" | "suspend_delegation">("pause_agent");
   const withAlert = (denied.data?.items ?? []).filter((d: any) => d.alert_id && !["agent_paused_by_containment", "delegation_suspended_by_containment"].includes(d.reason_codes?.[0]));
   const chosen = withAlert.find((d: any) => d.id === pick);
+  const limit = useFetch(chosen ? `/ai/autonomy?agent_ref=${encodeURIComponent(chosen.agent_ref)}` : null);
   // A suspension needs a request that named a delegation; its what-if is that delegation being unavailable.
   const narrow = kind === "suspend_delegation" && !!chosen?.delegation_ref;
   const scenario = chosen ? (narrow ? { kind: "revoked_delegation", ref: chosen.delegation_ref } : { kind: "paused_agent", ref: chosen.agent_ref }) : null;
@@ -700,6 +701,10 @@ function Containment({ me }: { me: Me }) {
             {withAlert.map((d: any) => <option key={d.id} value={d.id}>{d.agent_ref}: {d.action} ({d.reason_codes?.[0]}), {when(d.decided_at)}</option>)}
           </select></label></p>
         {denied.data && withAlert.length === 0 && <p className="muted">No denied request with an alert is stored, so there is nothing to base a pause on.</p>}
+        {chosen && limit.data?.agent && <p data-testid="autonomy-ceiling" className="small">Most this application may do by itself for {chosen.agent_ref} now:{" "}
+          <strong>{limit.data.agent.level}, {limit.data.agent.name}</strong>.{" "}
+          {limit.data.agent.caps.length ? limit.data.agent.caps.join(" ") : "Applying a containment is within it, after another person authorizes it."}
+          {limit.data.agent.inputs.safety_class !== "standard" && " A containment cannot be proposed for this agent."}</p>}
         {chosen && <>
           <fieldset><legend>What to contain</legend>
             <label><input type="radio" name="containment-kind" checked={kind === "pause_agent"} onChange={() => { setKind("pause_agent"); setSim(""); }} /> Pause the agent {chosen.agent_ref}: every request it sends here is denied</label><br />
@@ -712,7 +717,7 @@ function Containment({ me }: { me: Me }) {
             </select></label>{" "}<button disabled={act.busy} onClick={whatIf}>Run a what-if now</button></p>
           <p><label>Reason <input value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} style={{ minWidth: "28rem" }} /></label></p>
           <p><label>Lease{" "}<select value={lease} onChange={(e) => setLease(Number(e.target.value))}>{[15, 30, 60, 120, 240].map((m) => <option key={m} value={m}>{m} minutes</option>)}</select></label>
-            {" "}<button className="primary" disabled={act.busy || !sim || !reason.trim()} onClick={propose}>{narrow ? `Propose suspending ${target}` : `Propose pausing ${chosen.agent_ref}`}</button></p>
+            {" "}<button className="primary" disabled={act.busy || !sim || !reason.trim() || (limit.data?.agent && limit.data.agent.inputs.safety_class !== "standard")} onClick={propose}>{narrow ? `Propose suspending ${target}` : `Propose pausing ${chosen.agent_ref}`}</button></p>
         </>}
       </section>}
       <Async q={q}>{(d) => d.items.length === 0 ? <p className="muted">No containment has been proposed.</p> : (<>

@@ -4,6 +4,7 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
+| 2026-12-29 | T6.4, T9.1 part (autonomy table, property tests) | 551 passed, 0 failed | 127 passed (424 deselected) | passed | 8 new tests in `tests/test_ai_autonomy.py`, five with generated inputs |
 | 2026-12-29 | T6.3 part 1 (suspend a delegation) | 544 passed, 0 failed | 120 passed (424 deselected) | passed | 1 new test in `tests/test_ai_containment.py`; browser run proposes and withdraws a suspension |
 | 2026-12-29 | T6.2 (response stage, close guard) | 543 passed, 0 failed | 119 passed (424 deselected) | passed | 2 new tests in `tests/test_ai_containment.py`; browser run shows the stage on the incident and a refused close |
 | 2026-12-29 | T1.4 (ATLAS versions) | 541 passed, 0 failed | 117 passed (424 deselected) | passed | 3 new tests in `tests/test_ai_framework_versions.py`; reader checked once by hand against the publisher's file (digest equal to the recorded one, records equal to the bundled list) |
