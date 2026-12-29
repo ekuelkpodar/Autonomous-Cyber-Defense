@@ -730,6 +730,22 @@ def _unbounded_event_reads(sql: str) -> list[str]:
     return out
 
 
+def test_no_statement_in_the_packages_groups_every_decision_of_a_tenant():
+    """Measured at a million decisions: grouping all of them for each agent's first day took 0.7 s of one read."""
+    import ast
+    import pathlib
+    import re
+    grouped = re.compile(r"FROM ai_decisions( \w+)? GROUP BY")
+    assert grouped.search("SELECT agent_ref, min(decided_at) FROM ai_decisions GROUP BY 1")            # the statement that was removed
+    assert not grouped.search("SELECT agent_ref, count(*) FROM ai_decisions WHERE decided_at >= :a GROUP BY 1")
+    found = []
+    for p in sorted((pathlib.Path(__file__).resolve().parents[1] / "packages").rglob("*.py")):
+        for node in ast.walk(ast.parse(p.read_text())):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and grouped.search(" ".join(node.value.split())):
+                found.append(f"{p.name}:{node.lineno}")
+    assert found == []
+
+
 def test_rule_evaluation_and_the_component_view_look_the_inventory_up_by_name():
     """Both used to read "the first 5,000 agents" (and destinations, documents, restricted records) and compare events
     with that: in a larger tenant every agent beyond them looked absent from the inventory. They now ask for the names

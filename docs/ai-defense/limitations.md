@@ -10,3 +10,11 @@
 - A what-if is a statement about declared records, not a prediction.
 - No capability is independently validated or operationally approved.
 - No claim of complete protection is made, and none would be true.
+- Scale is measured on one machine with synthetic records up to 10,000 agents, a million events and, separately, a
+  million decisions (`docs/performance.md`). Reads that stop at a cap say so; the dependency view and the RDF view
+  refuse a tenant of that size on the request path, and a shapes check of its RDF export did not finish in the time
+  given to it.
+- A tenant's statement about a risk category (owner, residual risk, not applicable) and its category mappings are
+  people's statements. The platform assesses no residual risk.
+- Generated tests cover event intake, decisions and requests during a pause; they found defects that the example
+  tests had not, and passing them does not show that none remain.
