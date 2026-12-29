@@ -48,17 +48,19 @@ def _state(t, request_id: str) -> dict:
 
 
 @settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
-@given(d=drawn, field=st.sampled_from(sorted(CHANGE)))
-@example(d=(3, []), field="action")            # a request held for review: found a second review per repeat
-@example(d=(0, []), field="resource_ref")      # an allowed request
-@example(d=(2, []), field="tool_version")      # a denied request with an alert
-def test_a_repeated_request_runs_nothing_twice_and_a_reused_id_decides_nothing(tenant_a, d, field):
+@given(d=drawn, field=st.sampled_from(sorted(CHANGE)), gateway=st.sampled_from(["LOCAL_ENFORCE", "LOCAL_ENFORCE", "SHADOW"]))
+@example(d=(3, []), field="action", gateway="LOCAL_ENFORCE")            # held for review: found a second review per repeat
+@example(d=(0, []), field="resource_ref", gateway="LOCAL_ENFORCE")      # an allowed request
+@example(d=(2, []), field="tool_version", gateway="LOCAL_ENFORCE")      # a denied request with an alert
+@example(d=(0, []), field="resource_ref", gateway="SHADOW")             # "would allow": nothing runs, nothing is charged
+@example(d=(3, []), field="action", gateway="SHADOW")
+def test_a_repeated_request_runs_nothing_twice_and_a_reused_id_decides_nothing(tenant_a, d, field, gateway):
     n = next(_example)
     if n == 0:
         seed(tenant_a, gateway="OBSERVE")
     p = _proposal(n, d)
     start = _state(tenant_a, p["request_id"])
-    with mode(tenant_a, "LOCAL_ENFORCE"):
+    with mode(tenant_a, gateway):
         first = tenant_a.post("/ai/decisions", p)
         assert first.status_code == 200, first.text
         first = first.json()
@@ -69,7 +71,10 @@ def test_a_repeated_request_runs_nothing_twice_and_a_reused_id_decides_nothing(t
         reused = tenant_a.post("/ai/decisions", other)
         after_reused = _state(tenant_a, p["request_id"])
     event(f"outcome: {first['outcome']}")
-    allowed = first["outcome"] == "ALLOW"
+    event(f"mode: {gateway}")
+    # Only the enforcing mode runs the demo tool and uses the budget; SHADOW says what would have been decided.
+    allowed = first["outcome"] == "ALLOW" and gateway == "LOCAL_ENFORCE"
+    assert first["what_happened"].startswith("would ") == (gateway == "SHADOW")
     # The demo tool ran exactly when the request was allowed, and the budget moved by exactly that one call.
     assert after_first["effects"] == int(allowed) and (first["local_effect"] is not None) == allowed
     assert after_first["all_effects"] - start["all_effects"] == int(allowed)
