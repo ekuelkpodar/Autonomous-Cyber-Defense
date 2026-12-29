@@ -73,6 +73,13 @@ The navigation follows the same order as the work:
   default and can only ever drive a bundled demo tool. A collector or an agent runtime can sign what it sends
   with a registered Ed25519 key (the service holds public keys only); a signature shows which key signed, not
   that the content is true. See [docs/ai-governance.md](docs/ai-governance.md).
+- **AI defense: local containment and coverage (synthetic).** An agent, or one of its delegations, can be paused
+  locally for a bounded lease: evidence from a denied request, a stored what-if, authorization by a second person,
+  release, and verification by someone who did not apply it. The pause is enforced only by this service's own
+  decisions; an agent that does not send its requests here is not constrained, and nothing outside the application
+  is touched. An incident shows where its response stands and cannot be closed over an unfinished containment. A
+  registry of 80 AI risk categories shows, per dimension and against its denominator, what is tested on fixtures and
+  what is not addressed at all (most of it). See [docs/ai-defense/](docs/ai-defense/README.md).
 - **Assurance.** Controls and obligations with reviewed evidence, signed evidence export, a hash-chained
   audit log, and a draft ontology with an RDF view and shape validation.
 
@@ -169,6 +176,7 @@ infra/               Dockerfile, docker-compose (local development only)
 - [Decision records](docs/decisions/)
 - [Threat model](docs/threat-model.md)
 - [AI agent governance: modes, policy table, demo, limits](docs/ai-governance.md)
+- [AI defense: containment, autonomy table, risk coverage, framework versions, limits](docs/ai-defense/README.md)
 - [Runbook](docs/runbook.md)
 - [Performance baseline](docs/performance.md)
 - [Capability matrix](docs/capability-matrix.md) (all 100 areas, with real status)

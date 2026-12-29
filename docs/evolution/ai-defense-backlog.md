@@ -1,22 +1,36 @@
 # AI defense expansion: backlog
 
-What is not built, so that nothing reads as done. Ordered as in the plan.
+What is not built, so that nothing reads as done. Section numbers are the directive's. Updated 2026-12-29.
 
-- Sections 8 and 9: the registry and coverage read exist. Not built: stored promotions with evidence per tenant, owner and residual risk per category, `NOT_APPLICABLE` with justification, coverage by asset, business service, control or time, the framework version comparison view.
-- Section 6: versioned framework imports with history, comparison, rollback (T1.4 to T1.6). ATLAS mitigations and case
-  studies, D3FEND tactics and artifacts are not held.
-- Section 7: most listed entity types have no record kind (datasets, pipelines, endpoints, GPUs, sessions, goals).
-- Sections 12 and 27: no statistical, graph or learned detector raises an alert; none is planned to without an owner
-  decision per rule.
-- Section 13: token, cost, time and concurrency budgets.
-- Section 14: vector index versions and staged replacement.
-- Section 15: memory tiers.
-- Sections 17 to 19: AI layers in network science; spectral and symmetry measures.
-- Section 20: AI risk dimensions.
-- Section 22: the autonomy table as code.
-- Section 23: the incident state machine.
-- Section 24: eleven of twelve actions (only `pause_agent` exists).
-- Section 25: AEGIS-T2A adapter; interoperability unverified.
-- Section 26: most of the 40 specialist roles.
-- Section 32: property-based tests, scale benchmarks.
-- Section 34: most of `docs/ai-defense/`.
+- Section 6 (frameworks): ATLAS versions are stored from operator files with quarantine, history and comparison.
+  Not built: the newer ATLAS data layout and STIX; D3FEND and ATT&CK version history (they stay bundled subsets);
+  case studies; a second-person step for putting a version in use; a mapping registry from a risk category to a
+  framework record with provenance and review (links exist only from rules).
+- Section 7 (inventory): no record kind for datasets, pipelines, inference endpoints, GPUs, sessions, goals, vector
+  indexes. An agent is linked to an asset, not directly to a business service.
+- Sections 8 and 9 (registry, coverage): the registry and the coverage read exist. Not built: stored promotions with
+  evidence per tenant, owner and residual risk per category, `NOT_APPLICABLE` with a justification, coverage by asset,
+  business service, control or time, an ATLAS matrix overlay.
+- Sections 12 and 27 (detection): no statistical, graph or learned detector raises an alert, and none will without an
+  owner decision per rule. Twelve AI rules stay in shadow; three are not evaluated for lack of inputs.
+- Section 13 (budgets): only call counts are limited. Token, cost, time and concurrency budgets are not built.
+- Section 14 (retrieval): no vector index is connected; no index versions or staged replacement.
+- Section 15 (memory): no memory tiers; memory records are metadata with a second-person review.
+- Sections 17 to 19 (network science): AI records are not a layer of the network measures; no spectral or symmetry
+  measure on AI graphs.
+- Section 20 (risk): no AI risk dimensions or scoring.
+- Section 21 (what-if): five scenario kinds on declared records; nothing beyond them.
+- Section 23 (incidents): the response stage is derived for incidents with a local containment. Not built: the wider
+  state list for incidents in general (triaged, reopen), a response stage for anything else.
+- Section 24 (actions): two of the named actions exist (pause an agent, suspend a delegation). Not built: disable demo
+  tool, quarantine document, quarantine memory revision, spending limit, circuit breaker, restore memory revision,
+  restore vector index, route to manual review.
+- Section 25 (autonomy): the table exists and containment asks it. Evidence kinds other than a policy denial have no
+  proposal path, so the lower rows are stated, not exercised by a workflow.
+- Section 25/AEGIS-T2A: no adapter. The existing inert proposal export (0.2) is unchanged; interoperability is
+  unverified because the other repository was not read.
+- Section 26 (specialists): the existing read-only specialists only; most of the 40 named roles do not exist.
+- Section 32 (tests): property tests cover the autonomy table and the decision. Tenant isolation, audit and
+  idempotency are example tests, not generated. No benchmark at 10,000 agents or 1,000,000 events was run.
+- Section 34 (documentation): `docs/ai-defense/` holds a page only for what works: containment, autonomy, taxonomy,
+  framework versions, limitations.
