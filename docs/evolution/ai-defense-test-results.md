@@ -4,6 +4,7 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
+| 2026-12-29 | Generated test of event intake | targeted run | targeted run | passed | 40 drawn sequences; in one run 86% had a conflict, 36% a repeat, 55% an unreadable event, 62% several batches |
 | 2026-12-29 | Isolation sweep of every AI read | targeted run | targeted run | passed | `tests/test_ai_isolation_sweep.py`: 39 reads asked by a second tenant, none shows an id, slug or marker of the first |
 | 2026-12-29 | Category statements (owner, residual risk, not applicable) | 561 passed, 0 failed | 128 passed (433 deselected) | passed | 1 new test in `tests/test_ai_mappings.py` |
 | 2026-12-29 | T2.1 part (component kinds), guard test on event reads | 560 passed, 0 failed | 128 passed (432 deselected) | passed | 1 new test in `tests/test_ai_data.py`, 1 in `tests/test_ai_governance.py` |
