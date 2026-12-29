@@ -931,6 +931,9 @@ function CategoryMappings({ me, category, q }: { me: Me; category: any; q: any }
 
 function DomainCoverage({ me }: { me: Me }) {
   const maps = useFetch("/ai/coverage/mappings");
+  const said = useFetch("/ai/coverage/statements");
+  const st = (id: string) => said.data?.items?.[id];
+  const RISK: Record<string, string> = { not_assessed: "Not assessed", low: "Low", medium: "Medium", high: "High" };
   const [domain, setDomain] = useState("");
   const q = useFetch(`/ai/coverage/domains${domain ? `?domain=${domain}` : ""}`);
   const [open, setOpen] = useState<string | null>(null);
@@ -957,7 +960,9 @@ function DomainCoverage({ me }: { me: Me }) {
             <h3>{c.id.slice(4)} {c.name}</h3>
             <KV items={[["What it is", c.description], ["Applies to", c.applicable_assets], ["Lifecycle", c.lifecycle_stages], ["Known limits", c.known_limitations],
               ["Most the platform may do by itself", `${c.permitted_autonomy}: ${d.autonomy_levels[c.permitted_autonomy]}`],
-              ["Owner", "Not recorded"], ["Residual risk", "Not assessed"], ["Approved for operation", "No approval is recorded"],
+              ["Owner", st(c.id)?.owner ? `${st(c.id).owner} (stated by ${st(c.id).by ?? "unknown"}, ${when(st(c.id).at)})` : "Not recorded"],
+              ["Residual risk", st(c.id) ? `${st(c.id).not_applicable ? "Stated as not applicable here" : RISK[st(c.id).residual_risk]}: ${st(c.id).reason} (one person's statement${st(c.id).stated_for_an_earlier_category_list ? ", made for an earlier category list" : ""})` : "Not assessed"],
+              ["Approved for operation", "No approval is recorded"],
               ["This tenant", c.tenant?.note ?? "Has sent records of every kind this category needs."]]} />
             {c.controls.length === 0 ? <p className="muted">No control of this platform addresses this category. Listing it here detects and prevents nothing.</p> : <Table caption="Controls" rows={c.controls.map((x: any) => ({ ...x, id: x.key }))} cols={[
               { h: "Dimension", r: (x: any) => x.dimension },

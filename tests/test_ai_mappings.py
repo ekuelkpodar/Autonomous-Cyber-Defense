@@ -71,5 +71,33 @@ def test_nothing_that_decides_or_detects_reads_the_mappings():
     root = pathlib.Path(__file__).resolve().parents[1] / "packages"
     readers = sorted(str(p.relative_to(root)) for p in root.rglob("*.py") if "ai_category_mappings" in p.read_text())
     assert readers == ["aigov/mappings.py", "core/provision.py"]
+    assert sorted(str(p.relative_to(root)) for p in root.rglob("*.py") if "ai_category_statements" in p.read_text()) == readers
     src = (root / "aigov" / "mappings.py").read_text()
     assert "decide" not in src.split('"""', 2)[2] and "from packages.aigov import domains, frameworks\n" in src     # and it reads no decision
+
+
+def test_a_category_statement_is_one_persons_record_and_changes_no_derived_state(tenant_a, tenant_b):
+    before = tenant_a.get("/ai/coverage/domains").json()
+    body = {"category_id": "AIS-27", "owner": "Platform security team", "residual_risk": "medium", "reason": "Tool calls of two agents bypass this service."}
+    assert tenant_a.post("/ai/coverage/statements", body).status_code == 403                               # the analyst cannot
+    for bad in ({**body, "category_id": "AIS-99"}, {**body, "residual_risk": "severe"}, {**body, "reason": "short"}):
+        assert tenant_a.post("/ai/coverage/statements", bad, role="approver").status_code in (404, 422), bad
+    na = {"category_id": "AIS-01", "not_applicable": True, "residual_risk": "high", "reason": "We run no model that takes typed prompts."}
+    assert tenant_a.post("/ai/coverage/statements", na, role="approver").json()["error"]["code"] == "not_applicable_has_no_rating"
+    out = tenant_a.post("/ai/coverage/statements", body, role="approver").json()
+    assert (out["owner"], out["residual_risk"], out["not_applicable"], out["entries"]) == ("Platform security team", "medium", False, 1)
+    assert tenant_a.post("/ai/coverage/statements", {**na, "residual_risk": "not_assessed"}, role="tenant_admin").json()["not_applicable"] is True
+    later = tenant_a.post("/ai/coverage/statements", {**body, "residual_risk": "low", "reason": "Both agents now route through this service."},
+                          role="tenant_admin").json()
+    assert later["residual_risk"] == "low" and later["entries"] == 2 and later["by"].startswith("tenant_admin@")
+    got = tenant_a.get("/ai/coverage/statements").json()
+    assert set(got["items"]) == {"AIS-01", "AIS-27"} and "not an assessment by the platform" in got["note"]
+    assert tenant_b.get("/ai/coverage/statements").json()["items"] == {}
+    # The platform's own derived states and counts are exactly what they were: a statement hides and promotes nothing.
+    after = tenant_a.get("/ai/coverage/domains").json()
+    assert after["summary"] == before["summary"] and [c["coverage"] for c in after["categories"]] == [c["coverage"] for c in before["categories"]]
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM ai_category_statements") == 3
+        for sql in ("UPDATE ai_category_statements SET residual_risk = 'low'", "DELETE FROM ai_category_statements"):
+            with pytest.raises(ProgrammingError), c.begin_nested():
+                c.exec_driver_sql(sql)

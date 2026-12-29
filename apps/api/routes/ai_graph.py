@@ -11,7 +11,7 @@ from pydantic import AwareDatetime
 
 from apps.api.deps import ApiError, Ctx, get_ctx, paginate
 from packages.aigov import frameworks, fwversions, integrations, mappings, overview, sectors, service, specialists, whatif
-from packages.aigov.contracts import CategoryMappingIn, CategoryMappingReview, LinkReviewIn, SnapshotIn, WhatIfIn
+from packages.aigov.contracts import CategoryMappingIn, CategoryMappingReview, CategoryStatementIn, LinkReviewIn, SnapshotIn, WhatIfIn
 from packages.core.db import plain, scalar
 from packages.policy.engine import authorize
 
@@ -145,6 +145,24 @@ def category_mappings(ctx: Ctx = Depends(get_ctx, scope="function")):
     and whether the list in use still holds the record. Opinions of two people; not evidence, conformance or coverage."""
     ctx.require("tenant.read")
     return plain(mappings.listing(ctx.conn, fwversions.catalog_input(ctx.conn)))
+
+
+@router.get("/ai/coverage/statements")
+def category_statements(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """This tenant's own statement per AI risk category: owner, residual risk as rated by a person here, or not applicable."""
+    ctx.require("tenant.read")
+    return plain(mappings.statements(ctx.conn))
+
+
+@router.post("/ai/coverage/statements", status_code=201)
+def state_category(body: CategoryStatementIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Record a statement about one category. A later statement is a new row; none is changed."""
+    ctx.require("ai.review")
+    try:
+        return plain(mappings.state_category(ctx.conn, ctx.tenant_id, ctx.user_id, body.category_id, body.owner, body.residual_risk,
+                                             body.not_applicable, body.reason))
+    except mappings.MappingError as e:
+        raise ApiError(e.status, e.code, e.message) from None
 
 
 @router.post("/ai/coverage/mappings", status_code=201)

@@ -237,6 +237,8 @@
 - Category mappings (`packages/aigov/mappings.py`): the tenant's own statements, append-only, proposed by one person and reviewed by another.
   Never ship, seed, suggest or derive one, never let a rule, decision, score or coverage state read the table (a test lists its readers), and
   word one as two people's opinion, never as evidence, conformance or coverage. A record the list in use lacks is flagged, never re-pointed.
+  A category statement (`ai_category_statements`: owner, residual risk, not applicable) is one person's record under the same rules: it
+  changes no derived state or count and hides nothing.
 - Framework versions (`packages/aigov/fwversions.py`, migration 0038): operator-supplied files only, read with `yaml.safe_load`, never a
   fetch; keep the allow-list (identifier, name, kind, parent, related ids; never description, "use" or case-study text). The three
   tables are shared and append-only: a version's state never changes, going back is a new activation row, and only

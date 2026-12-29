@@ -498,6 +498,57 @@
     "title": "CategoryMappingReview",
     "type": "object"
    },
+   "CategoryStatementIn": {
+    "additionalProperties": false,
+    "properties": {
+     "category_id": {
+      "pattern": "^AIS-[0-9]{2}$",
+      "title": "Category Id",
+      "type": "string"
+     },
+     "not_applicable": {
+      "default": false,
+      "title": "Not Applicable",
+      "type": "boolean"
+     },
+     "owner": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Owner"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 10,
+      "title": "Reason",
+      "type": "string"
+     },
+     "residual_risk": {
+      "default": "not_assessed",
+      "enum": [
+       "not_assessed",
+       "low",
+       "medium",
+       "high"
+      ],
+      "title": "Residual Risk",
+      "type": "string"
+     }
+    },
+    "required": [
+     "category_id",
+     "reason"
+    ],
+    "title": "CategoryStatementIn",
+    "type": "object"
+   },
    "CloudExportIn": {
     "additionalProperties": false,
     "description": "An operator-supplied cloud listing. ``exported_at`` is the operator's statement of when it was taken.",
@@ -5045,6 +5096,64 @@
      }
     },
     "summary": "Withdraw Category Mapping",
+    "tags": [
+     "ai-resilience"
+    ]
+   }
+  },
+  "/api/v1/ai/coverage/statements": {
+   "get": {
+    "description": "This tenant's own statement per AI risk category: owner, residual risk as rated by a person here, or not applicable.",
+    "operationId": "category_statements_api_v1_ai_coverage_statements_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Category Statements",
+    "tags": [
+     "ai-resilience"
+    ]
+   },
+   "post": {
+    "description": "Record a statement about one category. A later statement is a new row; none is changed.",
+    "operationId": "state_category_api_v1_ai_coverage_statements_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CategoryStatementIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "State Category",
     "tags": [
      "ai-resilience"
     ]

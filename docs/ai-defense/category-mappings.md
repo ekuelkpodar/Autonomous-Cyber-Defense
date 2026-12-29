@@ -30,3 +30,14 @@ decision, score or coverage state reads it (a test checks which modules name the
 - NIST AI RMF is listed by its four functions only, so only those can be named.
 - At most 2,000 mappings are read for one tenant; beyond that the answer says it is not complete.
 - The mappings are not in the AI export bundle.
+
+## A tenant's own statement about a category
+
+`GET/POST /ai/coverage/statements` (migration 0046). An approver or tenant administrator can record, for one category,
+an owner, a residual-risk rating (`not_assessed`, `low`, `medium`, `high`) or that the category does not apply to the
+tenant, always with a reason. A later statement is a new row; the newest is shown in the category's detail with who
+stated it and when.
+
+It is one person's statement. It is not an assessment by the platform, it changes none of the derived states or
+counts (a test compares them before and after), "not applicable" hides nothing, and no rule, decision or score reads
+it. There is no form for it in the console yet: the console shows a recorded statement, and recording one is an API call.

@@ -312,6 +312,14 @@ class CategoryMappingIn(Strict):
     reason: Annotated[str, StringConstraints(min_length=10, max_length=500)]
 
 
+class CategoryStatementIn(Strict):
+    category_id: Annotated[str, StringConstraints(pattern=r"^AIS-[0-9]{2}$")]
+    owner: Annotated[str, StringConstraints(min_length=1, max_length=200)] | None = None
+    residual_risk: Literal["not_assessed", "low", "medium", "high"] = "not_assessed"
+    not_applicable: bool = False
+    reason: Annotated[str, StringConstraints(min_length=10, max_length=500)]
+
+
 class CategoryMappingReview(CategoryMappingIn):
     decision: Literal["accepted", "rejected"]
 

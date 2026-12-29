@@ -9,8 +9,9 @@ What is not built, so that nothing reads as done. Section numbers are the direct
 - Section 7 (inventory): datasets, vector indexes, pipelines and inference endpoints are declared component kinds
   (metadata, version, digest, approval; nothing connects to them). No record kind for GPUs, sessions or goals. An
   agent is linked to an asset, not directly to a business service.
-- Sections 8 and 9 (registry, coverage): the registry and the coverage read exist. Not built: stored promotions with
-  evidence per tenant, owner and residual risk per category, `NOT_APPLICABLE` with a justification, coverage by asset,
+- Sections 8 and 9 (registry, coverage): the registry and the coverage read exist. A tenant can record an owner, a residual-risk
+  rating or "not applicable" with a reason per category (one person's statement, API only, shown in the console). Not built:
+  stored promotions with evidence per tenant, a console form for the statement, coverage by asset,
   business service, control or time, an ATLAS matrix overlay.
 - Sections 12 and 27 (detection): no statistical, graph or learned detector raises an alert, and none will without an
   owner decision per rule. Twelve AI rules stay in shadow; three are not evaluated for lack of inputs.

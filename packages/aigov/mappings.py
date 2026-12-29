@@ -149,3 +149,33 @@ def _one(conn: Connection, category_id: str, framework: str, item: str, atlas: d
     names = {c["id"]: c["name"] for c in domains.registry()}
     r = rows(conn, _READ.format(where="WHERE m.category_id = :c AND m.framework = :f AND m.item = :i"), c=category_id, f=framework, i=item, n=1)
     return _shape(r[0], items, versions, names)
+
+
+# ---- a tenant's own statement about a category: owner, what remains, or that it does not apply ----
+STATEMENT_NOTE = ("One person's statement for this tenant, with their reason. It is not an assessment by the platform, changes none of the "
+                  "derived states, and is read by no rule, decision or score. 'Not applicable' needs its justification and hides nothing.")
+
+
+def state_category(conn: Connection, tenant_id: str, actor_id: str, category_id: str, owner: str | None, residual_risk: str,
+                   not_applicable: bool, reason: str) -> dict[str, Any]:
+    _category(category_id)
+    if not_applicable and residual_risk != "not_assessed":
+        raise MappingError(422, "not_applicable_has_no_rating", "A category stated as not applicable carries no residual-risk rating.")
+    execute(conn, """INSERT INTO ai_category_statements (tenant_id, category_id, owner, residual_risk, not_applicable, reason,
+                                                         registry_version, actor_id)
+                     VALUES (:t, :c, :o, :r, :na, :why, :rv, CAST(:u AS uuid))""",
+            t=tenant_id, c=category_id, o=owner, r=residual_risk, na=not_applicable, why=reason, rv=domains.REGISTRY_VERSION, u=actor_id)
+    audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.category_statement.recorded", object_type="ai_category_statement",
+          object_id=category_id, reason=f"registry {domains.REGISTRY_VERSION}")
+    return statements(conn)["items"][category_id]
+
+
+def statements(conn: Connection) -> dict[str, Any]:
+    """The newest statement of each category (there are 80 categories, so at most 80 rows)."""
+    got = rows(conn, """SELECT DISTINCT ON (s.category_id) s.category_id, s.owner, s.residual_risk, s.not_applicable, s.reason, s.registry_version,
+                               s.at, u.email AS by,
+                               (SELECT count(*) FROM ai_category_statements h WHERE h.category_id = s.category_id) AS entries
+                        FROM ai_category_statements s LEFT JOIN users u ON u.id = s.actor_id
+                        ORDER BY s.category_id, s.seq DESC LIMIT 200""")
+    return {"items": {r["category_id"]: {**r, "stated_for_an_earlier_category_list": r["registry_version"] != domains.REGISTRY_VERSION} for r in got},
+            "note": STATEMENT_NOTE}
