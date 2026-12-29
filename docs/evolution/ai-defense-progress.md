@@ -17,7 +17,9 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
   category mappings; migration 0042), part of T9.2 (scale run; collector coverage bounded; migration 0043, the head).
 - Also done: sweep of all AI reads at 1,000,000 events; three reads bounded (migration 0044, the head).
 - Also done: part of T7.1 (five specialists; registry `specialists-1.1`, 17 of 20 with a handler).
-- Next incomplete task: T2.1 (inventory kinds), T4.x, T5.x. The rest of T6.3 (document and memory
+- Also done: part of T2.1 (three component kinds; migration 0045, the head) and a guard test on reads of `ai_events`.
+- Next incomplete task: T4.x and T5.x wait for owner decisions (see the decisions file); the projection retries noted in
+  `docs/performance.md` are an optional optimization. The rest of T6.3 (document and memory
   quarantine) needs an owner decision on what evidence supports one: the autonomy table allows a containment only on a
   stored policy denial. See the plan for order and the backlog for what is not built.
 

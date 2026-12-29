@@ -75,7 +75,8 @@ def _derive(c: dict[str, Any], now: datetime, agents: set[str]) -> dict[str, Any
         flags.append("no_digest_stated")
     if c["license"] is None:
         flags.append("license_missing")
-    if c["kind"] in ("model", "embedding", "dataset") and c["training_provenance"] is None:
+    # For a vector index the same field states what it was built from.
+    if c["kind"] in ("model", "embedding", "dataset", "vector_index") and c["training_provenance"] is None:
         flags.append("training_provenance_unknown")
     if c["kind"] in ("model", "prompt_template", "embedding"):
         if c["evaluated_at"] is None:

@@ -36,8 +36,8 @@ own words; one marked **implementer** is a default the owner can change.
 - Whether AI records may become a layer of the network measures, and whether an AI risk score may exist at all. Both
   touch standing rules (a measure is not a risk score; no number that no query produced), so neither is built.
 - AEGIS-T2A: the other repository is outside this session's access, so no adapter was written against it.
-- Graph projection: whether the edges of nodes with very many relationships should be written in one session, to avoid
-  the deadlocks and retries measured at 10,000 agents. It changes the parallel write rules of D-12, so it was left.
+- Graph projection (optional): whether the edges of nodes with very many relationships should be written in one session
+  to avoid the retries seen at 10,000 agents. The result is correct today; this would only be an optimization inside D-12.
 
 ## AD-9: an agent on an OT or safety-critical asset cannot be contained locally
 

@@ -257,7 +257,7 @@ class MemoryRollbackIn(Strict):
 class ComponentIn(Strict):
     external_id: Ref
     comp_version: Annotated[str, StringConstraints(min_length=1, max_length=50)]
-    kind: Literal["model", "prompt_template", "embedding", "dataset", "tool_manifest", "package"]
+    kind: Literal["model", "prompt_template", "embedding", "dataset", "tool_manifest", "package", "vector_index", "pipeline", "inference_endpoint"]
     name: Short
     supplier: Short | None = None
     digest_sha256: Sha | None = None

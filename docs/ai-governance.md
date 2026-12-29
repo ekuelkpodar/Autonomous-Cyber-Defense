@@ -318,6 +318,11 @@ approval is given by someone other than the importer, for one version and one di
 `declared`: nothing is verified against an artifact. A component can name the `bom-ref` of an SBOM component
 already imported. The CycloneDX and SPDX parsers are unchanged.
 
+Since migration 0045 a component can also be a `vector_index`, a `pipeline` or an `inference_endpoint`. These are
+declared records like the others: a version, a stated digest, an approval pinned to that digest by a person who did
+not import it. Nothing connects to the index, pipeline or endpoint a record names, and no index content is held. For
+a vector index the provenance field states what it was built from and is flagged when missing.
+
 `POST /ai/supply-chain/ml-bom` takes an operator-supplied CycloneDX JSON document (1.4 to 1.6) and records its
 `machine-learning-model` and `data` components as pending components (`packages/aigov/mlbom.py`,
 `ml-bom-reader-1.0`). It reads name, version, supplier name, the stated SHA-256, the first licence identifier, the

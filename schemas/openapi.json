@@ -774,7 +774,10 @@
        "embedding",
        "dataset",
        "tool_manifest",
-       "package"
+       "package",
+       "vector_index",
+       "pipeline",
+       "inference_endpoint"
       ],
       "title": "Kind",
       "type": "string"

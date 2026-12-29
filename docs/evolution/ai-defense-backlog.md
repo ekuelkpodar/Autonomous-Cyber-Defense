@@ -6,8 +6,9 @@ What is not built, so that nothing reads as done. Section numbers are the direct
   Not built: the newer ATLAS data layout and STIX; D3FEND and ATT&CK version history (they stay bundled subsets);
   case studies; a second-person step for putting a version in use. A tenant can state and review its own
   category-to-framework mappings; they cannot name ATT&CK or D3FEND records and are not in the export bundle.
-- Section 7 (inventory): no record kind for datasets, pipelines, inference endpoints, GPUs, sessions, goals, vector
-  indexes. An agent is linked to an asset, not directly to a business service.
+- Section 7 (inventory): datasets, vector indexes, pipelines and inference endpoints are declared component kinds
+  (metadata, version, digest, approval; nothing connects to them). No record kind for GPUs, sessions or goals. An
+  agent is linked to an asset, not directly to a business service.
 - Sections 8 and 9 (registry, coverage): the registry and the coverage read exist. Not built: stored promotions with
   evidence per tenant, owner and residual risk per category, `NOT_APPLICABLE` with a justification, coverage by asset,
   business service, control or time, an ATLAS matrix overlay.
@@ -33,6 +34,6 @@ What is not built, so that nothing reads as done. Section numbers are the direct
   unverified because the other repository was not read.
 - Section 26 (specialists): twenty entries, seventeen with a tested read-only handler. Most of the 40 named roles have no entry; none calls a model.
 - Section 32 (tests): property tests cover the autonomy table and the decision. Tenant isolation, audit and
-  idempotency are example tests, not generated. One measured run at 10,000 agents and 1,000,000 events exists (one client, one machine; `docs/performance.md`); every parameterless AI read was swept there and three slow ones were fixed; four clients and the graph projection were measured too. Open finding: the parallel edge sessions of the projection deadlock on nodes with very many relationships and rely on the driver's retry (`docs/performance.md`).
+  idempotency are example tests, not generated. One measured run at 10,000 agents and 1,000,000 events exists (one client, one machine; `docs/performance.md`); every parameterless AI read was swept there and three slow ones were fixed; four clients and the graph projection were measured too. Observed: the parallel edge sessions of the projection meet on nodes with very many relationships and are retried, as the writer is built to do (`docs/performance.md`); not optimized.
 - Section 34 (documentation): `docs/ai-defense/` holds a page only for what works: containment, autonomy, taxonomy,
   framework versions, limitations.

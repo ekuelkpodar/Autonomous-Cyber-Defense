@@ -238,3 +238,28 @@ def test_vendor_view_keeps_approved_observed_suspected_and_unreported_apart_and_
     assert [f["dedup_key"] for f in f8["findings"]] == ["AI-08:dispatch-assistant:customer-file"] and "not proof of what was read" in f8["findings"][0]["text"]
     texts = " ".join(i["text"] for i in f8["insufficient"])
     assert "never-registered is not on record" in texts and "doc-rev-03" in texts                          # the seeded, unregistered document
+
+
+def test_a_vector_index_a_pipeline_and_an_endpoint_are_declared_components_with_the_same_approval_rules(tenant_a):
+    imp = lambda *cs: tenant_a.post("/ai/supply-chain/components", {"data_label": "synthetic", "components": list(cs)})  # noqa: E731
+    base = {"comp_version": "3", "digest_sha256": "c" * 64, "license": "internal"}
+    new = [{**base, "external_id": "idx-loads", "kind": "vector_index", "name": "Load notes index (synthetic)"},
+           {**base, "external_id": "pipe-ingest", "kind": "pipeline", "name": "Ingest pipeline (synthetic)"},
+           {**base, "external_id": "ep-dispatch", "kind": "inference_endpoint", "name": "Dispatch endpoint (synthetic)"}]
+    assert imp(*new).status_code == 201
+    assert imp({**base, "external_id": "gpu-1", "kind": "gpu", "name": "Not a kind"}).status_code == 422          # no free-form kind
+    by = {c["external_id"]: c for c in tenant_a.get("/ai/supply-chain").json()["items"]}
+    # What a vector index was built from is asked for like a dataset's provenance; an endpoint or a pipeline is not asked.
+    assert "training_provenance_unknown" in by["idx-loads"]["flags"]
+    assert "training_provenance_unknown" not in by["pipe-ingest"]["flags"] and "training_provenance_unknown" not in by["ep-dispatch"]["flags"]
+    for c in by.values():
+        assert c["digest_basis"] == "declared" and "not_approved" in c["flags"] and "no_evaluation_on_record" not in c["flags"]
+    # The approval is pinned to the digest and is another person's, as for every component.
+    url = f"/ai/supply-chain/components/{by['idx-loads']['id']}/approval"
+    body = {"decision": "approve", "digest_sha256": "c" * 64, "expected_version": by["idx-loads"]["version"]}
+    assert tenant_a.post(url, body).status_code in (403, 409)                                                  # the importer cannot
+    assert tenant_a.post(url, body, role="approver").status_code == 200
+    assert next(c for c in tenant_a.get("/ai/supply-chain").json()["items"] if c["external_id"] == "idx-loads")["approval_matches_digest"] is True
+    assert imp({**new[0], "digest_sha256": "d" * 64}).status_code == 201                                       # the index was rebuilt
+    again = next(c for c in tenant_a.get("/ai/supply-chain").json()["items"] if c["external_id"] == "idx-loads")
+    assert again["approval_matches_digest"] is False and "digest_changed_since_approval" in again["flags"]
