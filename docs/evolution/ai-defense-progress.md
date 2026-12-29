@@ -11,7 +11,8 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
   read, console view). The first vertical slice passes its acceptance test.
 - Also done: T1.4 (stored versions of the ATLAS list; migration 0038) and T6.2 (response stage on the incident, coded
   disposition, close guard; migration 0039, head is now 0039).
-- Next incomplete task: T6.3 (further local actions: suspend a delegation, quarantine a document), then T6.4, T1.5, T1.6.
+- Also done: first part of T6.3 (suspending one delegation; migration 0040, head is now 0040; policy `ai-authz-2026.12.4`).
+- Next incomplete task: T6.4 (autonomy table) with T9.1 (property tests), then the rest of T6.3, T1.5, T1.6.
   See the plan for order and the backlog for what is not built.
 
 ## T6.1 summary

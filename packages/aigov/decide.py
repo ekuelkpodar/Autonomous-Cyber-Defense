@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-AI_POLICY_VERSION = "ai-authz-2026.12.3"   # .3: a request of an agent under an applied containment is denied
+AI_POLICY_VERSION = "ai-authz-2026.12.4"   # .4: a request under a delegation suspended by an applied containment is denied
 MODES = ("OBSERVE", "SHADOW", "LOCAL_ENFORCE")
 CLASS_RANK = {"public": 0, "internal": 1, "restricted": 2}
 MAX_CHAIN = 5
@@ -65,6 +65,7 @@ class Facts:
     destination_requested: bool
     approved_review: bool = False                # a second person approved exactly this request, and it has not expired
     agent_paused: bool = False                   # an authorized containment of this agent is applied and its lease has not ended
+    delegation_suspended: bool = False           # the same, for the delegation the request names or one it is derived from
 
 
 @dataclass(frozen=True)
@@ -148,6 +149,8 @@ def decide(f: Facts) -> Outcome:   # noqa: C901, PLR0911, PLR0912 - one ordered 
     # Revoked is revoked, whatever either clock says: the time is the database's and `now` is the application's.
     if any(g.revoked_at is not None for g in links):
         return _deny("delegation_revoked")
+    if f.delegation_suspended:
+        return _deny("delegation_suspended_by_containment")
     eff = effective_grant(f.grant)
     if not (eff["starts_at"] <= f.now < eff["expires_at"]):
         return _deny("delegation_expired" if f.now >= eff["expires_at"] else "delegation_not_started")

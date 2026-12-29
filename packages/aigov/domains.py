@@ -20,7 +20,7 @@ from sqlalchemy import Connection
 from packages.aigov import frameworks, rules
 from packages.core.db import scalar
 
-REGISTRY_VERSION = "ai-domains-2026.12.1"
+REGISTRY_VERSION = "ai-domains-2026.12.2"   # .2: suspending one delegation is a tested local containment
 REVIEWED = "2026-12-29"
 ROOT = Path(__file__).resolve().parents[2]
 STATES = ("UNKNOWN", "UNMAPPED", "MAPPED", "PLANNED", "IMPLEMENTED", "FIXTURE_TESTED", "SHADOW_EVALUATED", "INDEPENDENTLY_VALIDATED",
@@ -76,6 +76,8 @@ CONTROLS: dict[str, tuple[str, str, tuple[str, ...], str | None, str]] = {
                      "stored records.", ("tests/test_retrieval.py",), None, "A lexical and field check, not verification of truth; only the platform's own assistant."),
     "contain.pause": ("containment", "An agent can be paused locally for a lease, with evidence, a what-if and a second person's authorization.",
                       ("tests/test_ai_containment.py",), "LOCAL_ENFORCE", "Constrains only requests sent to this service."),
+    "contain.suspend": ("containment", "One delegation can be suspended locally for a lease; the agent's other delegations keep working.",
+                        ("tests/test_ai_containment.py",), "LOCAL_ENFORCE", "Constrains only requests sent to this service."),
     "recover.release": ("recovery", "A pause ends by release or lease; a person who did not apply it verifies with two re-evaluated requests.",
                         ("tests/test_ai_containment.py",), "LOCAL_ENFORCE", "Verifies decisions of this service, not the agent."),
     "whatif.pause": ("evaluation", "A what-if on the declared inventory shows which declared tasks would stop.", ("tests/test_ai_whatif.py",), None,
@@ -124,7 +126,7 @@ _ROWS: tuple[tuple[str, str, str, str, tuple[str, ...], tuple[str, ...], str], .
     ("Agent goal manipulation", "An agent's task changed by content or another party.", "agent", "inference", ("decisions",),
      ("decide.delegation", "rule.AI-02", *_PAUSE), "The goal is not observed; only requests outside the delegated task are."),
     ("Excessive agency", "An agent able to do more than its task needs.", "agent, delegation", "deployment, inference", ("decisions", "inventory"),
-     ("decide.delegation", "decide.prohibited", "decide.budget", "rule.AI-03", *_PAUSE), "Grants are compared with requests, not with need."),
+     ("decide.delegation", "decide.prohibited", "decide.budget", "rule.AI-03", "contain.suspend", *_PAUSE), "Grants are compared with requests, not with need."),
     ("Unauthorized tool usage", "An agent requesting a tool or action it was not granted.", "agent, tool", "inference", ("decisions", "events"),
      ("decide.tool", "decide.delegation", "rule.AI-02", "rule.AI-10", *_PAUSE), "Only requests sent to this service, and results a source reports."),
     ("Agent identity misuse", "Acting under an agent identity that is not one's own.", "agent, identity", "inference", ("decisions", "inventory"),
@@ -132,7 +134,7 @@ _ROWS: tuple[tuple[str, str, str, str, tuple[str, ...], tuple[str, ...], str], .
     ("Agent impersonation", "One agent presenting as another.", "agent", "inference", ("decisions",), ("decide.identity",),
      "Agent-to-agent messages are not received."),
     ("Unauthorized delegation", "Authority passed on without or beyond a grant.", "agent, delegation", "inference", ("decisions", "inventory"),
-     ("decide.delegation", "rule.AI-03", "rule.AI-11", *_PAUSE), "Declared delegations only."),
+     ("decide.delegation", "rule.AI-03", "rule.AI-11", "contain.suspend", *_PAUSE), "Declared delegations only."),
     ("Coordinated agent abuse", "Several agents acting together against policy.", "agents", "inference", ("decisions",), (),
      "Requests are judged one by one; no cross-agent rule exists."),
     ("Cascading agent failures", "One agent's failure spreading to others.", "agents, services", "operation", ("inventory",), ("whatif.pause",),

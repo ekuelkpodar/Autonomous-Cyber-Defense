@@ -22,37 +22,38 @@ DISPOSITIONS = {"confirmed_policy_violation": "A request against policy was conf
 # A containment's shown state to the stage of the response, and what still has to happen before the incident may be closed.
 _OF = {"proposed": ("containment_proposed", "A containment is proposed and undecided: have it decided or withdraw it."),
        "authorized": ("authorized", "A containment is authorized and not applied: apply it or withdraw it."),
-       "applied": ("contained", "A pause is in effect: release it or wait for its lease to end."),
-       "lease_ended": ("recovering", "A pause ended with its lease and has not been closed: release it, then have it verified."),
-       "released": ("verifying", "A pause was released and is not verified: a person who did not apply it has to verify."),
+       "applied": ("contained", "A {w} is in effect: release it or wait for its lease to end."),
+       "lease_ended": ("recovering", "A {w} ended with its lease and has not been closed: release it, then have it verified."),
+       "released": ("verifying", "A {w} was released and is not verified: a person who did not apply it has to verify."),
        "verification_failed": ("verifying", None),
        "verified": ("recovered", None)}
 
 
 def _containments(conn: Connection, incident_id: str, now: datetime) -> list[dict[str, Any]]:
-    got = rows(conn, """SELECT c.id, c.agent_ref, c.action, c.status, c.created_at, c.proposed_by, c.decided_at, c.decided_by,
+    got = rows(conn, """SELECT c.id, c.agent_ref, c.delegation_ref, c.action, c.status, c.created_at, c.proposed_by, c.decided_at, c.decided_by,
                                c.applied_at, c.applied_by, c.expires_at, c.authorization_expires_at, c.released_at, c.released_by,
                                c.release_kind, c.verified_at, c.verified_by,
                                c.simulation_id, s.created_at AS simulated_at, c.verification -> 'verdict' AS verdict
                         FROM ai_containments c JOIN ai_simulations s ON s.id = c.simulation_id
                         WHERE c.incident_id = CAST(:i AS uuid) ORDER BY c.created_at, c.id LIMIT 50""", i=incident_id)
     for c in got:
+        c["word"] = "suspension" if c["action"] == "suspend_delegation" else "pause"
         c["state"] = ("lease_ended" if c["status"] == "applied" and c["expires_at"] <= now
                       else "authorization_expired" if c["status"] == "authorized" and c["authorization_expires_at"] <= now else c["status"])
     return got
 
 
 def _steps(c: dict[str, Any]) -> list[dict[str, Any]]:
-    ref = {"containment_id": str(c["id"]), "agent": c["agent_ref"]}
+    ref = {"containment_id": str(c["id"]), "agent": c["agent_ref"], "delegation": c["delegation_ref"]}
     out = [{"step": "what-if stored", "at": c["simulated_at"], "by": None, **ref},
            {"step": "containment proposed", "at": c["created_at"], "by": c["proposed_by"], **ref}]
     if c["decided_at"]:
         out.append({"step": {"rejected": "containment rejected"}.get(c["status"], "containment authorized"), "at": c["decided_at"],
                     "by": c["decided_by"], **ref})
     if c["applied_at"]:
-        out.append({"step": "pause applied", "at": c["applied_at"], "by": c["applied_by"], **ref})
+        out.append({"step": f"{c['word']} applied", "at": c["applied_at"], "by": c["applied_by"], **ref})
     if c["released_at"]:
-        out.append({"step": "pause closed after its lease ended" if c["release_kind"] == "lease_ended" else "pause released",
+        out.append({"step": f"{c['word']} closed after its lease ended" if c["release_kind"] == "lease_ended" else f"{c['word']} released",
                     "at": c["released_at"], "by": c["released_by"], **ref})
     elif c["state"] == "lease_ended":
         out.append({"step": "lease ended", "at": c["expires_at"], "by": None, **ref})
@@ -68,7 +69,8 @@ def stage(conn: Connection, incident_id: str, now: datetime | None = None) -> di
         return None
     cs = _containments(conn, incident_id, now)
     live = [c for c in cs if c["state"] in _OF]                           # rejected, withdrawn and expired authorizations lead nowhere
-    problems = [f"{_OF[c['state']][1]} (agent {c['agent_ref']})" for c in live if _OF[c["state"]][1]]
+    problems = [f"{_OF[c['state']][1].format(w=c['word'])} (agent {c['agent_ref']}"
+                + (f", delegation {c['delegation_ref']})" if c["delegation_ref"] else ")") for c in live if _OF[c["state"]][1]]
     failed = [c for c in live if c["state"] == "verification_failed"]
     if inc["status"] == "closed":
         current = "closed"
@@ -79,7 +81,8 @@ def stage(conn: Connection, incident_id: str, now: datetime | None = None) -> di
     return {"incident_id": str(inc["id"]), "incident_status": inc["status"], "disposition_code": inc["disposition_code"], "stage": current,
             "stages": list(STAGES), "has_containment": bool(cs),
             "steps": sorted((s for c in cs for s in _steps(c)), key=lambda s: (s["at"], s["step"])),
-            "containments": [{"id": str(c["id"]), "agent": c["agent_ref"], "action": c["action"], "state": c["state"]} for c in cs],
+            "containments": [{"id": str(c["id"]), "agent": c["agent_ref"], "delegation": c["delegation_ref"], "action": c["action"],
+                             "state": c["state"]} for c in cs],
             "closing_problems": problems, "disposition_needed_to_close": bool(cs), "dispositions": DISPOSITIONS,
             "verification_failed": [str(c["id"]) for c in failed],
             "note": "Derived from stored records on this read. A stage says what was recorded, not that an agent outside this service is "

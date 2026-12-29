@@ -819,7 +819,10 @@
     "description": "A proposal to pause one agent locally. It names its evidence and the stored what-if; it applies nothing.",
     "properties": {
      "action": {
-      "const": "pause_agent",
+      "enum": [
+       "pause_agent",
+       "suspend_delegation"
+      ],
       "title": "Action",
       "type": "string"
      },
@@ -834,6 +837,20 @@
       "format": "uuid",
       "title": "Alert Id",
       "type": "string"
+     },
+     "delegation_ref": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Delegation Ref"
      },
      "idempotency_key": {
       "maxLength": 200,

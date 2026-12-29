@@ -5,7 +5,7 @@ One action exists: `pause_agent` (`packages/aigov/containment.py`, `pause-agent-
 ## What a pause is
 
 While a containment is applied and its lease has not ended, this service denies every request of that agent with
-`agent_paused_by_containment` (policy `ai-authz-2026.12.3`). No demo tool runs, no call budget is used, no alert is
+`agent_paused_by_containment` (policy `ai-authz-2026.12.3`, now `.4`). No demo tool runs, no call budget is used, no alert is
 raised for those denials. The agent's own record is not changed.
 
 It constrains only requests sent to this service. An agent that does not route its tool calls here is not affected,
@@ -102,3 +102,24 @@ containment names behave as before.
 
 Not built: the directive's wider state list for incidents in general (triaged, false positive as a state), reopening,
 and a response stage for anything other than a local pause.
+
+## Suspending one delegation
+
+Action `suspend_delegation` (`suspend-delegation-1.0`, migration 0040, policy `ai-authz-2026.12.4`). Narrower than a
+pause: while it is applied and its lease has not ended, this service denies requests made under that delegation, or
+under a grant derived from it, with `delegation_suspended_by_containment`. The agent's other delegations keep working,
+and the delegation's own record is not changed (it is not revoked).
+
+It follows the same order as a pause, with three differences:
+
+- the evidence is an alert whose denied request was made under that delegation;
+- the stored what-if is that delegation being unavailable (`revoked_delegation`), not the pause of the agent;
+- the check at apply time also evaluates a request made under another delegation of the agent, when one is stored,
+  and refuses the step if that request would be decided differently than before.
+
+The budgets count both actions together (five in effect per tenant, three per agent in 24 hours), and an agent has
+at most one open containment of either kind. In the console the form offers both once a denied request is chosen;
+the suspension is offered only when that request named a delegation.
+
+Still named and not implemented: disable demo tool, quarantine document, quarantine memory revision, enforce
+spending limit, circuit breaker, restore memory revision, restore vector index, route to manual review.

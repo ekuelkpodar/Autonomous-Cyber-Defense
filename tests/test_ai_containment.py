@@ -3,8 +3,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from packages.aigov import containment, response
+from packages.aigov import containment, demo, response, service
 from packages.aigov import decide as D
+from packages.aigov.contracts import ProposalIn
 from packages.core.audit import verify_chain
 from packages.core.db import rows, scalar
 from tests.test_ai_governance import mode, proposal, seed
@@ -67,7 +68,7 @@ def test_a_pause_is_proposed_authorized_applied_released_and_verified_and_change
                                      scalar(conn, "SELECT count(*) FROM ai_fixture_effects"), scalar(conn, "SELECT count(*) FROM alerts"))
         paused = _ask(tenant_a, "during-1")
         assert (paused["outcome"], paused["reason_codes"], paused["local_effect"]) == ("DENY", [containment.PAUSED], None)
-        assert paused["policy_version"] == D.AI_POLICY_VERSION == "ai-authz-2026.12.3"
+        assert paused["policy_version"] == D.AI_POLICY_VERSION == "ai-authz-2026.12.4"
         with tenant_a.conn() as conn:
             assert used == scalar(conn, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'")
             assert effects == scalar(conn, "SELECT count(*) FROM ai_fixture_effects") and alerts == scalar(conn, "SELECT count(*) FROM alerts")
@@ -119,7 +120,7 @@ def test_a_proposal_needs_evidence_that_names_the_agent_and_a_what_if_of_this_pa
     with tenant_a.conn() as c:
         assert scalar(c, "SELECT count(*) FROM ai_containments") == 0
     cat = tenant_a.get("/ai/containment/actions").json()
-    assert [a["id"] for a in cat["actions"] if a["implemented"]] == ["pause_agent"] and cat["can_apply_now"] is False
+    assert [a["id"] for a in cat["actions"] if a["implemented"]] == ["pause_agent", "suspend_delegation"] and cat["can_apply_now"] is False
     assert all("No handler" in a["reason"] for a in cat["actions"] if not a["implemented"])
 
 
@@ -130,7 +131,7 @@ def test_a_lease_ends_by_itself_an_old_authorization_applies_nothing_and_the_bud
     t0 = datetime.now(UTC)
 
     def make(key, conn, at):
-        c = containment.propose(conn, tenant_a.id, analyst, type("B", (), _body(alert, sim, key=key, lease_minutes=5, incident_id=None))())
+        c = containment.propose(conn, tenant_a.id, analyst, type("B", (), _body(alert, sim, key=key, lease_minutes=5, incident_id=None, delegation_ref=None))())
         return containment.decide(conn, tenant_a.id, approver, str(c["id"]), "approve", None, c["version"], now=at)
 
     with tenant_a.conn() as conn:
@@ -154,7 +155,7 @@ def test_a_lease_ends_by_itself_an_old_authorization_applies_nothing_and_the_bud
         shown = containment.get(conn, str(a["id"]), now=late)
         assert (shown["status"], shown["state"], shown["in_effect"]) == ("applied", "lease_ended", False)
         with pytest.raises(containment.ContainmentError):                                 # still open until a person closes it
-            containment.propose(conn, tenant_a.id, analyst, type("B", (), _body(alert, sim, key="k-open", incident_id=None))())
+            containment.propose(conn, tenant_a.id, analyst, type("B", (), _body(alert, sim, key="k-open", incident_id=None, delegation_ref=None))())
         closed = containment.release(conn, tenant_a.id, analyst, str(a["id"]), shown["version"], now=late)
         assert closed["release_kind"] == "lease_ended" and closed["released_at"] == t0 + timedelta(minutes=5)
         # Frequency budget: the fourth pause of one agent in 24 hours is refused.
@@ -183,7 +184,7 @@ def test_verification_without_an_earlier_allowed_request_is_insufficient_and_a_f
     analyst, approver = tenant_a.users["analyst"], tenant_a.users["approver"]
     now = datetime.now(UTC)
     with tenant_a.conn() as conn:
-        c = containment.propose(conn, tenant_a.id, analyst, type("B", (), _body(alert, sim, incident_id=None))())
+        c = containment.propose(conn, tenant_a.id, analyst, type("B", (), _body(alert, sim, incident_id=None, delegation_ref=None))())
         c = containment.decide(conn, tenant_a.id, approver, str(c["id"]), "approve", None, c["version"], now=now)
         long_ago = now - timedelta(days=2)                                               # applied before any request of the agent was allowed
         c = containment.apply(conn, tenant_a.id, analyst, str(c["id"]), c["version"], "LOCAL_ENFORCE", now=long_ago + timedelta(days=2))
@@ -279,3 +280,70 @@ def test_a_proposal_without_an_incident_is_linked_to_the_one_open_incident_that_
     linked = tenant_a.post("/ai/containment", {**body, "idempotency_key": "link-1"}).json()
     assert linked["incident_id"] == inc["id"]
     assert tenant_a.get(f"/incidents/{inc['id']}/ai-response").json()["stage"] == "containment_proposed"
+
+
+def test_suspending_one_delegation_denies_only_requests_under_it_and_is_verified_like_a_pause(tenant_a, tenant_b):
+    seed(tenant_a)
+    # A second delegation of the same agent, so that "the rest keeps working" can be shown.
+    grant = next(d for d in demo.inventory(datetime.now(UTC))["delegations"] if d["external_id"] == "grant-01")
+    second = {"data_label": "synthetic", "agents": [], "tools": [], "resources": [], "destinations": [],
+              "delegations": [{**grant, "external_id": "grant-02", "task_ref": "second-task"},
+                              {**grant, "external_id": "grant-01-child", "parent": "grant-01", "budget_calls": 5}]}
+    assert tenant_a.post("/ai/inventory", second, role="tenant_admin").status_code == 201
+    with mode(tenant_a, "LOCAL_ENFORCE"):
+        under_other = proposal("req-1", request_id="sd-other", delegation_ref="grant-02", task_ref="second-task", run_id="run-sd-2")
+        assert tenant_a.post("/ai/decisions", under_other).json()["outcome"] == "ALLOW"
+        alert, _ = _evidence(tenant_a)
+        sim = tenant_a.post("/ai/simulations", {"scenario": {"kind": "revoked_delegation", "ref": "grant-01"}}).json()["id"]
+        body = {"action": "suspend_delegation", "agent_ref": AGENT, "delegation_ref": "grant-01", "alert_id": alert, "simulation_id": sim,
+                "reason": "Suspend the grant the denied request was made under.", "lease_minutes": 15, "idempotency_key": "sd-1"}
+        bad = lambda **over: tenant_a.post("/ai/containment", {**body, "idempotency_key": "sd-bad", **over}).json()["error"]["code"]   # noqa: E731
+        assert bad(delegation_ref=None) == "delegation_ref_mismatch" and bad(action="pause_agent") == "delegation_ref_mismatch"
+        assert bad(delegation_ref="grant-none") == "delegation_not_found"
+        assert bad(delegation_ref="grant-02") == "evidence_does_not_name_agent"            # the alert's denied request was under grant-01
+        pause_sim = tenant_a.post("/ai/simulations", {"scenario": {"kind": "paused_agent", "ref": AGENT}}).json()["id"]
+        assert bad(simulation_id=pause_sim) == "simulation_does_not_match"                 # a what-if of the pause is not one of this suspension
+        c = tenant_a.post("/ai/containment", body).json()
+        assert (c["action"], c["delegation_ref"], c["action_version"], c["status"]) == ("suspend_delegation", "grant-01", "suspend-delegation-1.0", "proposed")
+        url = f"/ai/containment/{c['id']}"
+        c = tenant_a.post(url + "/decision", {"decision": "approve", "expected_version": c["version"]}, role="approver").json()
+        assert tenant_a.post("/ai/decisions", proposal("req-1", request_id="sd-before")).json()["outcome"] == "ALLOW"   # authorized is not applied
+        c = tenant_a.post(url + "/apply", {"expected_version": c["version"]}).json()
+        chk = c["applied_check"]
+        assert chk["effect_confirmed"] is True and chk["permitted"]["reason_now"] == "delegation_suspended_by_containment"
+        assert (chk["other_delegation"]["decided_then"], chk["other_delegation"]["evaluated_now"]) == ("ALLOW", "ALLOW")
+        # Under the suspended delegation: denied, nothing runs, no budget is used, no alert. Under the other: as before.
+        with tenant_a.conn() as conn:
+            used = scalar(conn, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'")
+            alerts = scalar(conn, "SELECT count(*) FROM alerts")
+        d = tenant_a.post("/ai/decisions", proposal("req-1", request_id="sd-during")).json()
+        assert (d["outcome"], d["reason_codes"], d["local_effect"], d["alert_id"]) == ("DENY", ["delegation_suspended_by_containment"], None, None)
+        assert tenant_a.post("/ai/decisions", {**under_other, "request_id": "sd-other-during"}).json()["outcome"] == "ALLOW"
+        # A grant derived from the suspended one carries the suspension: the resolver sets the fact for the whole chain.
+        # (This demo grant allows no derived grant, so the decision already denies the request for its chain length.)
+        with tenant_a.conn() as conn:
+            child = ProposalIn.model_validate(proposal("req-1", request_id="sd-child", delegation_ref="grant-01-child", run_id="run-sd-3"))
+            assert service.resolve(conn, tenant_a.id, child, datetime.now(UTC))[0].delegation_suspended is True
+            other = ProposalIn.model_validate(under_other)
+            assert service.resolve(conn, tenant_a.id, other, datetime.now(UTC))[0].delegation_suspended is False
+        assert tenant_a.post("/ai/decisions", child.model_dump(mode="json")).json()["outcome"] == "DENY"
+        with tenant_a.conn() as conn:
+            assert scalar(conn, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'") == used
+            assert scalar(conn, "SELECT count(*) FROM alerts") == alerts
+            row = rows(conn, "SELECT revoked_at, expires_at FROM ai_delegations WHERE external_id = 'grant-01'")[0]
+            assert row["revoked_at"] is None                                               # the delegation's own record is untouched
+            # The lease ends by itself, judged at the decision.
+            facts, _ = service.resolve(conn, tenant_a.id, ProposalIn.model_validate(proposal("req-1")), datetime.now(UTC) + timedelta(minutes=16))
+            assert facts.delegation_suspended is False and facts.agent_paused is False
+        assert tenant_a.get("/ai/containment").json()["in_effect"] == 1
+        c = tenant_a.post(url + "/release", {"expected_version": c["version"]}).json()
+        c = tenant_a.post(url + "/verify", {"expected_version": c["version"]}, role="auditor").json()
+        v = c["verification"]
+        assert c["status"] == "verified" and "before the suspension" in v["why"]
+        assert (v["permitted"]["evaluated_now"], v["prohibited"]["evaluated_now"], v["other_delegation"]["evaluated_now"]) == ("ALLOW", "DENY", "ALLOW")
+        assert tenant_a.post("/ai/decisions", proposal("req-1", request_id="sd-after")).json()["outcome"] == "ALLOW"
+    cat = {a["id"]: a for a in tenant_a.get("/ai/containment/actions").json()["actions"]}
+    assert cat["suspend_delegation"]["implemented"] is True and cat["quarantine_document"]["implemented"] is False
+    assert tenant_b.get(url).status_code == 404
+    with tenant_a.conn() as conn:
+        assert verify_chain(conn)["ok"] is True

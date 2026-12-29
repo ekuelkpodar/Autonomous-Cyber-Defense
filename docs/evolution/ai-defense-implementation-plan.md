@@ -24,7 +24,7 @@ synthetic records pass; nothing below is VALIDATED or OPERATIONALLY_APPROVED. Ex
 | T5.1 | 5 | AI risk dimensions kept separate, versioned | T1.2 | NOT_STARTED | | No single added score; missing inputs stated | |
 | T5.2 | 5 | What-if scenarios beyond the five existing kinds | | NOT_STARTED | | | |
 | T6.2 | 6 | Response stage of an incident derived from its containments; coded disposition; close guard | T6.1 | INTEGRATION_TESTED | `tests/test_ai_containment.py`, browser run | Closing refused over an unfinished containment; no auto-close; stage shown on the incident | the wider state list (triaged, reopen) for incidents in general |
-| T6.3 | 6 | Further local actions: suspend delegation, quarantine document, quarantine memory proposal | T6.1 | NOT_STARTED | | Each with handler, lease or reversal, verification, test | |
+| T6.3 | 6 | Further local actions: suspend delegation (done); quarantine document, quarantine memory proposal (not built) | T6.1 | PARTIALLY_IMPLEMENTED | `tests/test_ai_containment.py`, browser run | Each with handler, lease or reversal, verification, test | document and memory quarantine; the other named actions |
 | T6.4 | 6 | Autonomy policy A0 to A6 as an explicit, tested table | T6.1 | NOT_STARTED | | Higher uncertainty never grants more autonomy (property test) | |
 | T7.1 | 7 | Specialist registry extended towards the 40 roles; each unavailable until it has a handler and test | | NOT_STARTED | | | |
 | T8.1 | 8 | AEGIS-T2A contracts (ActionProposal and the seven others), mock adapter, contract tests | access to the repository for verification | BLOCKED (verification) | | Mock adapter can be built; interoperability stays unverified | build mock against the existing 0.2 export |

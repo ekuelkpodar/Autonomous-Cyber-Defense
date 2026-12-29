@@ -421,7 +421,7 @@ try {
   await page.getByRole("tab", { name: "Decisions" }).click();
   await page.getByRole("row", { name: /req-7/ }).click();
   const dec = page.getByTestId("ai-decision");
-  await dec.getByText("ai-authz-2026.12.3").waitFor();
+  await dec.getByText("ai-authz-2026.12.4").waitFor();
   await dec.getByText("Nothing ran").waitFor();
   await page.getByTestId("ai-related").getByText(/same request/).first().waitFor();
   await page.getByTestId("ai-related").getByText("counter-evidence").first().waitFor();
@@ -649,7 +649,7 @@ try {
   await cont.getByText(/What-if [0-9a-f]{8} stored/).waitFor();
   await cont.getByLabel("Reason").fill("E2E: denied request to an unapproved recipient; pause while the grant is reviewed.");
   await cont.getByRole("button", { name: "Propose pausing dispatch-assistant" }).click();
-  await cont.getByText(/Nothing is paused: another person has to authorize it/).waitFor();
+  await cont.getByText(/Nothing is paused or suspended: another person has to authorize it/).waitFor();
   await cont.getByText("You proposed this; someone else decides").waitFor();
   await signIn(cfg.f, "approver");
   await page.goto(aiPlan);
@@ -706,6 +706,20 @@ try {
   await page.getByRole("button", { name: "Mark closed" }).click();
   await aiResp.getByRole("heading", { name: "AI response: closed" }).waitFor();
   await aiResp.getByText("Closed as: A request against policy was confirmed.").waitFor();
+  // The narrower action: suspend only the delegation the denied request was made under. Proposed, then withdrawn.
+  await page.goto(`${BASE}/#/ai/response`);
+  await page.getByRole("tab", { name: "Containment" }).click();
+  await cont.locator("select").first().selectOption(deniedOption);
+  await cont.getByLabel(/Suspend only delegation grant-01/).check();
+  await cont.getByRole("button", { name: "Run a what-if now" }).click();
+  await cont.getByText(/would stop if delegation grant-01 were unavailable/).waitFor();
+  await cont.getByLabel("Reason").fill("E2E: suspend the grant instead of the whole agent.");
+  await cont.getByRole("button", { name: "Propose suspending delegation grant-01" }).click();
+  await cont.getByRole("cell", { name: "Suspension of delegation grant-01" }).waitFor();
+  await cont.getByTestId("containment-state-grant-01").getByText("Proposed").waitFor();
+  await shot("ai-containment-suspend-delegation");
+  await cont.getByRole("button", { name: "Withdraw" }).click();
+  await cont.getByTestId("containment-state-grant-01").getByText("Withdrawn").waitFor();
   await signIn(cfg.b, "analyst");
   await nav("AI activity");
   await page.getByTestId("ai-attention").getByText("No collector has sent an event").waitFor();
