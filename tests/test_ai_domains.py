@@ -25,7 +25,7 @@ def test_the_registry_holds_twenty_domains_of_four_and_claims_nothing_without_a_
             if dim in ("detection", "prevention", "containment", "recovery"):
                 assert (v["state"] == "UNMAPPED") == (v["controls"] == []), (c["id"], dim)     # a state above UNMAPPED names its controls
         assert c["coverage"]["operational_approval"]["state"] == "UNKNOWN" and c["responsible_owner"] is None and c["residual_risk"] is None
-        assert all(r["status"] in ("proposed", "accepted", "rejected") for r in c["framework_references"])
+        assert all(r["status"] in ("proposed", "accepted_by_reviewer", "rejected_by_reviewer", "not_in_version_in_use") for r in c["framework_references"])
         # Autonomy follows what is tested: containment before prevention before detection, else observe only.
         want = ("A4" if c["coverage"]["containment"]["controls"] else "A3" if c["coverage"]["prevention"]["controls"]
                 else "A1" if c["coverage"]["detection"]["state"] == domains.CEILING else "A0")

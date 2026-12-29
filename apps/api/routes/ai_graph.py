@@ -4,12 +4,13 @@ Everything here reads declared records. A what-if stores its own run and changes
 """
 import uuid
 from datetime import UTC, datetime
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime
 
 from apps.api.deps import ApiError, Ctx, get_ctx, paginate
-from packages.aigov import frameworks, integrations, overview, sectors, service, specialists, whatif
+from packages.aigov import frameworks, fwversions, integrations, overview, sectors, service, specialists, whatif
 from packages.aigov.contracts import LinkReviewIn, SnapshotIn, WhatIfIn
 from packages.core.db import plain, scalar
 
@@ -103,7 +104,30 @@ def list_frameworks(ctx: Ctx = Depends(get_ctx, scope="function")):
     """Published frameworks by identifier, and the maintainers' proposed links from AI rules, each with the latest
     review a person recorded for this catalog version, if any."""
     ctx.require("tenant.read")
-    return plain(frameworks.catalog(frameworks.latest_reviews(ctx.conn)))
+    return plain(frameworks.catalog(frameworks.latest_reviews(ctx.conn), fwversions.catalog_input(ctx.conn)))
+
+
+@router.get("/ai/frameworks/versions")
+def framework_versions(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Stored versions of the ATLAS identifier list, which one is in use, and the history of that choice. Versions are
+    stored and put in use by an operator with ``scripts/framework_import.py``; no request can do either."""
+    ctx.require("tenant.read")
+    return plain({**fwversions.versions(ctx.conn, fwversions.ATLAS), "bundled_version": frameworks.BUNDLED_ATLAS_VERSION})
+
+
+@router.get("/ai/frameworks/versions/compare")
+def compare_framework_versions(base: UUID, other: UUID, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """What differs between two stored versions, and which proposed rule links the other version would leave without
+    their identifier. Read-only: it puts neither in use."""
+    ctx.require("tenant.read")
+    linked: dict[str, list[str]] = {}
+    for rule, framework, item in sorted(frameworks.link_keys()):
+        if framework == "mitre-atlas":
+            linked.setdefault(item, []).append(rule)
+    try:
+        return plain(fwversions.compare(ctx.conn, fwversions.ATLAS, str(base), str(other), linked))
+    except LookupError:
+        raise ApiError(404, "not_found", "No such version.") from None
 
 
 @router.post("/ai/frameworks/links/review", status_code=201)

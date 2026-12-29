@@ -227,6 +227,11 @@
 - Framework references (`frameworks.py`): identifiers and titles only, and only ones read from the publisher's page
   (record the date). The ATLAS list in `fixtures/public/atlas` is derived (ids and names, no descriptions): regenerate it from the
   publisher's file and update both hashes together, and never map an event or alert to an ATLAS technique without an owner decision. Every rule link stays `proposed` until a person reviews it; never word anything as conformance.
+- Framework versions (`packages/aigov/fwversions.py`, migration 0038): operator-supplied files only, read with `yaml.safe_load`, never a
+  fetch; keep the allow-list (identifier, name, kind, parent, related ids; never description, "use" or case-study text). The three
+  tables are shared and append-only: a version's state never changes, going back is a new activation row, and only
+  `scripts/framework_import.py` stores a version or puts one in use (no route). A version in use changes what references show and
+  nothing else; a link whose identifier it lacks is flagged, never dropped or re-pointed. Tests use their own framework name and remove it.
 - Sector profiles (`sectors.py`): an exercise calls existing services only (no new write path, one actor) and is
   `exercised` only when a test runs the exercise with synthetic records; otherwise
   `template`. No real facility data. Integration contracts (`integrations.py`) are proposals, off by default: an

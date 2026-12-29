@@ -538,6 +538,9 @@ try {
   await page.getByLabel("Identifier or name contains").fill("indirect");
   await page.getByTestId("framework-items").getByText("LLM Prompt Injection: Indirect").waitFor();
   await page.getByTestId("framework-items").getByText("1 of 186 shown.").waitFor();
+  // Which version of the ATLAS list is in use is stated, whether bundled or a stored one.
+  await page.getByTestId("atlas-in-use").getByText(/^In use: (the bundled list|stored version)/).waitFor();
+  await shot("ai-atlas-versions");
   await shot("16-ai-framework-items");
   await page.getByText("Reviewing a link needs the approver role.").waitFor();
   await shot("13-ai-reference");

@@ -1334,13 +1334,49 @@ function FrameworkItems({ frameworks }: { frameworks: any[] }) {
         <label>Framework<select value={fid} onChange={(e) => { setFid(e.target.value); setText(""); }}>
           {withItems.map((x) => <option key={x.id} value={x.id}>{x.title}{x.version ? ` ${x.version}` : ""} ({x.items.length})</option>)}</select></label>
         <label>Identifier or name contains<input value={text} onChange={(e) => setText(e.target.value)} /></label>
-        <span className="small muted" role="status">{shown.length} of {f.items.length} shown. Identifiers and names only, read on {f.read_on}.</span>
+        <span className="small muted" role="status">{shown.length} of {f.items.length} shown. Identifiers and names only, {f.read_on ? `read on ${f.read_on}` : "from the stored version in use"}.</span>
       </div>
       {shown.length === 0 ? <p className="muted">No identifier or name of this framework contains that text.</p> : <Table caption={`Identifiers of ${f.title}`} rows={shown} cols={[
         { h: "Identifier", r: (i: any) => <code>{i.id}</code> }, { h: "Name", r: (i: any) => i.title },
         ...(hasKinds ? [{ h: "Kind", r: (i: any) => i.kind ?? "tactic" },
           { h: "Tactic", r: (i: any) => (i.tactics ?? []).map((t: string) => names[t] ?? t).join(", ") || (i.specializes ? `as ${i.specializes}` : "—") }] : []),
       ]} />}
+    </div>
+  );
+}
+
+/** Stored versions of the ATLAS identifier list: which is in use, the history of that choice, and a comparison of two. */
+function AtlasVersions() {
+  const q = useFetch("/ai/frameworks/versions");
+  const [pair, setPair] = useState<[string, string]>(["", ""]);
+  const cmp = useFetch(pair[0] && pair[1] && pair[0] !== pair[1] ? `/ai/frameworks/versions/compare?base=${pair[0]}&other=${pair[1]}` : null);
+  const names = (xs: any[]) => xs.length ? xs.slice(0, 12).map((x) => `${x.id} ${x.name ?? `${x.from} → ${x.to}`}`).join("; ") + (xs.length > 12 ? `; and ${xs.length - 12} more` : "") : "none";
+  return (
+    <div data-testid="atlas-versions">
+      <h4>Versions of the ATLAS list</h4>
+      <Async q={q}>{(d) => (<>
+        <p className="muted small">{d.note}</p>
+        <p data-testid="atlas-in-use">{d.in_use ? <>In use: stored version <strong>{d.in_use.version}</strong> (file {d.in_use.source_sha256.slice(0, 12)}…), since {when(d.in_use.activated_at)}, chosen by {d.in_use.activated_by}: {d.in_use.activation_reason}</>
+          : <>In use: the bundled list, version <strong>{d.bundled_version}</strong>. No stored version has been put in use.</>}</p>
+        {d.items.length === 0 ? <p className="muted">No version has been stored. An operator stores one from a local copy of the publisher's file with scripts/framework_import.py; nothing is fetched.</p> : <>
+          <Table caption="Stored versions" rows={d.items} cols={[
+            { h: "Version", r: (v: any) => <>{v.version}{v.in_use && <span className="tag">in use</span>}</> },
+            { h: "State", r: (v: any) => v.state === "available" ? "Available" : <>Quarantined<div className="muted small">{v.problems.slice(0, 3).join("; ")}{v.problems.length > 3 ? `; and ${v.problems.length - 3} more` : ""}</div></> },
+            { h: "Records", r: (v: any) => Object.entries(v.counts).map(([k, n]) => `${n} ${k}`).join(", ") },
+            { h: "File digest", r: (v: any) => <code>{v.source_sha256.slice(0, 16)}…</code> },
+            { h: "Stored", r: (v: any) => `${when(v.imported_at)} by ${v.imported_by}` },
+          ]} />
+          {d.items.length > 1 && <p className="row">
+            <label>Compare{" "}<select aria-label="Base version" value={pair[0]} onChange={(e) => setPair([e.target.value, pair[1]])}><option value="">base</option>{d.items.map((v: any) => <option key={v.id} value={v.id}>{v.version} ({v.source_sha256.slice(0, 8)})</option>)}</select></label>
+            <label>with{" "}<select aria-label="Other version" value={pair[1]} onChange={(e) => setPair([pair[0], e.target.value])}><option value="">other</option>{d.items.map((v: any) => <option key={v.id} value={v.id}>{v.version} ({v.source_sha256.slice(0, 8)})</option>)}</select></label></p>}
+          {cmp.data && <Async q={cmp}>{(c) => <KV items={[["Added", names(c.added)], ["Removed", names(c.removed)], ["Renamed", names(c.renamed)],
+            ["Relations changed", String(c.relations_changed.length)], ["Unchanged", String(c.unchanged)],
+            ["Rule links affected", c.links_affected.length ? c.links_affected.map((l: any) => `${l.item} (rules ${l.rules.join(", ")}): ${l.effect}`).join("; ") : "none"],
+            ["Note", c.note]]} />}</Async>}
+          {d.activations.length > 0 && <Table caption="History of the version in use" rows={d.activations.map((a: any) => ({ ...a, id: a.seq }))} cols={[
+            { h: "When", r: (a: any) => when(a.activated_at) }, { h: "Version", r: (a: any) => a.version }, { h: "By", r: (a: any) => a.activated_by }, { h: "Reason", r: (a: any) => a.reason }]} />}
+        </>}
+      </>)}</Async>
     </div>
   );
 }
@@ -1396,14 +1432,16 @@ function Reference({ me, part }: { me: Me; part: string }) {
             <Table caption="Frameworks" rows={d.frameworks} cols={[
               { h: "Framework", r: (f: any) => <a href={f.source_url} target="_blank" rel="noreferrer">{f.title}{f.version ? ` ${f.version}` : ""}</a> },
               { h: "Identifiers", r: (f: any) => f.identifiers === "read_from_publisher_page" ? `${f.items.length} read from the publisher's page on ${f.read_on}`
+                : f.identifiers === "stored_version" ? `${f.items.length} and ${f.mitigations.length} mitigations, from a stored version in use since ${when(f.list_source.in_use_since)}`
                 : f.identifiers === "loaded_elsewhere" ? "Loaded as reference data" : "Not loaded" },
               { h: "Gaps", r: (f: any) => <span className="small">{f.gaps}</span>, w: "45%" },
             ]} />
             <FrameworkItems frameworks={d.frameworks} />
+            <AtlasVersions />
             <Table caption="Proposed links from AI rules" rows={d.links} cols={[
               { h: "Rule", r: (l: any) => l.rule }, { h: "Item", r: (l: any) => `${l.item} ${l.item_title}` },
               { h: "Why the maintainers relate them", r: (l: any) => <span className="small">{l.rationale}</span>, w: "45%" },
-              { h: "Status", r: (l: any) => <span data-testid={`link-${l.rule}-${l.item}`}>{l.status === "proposed" ? "Proposed, not reviewed" : l.status === "accepted_by_reviewer" ? "Accepted by a reviewer" : "Rejected by a reviewer"}
+              { h: "Status", r: (l: any) => <span data-testid={`link-${l.rule}-${l.item}`}>{l.status === "proposed" ? "Proposed, not reviewed" : l.status === "not_in_version_in_use" ? "Identifier is not in the ATLAS version in use" : l.status === "accepted_by_reviewer" ? "Accepted by a reviewer" : "Rejected by a reviewer"}
                 {l.reviewed_at && <div className="muted small">{when(l.reviewed_at)}: {l.review_reason}</div>}
                 {l.earlier_review && <div className="muted small">An earlier review ({l.earlier_review.decision}) was for catalog {l.earlier_review.catalog_version}.</div>}</span> },
               { h: "", r: (l: any) => canReview ? <span className="row">

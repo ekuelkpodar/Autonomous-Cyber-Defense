@@ -25,6 +25,7 @@ _ATLAS_TECHNIQUES = tuple((t["id"], f"{_ATLAS_NAMES[t['specializes']]}: {t['name
 ATLAS_DETAIL = {t["id"]: {"kind": "sub-technique" if t["specializes"] else "technique", "tactics": t["tactics"],
                           "specializes": t["specializes"]} for t in _ATLAS["techniques"]}
 READ = "2026-12-20"
+BUNDLED_ATLAS_VERSION = str(_ATLAS["version"])
 OWASP_LICENCE = ("Site footer: content is Creative Commons Attribution-ShareAlike 4.0 unless otherwise specified. The licence "
                  "statement inside the document itself was not read. Identifiers and titles are reproduced with attribution to "
                  "the OWASP Gen AI Security Project.")
@@ -126,19 +127,52 @@ def link_keys() -> set[tuple[str, str, str]]:
     return {(rule, framework, item) for rule, framework, item, _ in _LINKS}
 
 
-def catalog(reviews: dict[tuple[str, str, str], dict[str, Any]] | None = None) -> dict[str, Any]:
+def _stored_atlas(base: dict[str, Any], atlas: dict[str, Any]) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """The ATLAS entry built from a stored version that was put in use, instead of the bundled list."""
+    recs = {r["id"]: r for r in atlas["records"]}
+    listed = [r for r in atlas["records"] if r["kind"] != "mitigation"]
+    items = tuple((r["id"], f"{recs[r['parent']]['name']}: {r['name']}" if r["kind"] == "sub-technique" and r["parent"] in recs else r["name"])
+                  for r in sorted(listed, key=lambda r: (r["kind"] != "tactic", r["id"])))
+    detail = {r["id"]: {"kind": r["kind"], "tactics": list(r["related"]) if r["kind"] == "technique" else [], "specializes": r["parent"]}
+              for r in listed if r["kind"] != "tactic"}
+    v = atlas["version"]
+    entry = {**base, "version": v["version"], "items": items, "read_on": None, "identifiers": "stored_version",
+             "list_source": {"kind": "stored_version", "version_id": str(v["id"]), "source_sha256": v["source_sha256"],
+                             "imported_at": v["imported_at"], "in_use_since": v["activated_at"], "put_in_use_by": v["activated_by"],
+                             "publisher_note": v["publisher_note"]},
+             "mitigations": [{"id": r["id"], "name": r["name"], "techniques": list(r["related"])}
+                             for r in atlas["records"] if r["kind"] == "mitigation"],
+             "gaps": f"Identifiers, names and the publisher's own relations of {len(items)} tactics, techniques and sub-techniques and "
+                     f"{sum(1 for r in atlas['records'] if r['kind'] == 'mitigation')} mitigations, read from a file an operator supplied. "
+                     "Descriptions and case studies are not held. A mitigation listed here is the publisher's statement about a technique; "
+                     "it says nothing about what is deployed. No AI event or alert is mapped to a technique."}
+    return entry, detail
+
+
+def catalog(reviews: dict[tuple[str, str, str], dict[str, Any]] | None = None, atlas: dict[str, Any] | None = None) -> dict[str, Any]:
     """``reviews``: the tenant's newest review per link, as ``reviews.latest`` returns it. A review made for another
-    catalog version does not carry over: the link is proposed again and the earlier review is only mentioned."""
+    catalog version does not carry over: the link is proposed again and the earlier review is only mentioned.
+    ``atlas``: a stored ATLAS version that was put in use (``{"version": row, "records": [...]}``); without it the
+    bundled list applies. A link whose identifier the version in use lacks is flagged, never dropped or re-pointed."""
     reviews = reviews or {}
     known_rules = {r["id"] for r in rules.catalog()["rules"]}
-    items_of = {f["id"]: dict(f["items"]) for f in FRAMEWORKS}
+    shown, detail = list(FRAMEWORKS), ATLAS_DETAIL
+    if atlas:
+        entry, detail = _stored_atlas(next(f for f in FRAMEWORKS if f["id"] == "mitre-atlas"), atlas)
+        shown = [entry if f["id"] == "mitre-atlas" else f for f in FRAMEWORKS]
+    else:
+        shown = [{**f, "list_source": {"kind": "bundled"}} if f["id"] == "mitre-atlas" else f for f in FRAMEWORKS]
+    bundled = {f["id"]: dict(f["items"]) for f in FRAMEWORKS}
+    items_of = {f["id"]: dict(f["items"]) for f in shown}
     links = []
     for rule, framework, item, why in _LINKS:
-        assert rule in known_rules and item in items_of[framework], (rule, framework, item)   # a link never points at nothing
+        assert rule in known_rules and item in bundled[framework], (rule, framework, item)   # a link never points at nothing
         r = reviews.get((rule, framework, item))
         current = r if r and r["catalog_version"] == FRAMEWORKS_VERSION else None
-        links.append({"rule": rule, "framework": framework, "item": item, "item_title": items_of[framework][item], "rationale": why,
-                      "status": f"{current['decision']}_by_reviewer" if current else "proposed",
+        missing = item not in items_of[framework]
+        links.append({"rule": rule, "framework": framework, "item": item, "item_title": items_of[framework].get(item, bundled[framework][item]),
+                      "rationale": why, "in_version_in_use": not missing,
+                      "status": "not_in_version_in_use" if missing else f"{current['decision']}_by_reviewer" if current else "proposed",
                       "reviewer": str(current["reviewed_by"]) if current else None, "reviewed_at": current["reviewed_at"] if current else None,
                       "review_reason": current["reason"] if current else None,
                       "earlier_review": {"catalog_version": r["catalog_version"], "decision": r["decision"]} if r and not current else None,
@@ -147,11 +181,12 @@ def catalog(reviews: dict[tuple[str, str, str], dict[str, Any]] | None = None) -
     return {"version": FRAMEWORKS_VERSION,
             "note": "Reference identifiers and proposed links only. A reviewed link is one person's opinion that the link is apt; "
                     "none is verified, none has evidence attached, and nothing here states conformance with or certification "
-                    "against any framework." + ("" if any(x["status"] != "proposed" for x in links) else " No link has been reviewed."),
-            "frameworks": [{**f, "items": [{"id": i, "title": t, **(ATLAS_DETAIL.get(i, {}) if f["id"] == "mitre-atlas" else {})}
-                                           for i, t in f["items"]]} for f in FRAMEWORKS],
+                    "against any framework." + ("" if any(x["status"].endswith("_by_reviewer") for x in links) else " No link has been reviewed."),
+            "frameworks": [{**f, "items": [{"id": i, "title": t, **(detail.get(i, {}) if f["id"] == "mitre-atlas" else {})}
+                                           for i, t in f["items"]]} for f in shown],
             "links": links, "verified_links": 0,
-            "reviewed_links": sum(1 for x in links if x["status"] != "proposed"),
+            "links_not_in_version_in_use": sum(1 for x in links if x["status"] == "not_in_version_in_use"),
+            "reviewed_links": sum(1 for x in links if x["status"].endswith("_by_reviewer")),
             "rules_without_a_link": sorted(known_rules - linked)}
 
 

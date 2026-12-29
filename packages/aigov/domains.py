@@ -224,11 +224,11 @@ def _dimension(controls: list[dict[str, Any]], dim: str) -> dict[str, Any]:
     return {"state": best, "controls": [c["key"] for c in mine], "note": None}
 
 
-def registry(reviews: dict[tuple[str, str, str], dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+def registry(reviews: dict[tuple[str, str, str], dict[str, Any]] | None = None, atlas: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Every category with its derived state per dimension. Pure: no tenant data."""
     rule_cat = {r["id"]: r for r in rules.catalog()["rules"]}
     links: dict[str, list[dict[str, Any]]] = {}
-    for link in frameworks.catalog(reviews)["links"]:
+    for link in frameworks.catalog(reviews, atlas)["links"]:
         links.setdefault(link["rule"], []).append({k: link.get(k) for k in ("framework", "item", "status")})
     out = []
     for i, (name, description, assets, lifecycle, telemetry, keys, limit) in enumerate(_ROWS):
@@ -264,10 +264,10 @@ AUTONOMY = {"A0": "observe only", "A1": "analyse stored records", "A3": "deny at
 
 
 def coverage(conn: Connection | None = None, reviews: dict[tuple[str, str, str], dict[str, Any]] | None = None, domain: str | None = None,
-             dimension: str | None = None, state: str | None = None) -> dict[str, Any]:
+             dimension: str | None = None, state: str | None = None, atlas: dict[str, Any] | None = None) -> dict[str, Any]:
     """The registry with counts per dimension and state, always with the denominator. With a connection, also which
     kinds of record this tenant has sent at all: a control cannot have seen anything where none arrived."""
-    cats = registry(reviews)
+    cats = registry(reviews, atlas)
     summary = {d: {s: sum(1 for c in cats if c["coverage"][d]["state"] == s) for s in STATES} for d in DIMENSIONS}
     summary = {d: {s: n for s, n in by.items() if n} for d, by in summary.items()}
     shown = [c for c in cats if (domain is None or c["domain_id"] == domain)

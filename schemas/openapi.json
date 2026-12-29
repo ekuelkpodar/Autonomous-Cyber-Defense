@@ -5656,6 +5656,78 @@
     ]
    }
   },
+  "/api/v1/ai/frameworks/versions": {
+   "get": {
+    "description": "Stored versions of the ATLAS identifier list, which one is in use, and the history of that choice. Versions are\nstored and put in use by an operator with ``scripts/framework_import.py``; no request can do either.",
+    "operationId": "framework_versions_api_v1_ai_frameworks_versions_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Framework Versions",
+    "tags": [
+     "ai-resilience"
+    ]
+   }
+  },
+  "/api/v1/ai/frameworks/versions/compare": {
+   "get": {
+    "description": "What differs between two stored versions, and which proposed rule links the other version would leave without\ntheir identifier. Read-only: it puts neither in use.",
+    "operationId": "compare_framework_versions_api_v1_ai_frameworks_versions_compare_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "base",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Base",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "other",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Other",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Compare Framework Versions",
+    "tags": [
+     "ai-resilience"
+    ]
+   }
+  },
   "/api/v1/ai/integrations": {
    "get": {
     "operationId": "list_integrations_api_v1_ai_integrations_get",

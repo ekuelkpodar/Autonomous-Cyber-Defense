@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, Query
 
 from apps.api.deps import ApiError, Ctx, get_ctx
-from packages.aigov import containment, domains, frameworks
+from packages.aigov import containment, domains, frameworks, fwversions
 from packages.aigov.contracts import ContainmentDecision, ContainmentIn, ContainmentStep
 from packages.core.db import plain
 
@@ -91,4 +91,4 @@ def domain_coverage(ctx: Ctx = Depends(get_ctx, scope="function"), domain: str |
     ctx.require("tenant.read")
     if (dimension is None) != (state is None) or (dimension and dimension not in domains.DIMENSIONS) or (state and state not in domains.STATES):
         raise ApiError(422, "bad_filter", "Give dimension and state together, each from the lists this endpoint returns.")
-    return plain(domains.coverage(ctx.conn, frameworks.latest_reviews(ctx.conn), domain, dimension, state))
+    return plain(domains.coverage(ctx.conn, frameworks.latest_reviews(ctx.conn), domain, dimension, state, fwversions.catalog_input(ctx.conn)))
