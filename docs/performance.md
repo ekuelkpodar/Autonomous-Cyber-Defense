@@ -738,6 +738,25 @@ framework version's records (5,000, the import's own cap) and per-account cloud 
 account list now says when it holds only the first 500 accounts (`totals.complete`). The latest-review map (1,000) is
 bounded by the shipped link list, which is far smaller.
 
+### A tenant with a million decisions
+
+The 1,000-agent tenant was given 1,000,000 synthetic decisions over fourteen days (inserted in the scratch database,
+spread evenly over its agents; one in five denied) and every parameterless AI read was timed again. Two were slow,
+both for want of an index on the decision time (migration 0049):
+
+| Read | Before | After | What changed |
+|---|---|---|---|
+| `GET /ai/baselines` | 2,847 ms | 1,251 ms | first decision per agent by stepping an index (761 → 24 ms); the day's reasons and actions by index (445 → 112 ms) |
+| `GET /ai/rules/evaluate?hours=24` | 430 ms | 132 ms | the day's decisions by index (312 → 11 ms) |
+
+What is left of the baselines' time, about one second, is counting the million decisions of the fourteen-day window
+per agent and day; nothing here avoids that work, and it grows with the decisions in the window. Every other AI read
+stayed under 110 ms (the overview 48 ms).
+
+Cost of the two indexes on a decision, one client, 300 samples, two runs each: allowed p50 18.9 to 21.5 ms with them
+and 20.7 to 21.6 ms without; denied with an alert 23.1 to 27.1 ms with them and 21.1 to 23.3 ms without. So no
+difference for an allowed decision, and perhaps 2 ms more for a denied one, which these few runs do not settle.
+
 ### RDF view of the 10,000-agent tenant
 
 One run each, same machine, while other work was running on it.

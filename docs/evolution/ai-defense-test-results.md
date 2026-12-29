@@ -4,6 +4,7 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
+| 2026-12-29 | Decision time indexes (migration 0049), first decisions by index | 568 passed, 0 failed | 130 passed (438 deselected) | passed | measured with 1,000,000 decisions in the scratch database |
 | 2026-12-29 | Table constraint: the verifier of a containment did not apply it (migration 0048) | 568 passed, 0 failed | 130 passed (438 deselected) | passed | extended `tests/test_ai_containment.py` |
 | 2026-12-29 | Generated test of requests during an applied pause | targeted run | targeted run | passed | 60 drawn requests plus four fixed examples, against a second tenant without the pause |
 | 2026-12-29 | Inventory looked up by name in rule evaluation and the component view; baselines say when cut | 567 passed, 0 failed | 130 passed (437 deselected) | passed | guard test and extended `tests/test_ai_baselines.py`; measured on the 10,000-agent tenant (95 wrong "insufficient evidence" entries gone) |

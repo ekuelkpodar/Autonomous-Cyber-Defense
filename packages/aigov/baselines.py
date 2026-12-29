@@ -28,16 +28,22 @@ _DECISIONS = """SELECT agent_ref, (decided_at AT TIME ZONE 'UTC')::date AS day, 
 _TOKENS = """SELECT agent_ref, (occurred_at AT TIME ZONE 'UTC')::date AS day, sum((body->>'tokens')::bigint) AS tokens
              FROM ai_events WHERE occurred_at >= :a AND occurred_at < :b AND event_type = 'usage.recorded' AND agent_ref IS NOT NULL
              GROUP BY 1, 2 ORDER BY 1, 2 LIMIT :n"""
-# The first event of each agent is read by stepping through an index, one probe per agent: grouping every stored event
-# took over a second at a million events.
+# The first event and the first decision of each agent are read by stepping through an index, one probe per agent:
+# grouping every stored event took over a second at a million events, and grouping every decision 0.7 s at a million.
 _FIRST = """WITH RECURSIVE s AS (
               (SELECT agent_ref, occurred_at FROM ai_events WHERE agent_ref IS NOT NULL ORDER BY agent_ref, occurred_at LIMIT 1)
               UNION ALL
               SELECT n.agent_ref, n.occurred_at FROM s CROSS JOIN LATERAL (
                 SELECT e.agent_ref, e.occurred_at FROM ai_events e WHERE e.agent_ref IS NOT NULL AND e.agent_ref > s.agent_ref
                 ORDER BY e.agent_ref, e.occurred_at LIMIT 1) n)
+            , d AS (
+              (SELECT agent_ref, decided_at FROM ai_decisions ORDER BY agent_ref, decided_at LIMIT 1)
+              UNION ALL
+              SELECT n.agent_ref, n.decided_at FROM d CROSS JOIN LATERAL (
+                SELECT x.agent_ref, x.decided_at FROM ai_decisions x WHERE x.agent_ref > d.agent_ref
+                ORDER BY x.agent_ref, x.decided_at LIMIT 1) n)
             SELECT agent_ref, min(day) AS first FROM (
-              SELECT agent_ref, (min(decided_at) AT TIME ZONE 'UTC')::date AS day FROM ai_decisions GROUP BY 1
+              SELECT agent_ref, (decided_at AT TIME ZONE 'UTC')::date AS day FROM (SELECT agent_ref, decided_at FROM d LIMIT 5001) g
               UNION ALL
               SELECT agent_ref, (occurred_at AT TIME ZONE 'UTC')::date FROM (SELECT agent_ref, occurred_at FROM s LIMIT 5001) f) x
             GROUP BY 1 ORDER BY 1 LIMIT :n"""

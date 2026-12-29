@@ -46,3 +46,20 @@ only. A pause denies every request of the agent; for an agent that runs on a pro
 known to this application, so the autonomy ceiling there is A1 and a containment is refused at proposal and at
 apply. Open for the owner: whether a second, stricter path (for example two authorizers) should exist for such agents.
 
+
+## AD-10: changes made from defects that generated tests found (2026-12-29)
+
+Made without an owner decision because each corrects behaviour that contradicted a rule already stated; listed here
+so that the owner can reverse any of them.
+
+- A repeat of a request that already ran is not denied for a used-up call budget (policy `ai-authz-2026.12.6`). Before,
+  the request that used the budget's last call was denied when asked again, although the rule is that a retry runs
+  nothing and is charged nothing. Every other check still applies to the repeat.
+- A held request asked again under the same id by the same requester waits on its open review. Before, each repeat
+  opened another review. Another requester still gets a review of their own.
+- Rule evaluation and the component view look the inventory up by the names in use. Before, they compared with the
+  first 5,000 rows read, so a larger tenant got wrong "not in the inventory" results.
+- Open for the owner: `GET /ai/vendors` and `GET /ai/baselines` now return at most 200 entries per list unless `limit`
+  says otherwise (up to 5,000), with totals. A caller that relied on the whole list in one answer must pass `limit`.
+- Open for the owner: with a million decisions in the window the baselines take about a second. A kept daily count per
+  agent would remove that; it is a new stored aggregate and was not built.
