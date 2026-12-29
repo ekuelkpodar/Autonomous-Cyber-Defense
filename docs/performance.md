@@ -676,7 +676,12 @@ Intake with the four additional indexes, on a fresh scratch database, 100,000 ev
 4,344 and 4,406 events/s before; 4,446, 3,947 and 4,253 after. About 4% lower on average, inside the spread of the runs.
 
 `GET /ai/dependencies` refuses a tenant of this size (422, by design: the view has a node limit). The bodies of
-`/ai/vendors` and `/ai/baselines` are 1.5 MB and 0.6 MB at 10,000 agents; they list up to 5,000 agents and are not paged.
+`/ai/vendors` and `/ai/baselines` were 1.5 MB and 0.6 MB at 10,000 agents. Both now return at most `limit` entries
+(default 200, up to 5,000) with totals: measured afterwards on the same tenant, `/ai/vendors` 59 KiB in 77 ms and
+`/ai/baselines` 173 KiB in 202 ms (619 agents had a record in the window that day). The provider comparison reads at
+most 5,000 agents and 2,000 reported pairs; it used to stop there without saying so, and now answers `complete: null`
+with `read_limits` when a cap was reached, as it is for this tenant. It is still not paged: beyond 5,000 agents the
+comparison is of the first 5,000 by name.
 
 ### Decisions from four clients at once, in the same database
 

@@ -1216,12 +1216,21 @@ function Rules() {
 
 const B_STATE: Record<string, string> = { above_usual_range: "Above usual range", within_usual_range: "Within usual range", insufficient_history: "Not enough history" };
 
+/** Says how many entries of a cut list are not shown; empty when the list is whole. */
+const more = (d: any, key: string) => d.totals[key] > d[key].length ? ` … and ${d.totals[key] - d[key].length} more not shown (${d.totals[key]} in all)` : "";
+
 function Baselines() {
-  const q = useFetch("/ai/baselines?days=14");
+  const [aboveOnly, setAboveOnly] = useState(false);
+  const q = useFetch(`/ai/baselines?days=14${aboveOnly ? "&above_only=true" : ""}`);
   return (
     <Async q={q}>{(d) => (
       <>
         <div className="banner" role="note">{d.note}</div>
+        <p data-testid="baseline-totals">
+          {d.agents_total} agent(s) have a record in the window; {d.agents_above_usual_range} with a count above its usual range on this day.{" "}
+          {d.complete ? "" : `The first ${d.shown_limit} by name are shown. `}
+          <label><input type="checkbox" checked={aboveOnly} onChange={(e) => setAboveOnly(e.target.checked)} /> Only those above their usual range</label>
+        </p>
         <p className="muted small">{d.method} Day: {d.day}{d.partial_day ? " (not over yet)" : ""}. At least {d.min_history_days} earlier days are needed.</p>
         {d.agents.length === 0 ? <p className="state">No agent has a decision or a usage record in the last {d.window_days} days.</p> : d.agents.map((a: any) => (
           <div className="card" key={a.agent_ref} data-testid={`baseline-${a.agent_ref}`}>
@@ -1312,11 +1321,13 @@ function DataSecurity() {
       <Async q={ven}>{(d) => (
         <div data-testid="ai-vendors">
           <div className="banner warn" role="note">{d.note}</div>
+          {d.complete === null && <div className="banner warn" role="note">This tenant has more records than this comparison reads
+            ({d.read_limits.agents} agents, {d.read_limits.reported_pairs} reported agent and provider pairs). The lists below are of what was read and are not complete.</div>}
           <KV items={[
-            ["Approved deployments", d.approved_deployments.map((a: any) => `${a.external_id} (${a.model_provider ?? "no provider registered"})`).join(", ") || "None"],
-            ["Reported and matching", d.observed_matching.map((o: any) => `${o.agent_ref}: ${o.provider}, ${o.events} event(s)`).join("; ") || "None reported"],
-            ["Reported and not matching", d.suspected.map((o: any) => `${o.agent_ref}: ${o.provider} (${o.match.replace(/_/g, " ")})`).join("; ") || "None reported"],
-            ["Approved but not reported on", d.missing_coverage.map((m: any) => m.agent_ref).join(", ") || "None"],
+            ["Approved deployments", d.approved_deployments.map((a: any) => `${a.external_id} (${a.model_provider ?? "no provider registered"})`).join(", ") + more(d, "approved_deployments") || "None"],
+            ["Reported and matching", d.observed_matching.map((o: any) => `${o.agent_ref}: ${o.provider}, ${o.events} event(s)`).join("; ") + more(d, "observed_matching") || "None reported"],
+            ["Reported and not matching", d.suspected.map((o: any) => `${o.agent_ref}: ${o.provider} (${o.match.replace(/_/g, " ")})`).join("; ") + more(d, "suspected") || "None reported"],
+            ["Approved but not reported on", d.missing_coverage.map((m: any) => m.agent_ref).join(", ") + more(d, "missing_coverage") || "None"],
           ]} />
         </div>
       )}</Async>

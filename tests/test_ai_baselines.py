@@ -51,5 +51,12 @@ def test_an_agent_is_compared_with_its_own_earlier_days_and_a_new_one_gets_no_ve
     assert out["partial_day"] is True and "not an alert" in out["note"] and out["baseline_version"] == B.BASELINE_VERSION
     with tenant_a.conn() as c:
         assert {t: scalar(c, f"SELECT count(*) FROM {t}") for t in before} == before                                       # noqa: S608
+    # Totals are of every assessed agent; a cut answer says so, and the filter keeps only agents with a count above its range.
+    assert (out["agents_total"], out["agents_above_usual_range"], out["complete"]) == (2, 1, True)
+    cut = tenant_a.get("/ai/baselines", params={"limit": 1}).json()
+    assert [a["agent_ref"] for a in cut["agents"]] == ["newcomer"] and cut["agents_total"] == 2 and cut["complete"] is False
+    only = tenant_a.get("/ai/baselines", params={"above_only": "true", "limit": 1}).json()
+    assert [a["agent_ref"] for a in only["agents"]] == ["steady"] and only["complete"] is True and only["above_only"] is True
+    assert tenant_a.get("/ai/baselines", params={"limit": 0}).status_code == 422
     assert tenant_b.get("/ai/baselines").json()["agents"] == []
     assert tenant_a.get("/ai/baselines", params={"days": 365}).status_code == 422

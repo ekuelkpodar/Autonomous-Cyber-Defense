@@ -187,9 +187,11 @@ def component_approval(component_id: str, body: ComponentApproval, ctx: Ctx = De
 
 
 @router.get("/ai/vendors")
-def vendor_view(ctx: Ctx = Depends(get_ctx, scope="function"), hours: int = Query(168, ge=1, le=720)):
+def vendor_view(ctx: Ctx = Depends(get_ctx, scope="function"), hours: int = Query(168, ge=1, le=720),
+                limit: int = Query(supply.VENDOR_SHOWN, ge=1, le=supply.VENDOR_AGENTS)):
+    """Approved deployments against what collectors reported. Each list holds at most ``limit`` entries; ``totals`` says how many there are."""
     ctx.require("tenant.read")
-    return plain(supply.vendors(ctx.conn, hours))
+    return plain(supply.vendors(ctx.conn, hours, limit=limit))
 
 
 @router.post("/ai/cloud/exports", status_code=201)

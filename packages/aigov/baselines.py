@@ -59,7 +59,12 @@ def assess(history: list[float], value: float) -> dict[str, Any]:
             "spread": round(spread, 2), "upper": round(upper, 2), "history_days": len(history), "flat_history": mad == 0}
 
 
-def view(conn: Connection, days: int = 14, day: date | None = None, now: datetime | None = None) -> dict[str, Any]:
+AGENTS_SHOWN = 200       # agents in one answer unless the caller asks for more
+AGENTS_MAX = 5_000
+
+
+def view(conn: Connection, days: int = 14, day: date | None = None, now: datetime | None = None, limit: int = AGENTS_SHOWN,
+         above_only: bool = False) -> dict[str, Any]:
     """Each agent's counts on ``day`` (default: today, UTC) against its own earlier days in the window."""
     now = now or datetime.now(UTC)
     day = day or now.date()
@@ -90,8 +95,14 @@ def view(conn: Connection, days: int = 14, day: date | None = None, now: datetim
             out = assess(hist, float(series[agent].get(day, {}).get(m, 0)))
             metrics.append({"metric": m, "label": label, **out, "history": hist, "contributing": why.get(agent, {}).get(m, [])[:5]})
         agents.append({"agent_ref": agent, "first_seen": since if agent in first else None, "metrics": metrics})
+    # Every agent with a record is assessed; the answer holds the first ``limit`` by name, or only those with a count above
+    # its usual range when asked. The totals are of all assessed agents, so a cut list is never read as the whole.
+    above = [a for a in agents if any(m["state"] == "above_usual_range" for m in a["metrics"])]
+    chosen = above if above_only else agents
+    limit = max(1, min(limit, AGENTS_MAX))
     return {"baseline_version": BASELINE_VERSION, "day": day, "partial_day": day == now.date(), "window_days": days,
-            "min_history_days": MIN_HISTORY_DAYS, "agents": agents,
+            "min_history_days": MIN_HISTORY_DAYS, "agents": chosen[:limit], "agents_total": len(agents), "agents_above_usual_range": len(above),
+            "above_only": above_only, "shown_limit": limit, "complete": len(chosen) <= limit,
             "method": f"Usual range = median of the earlier days + {SPREADS:g} x max(1.4826 x median absolute deviation, 1, 10% of the median).",
             "note": "Read-only. Above the usual range means: look. It is not an alert, a risk score or evidence of misuse. "
                     "Weekday and seasonal patterns are not modelled; an agent is compared only with itself. Days are UTC."}

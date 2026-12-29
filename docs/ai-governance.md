@@ -868,3 +868,13 @@ reviewed. "Reviewed" means that a person's review of the plan as it stands is on
 that was only simulated is "not reviewed". The document has no field for a token, an endpoint, a command or a
 credential, not even an empty one, is sent nowhere, and leaves the plan untouched. A review recorded here is a review
 of the proposal and its simulation only.
+
+### Bounded answers of the provider comparison and the baselines
+
+`GET /ai/vendors` and `GET /ai/baselines` take `limit` (default 200, at most 5,000). Each list of the provider
+comparison holds at most that many entries and `totals` gives the number in each; `complete` is `false` when a list
+was cut and `null` when the read itself stopped at its cap (5,000 agents, 2,000 reported agent and provider pairs),
+in which case the lists are of what was read and an agent beyond the cap can look unreported. The baselines assess
+every agent with a record in the window and return the first `limit` by name, with `agents_total` and
+`agents_above_usual_range`; `above_only=true` returns only agents with a count above its usual range. A count above
+its range remains a prompt to look, not an alert.

@@ -245,10 +245,12 @@ def rule_evaluate(ctx: Ctx = Depends(get_ctx, scope="function"), hours: int = Qu
 
 
 @router.get("/ai/baselines")
-def baseline_view(ctx: Ctx = Depends(get_ctx, scope="function"), days: int = Query(14, ge=7, le=30)):
-    """Each agent's daily counts against its own earlier days. Read-only; a prompt to look, not an alert."""
+def baseline_view(ctx: Ctx = Depends(get_ctx, scope="function"), days: int = Query(14, ge=7, le=30),
+                  limit: int = Query(baselines.AGENTS_SHOWN, ge=1, le=baselines.AGENTS_MAX), above_only: bool = False):
+    """Each agent's daily counts against its own earlier days. Read-only; a prompt to look, not an alert. At most
+    ``limit`` agents are returned, by name; ``above_only`` keeps those with a count above its usual range."""
     ctx.require("tenant.read")
-    return plain(baselines.view(ctx.conn, days))
+    return plain(baselines.view(ctx.conn, days, limit=limit, above_only=above_only))
 
 
 @router.get("/ai/alerts/{alert_id}/related")

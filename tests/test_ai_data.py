@@ -232,6 +232,15 @@ def test_vendor_view_keeps_approved_observed_suspected_and_unreported_apart_and_
     assert [(o["agent_ref"], o["provider"]) for o in v["observed_matching"]] == [("dispatch-assistant", provider)]
     assert sorted((s["agent_ref"], s["match"]) for s in v["suspected"]) == [("dispatch-assistant", "provider_differs"), ("unlisted-workload", "workload_not_in_inventory")]
     assert v["missing_coverage"] == [] and "not a discovery of all AI use" in v["note"]
+    assert v["totals"] == {"approved_deployments": 1, "observed_matching": 1, "suspected": 2, "missing_coverage": 0} and v["complete"] is True
+    # A cut list says so and keeps its total; a read that stopped at its cap is not complete, whatever fits in the answer.
+    cut = tenant_a.get("/ai/vendors", params={"limit": 1}).json()
+    assert len(cut["suspected"]) == 1 and cut["totals"]["suspected"] == 2 and cut["complete"] is False and cut["shown_limit"] == 1
+    assert tenant_a.get("/ai/vendors", params={"limit": 0}).status_code == 422
+    with tenant_a.conn() as c, pytest.MonkeyPatch.context() as mp:
+        mp.setattr(supply, "VENDOR_REPORTED", 1)
+        capped = supply.vendors(c)
+    assert capped["complete"] is None and capped["read_limits"]["reported_pairs_reached"] is True and capped["read_limits"]["agents_reached"] is False
     assert [f["dedup_key"] for f in res["AI-12"]["findings"]] == ["AI-12:dispatch-assistant:other-provider"]
     assert len(res["AI-12"]["insufficient"]) == 1 and res["AI-12"]["findings"][0]["confidence"] == "low"
     f8 = res["AI-08"]

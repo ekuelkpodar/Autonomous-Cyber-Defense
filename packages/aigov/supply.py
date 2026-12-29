@@ -111,17 +111,25 @@ def view(conn: Connection, now: datetime | None = None) -> dict[str, Any]:
                     "An approval covers one version and one digest only."}
 
 
-def vendors(conn: Connection, hours: int = 168, now: datetime | None = None) -> dict[str, Any]:
+VENDOR_AGENTS = 5_000       # agents read for the comparison
+VENDOR_REPORTED = 2_000     # (agent, provider) pairs read from the window
+VENDOR_SHOWN = 200          # entries of each list in one answer unless the caller asks for more
+
+
+def vendors(conn: Connection, hours: int = 168, now: datetime | None = None, limit: int = VENDOR_SHOWN) -> dict[str, Any]:
     """Approved inventory against what collectors reported. Four lists that are never merged: approved deployments,
     observed usage that matches one, usage that does not match, and deployments nobody reported on."""
     now = now or datetime.now(UTC)
     start = now - timedelta(hours=min(max(1, hours), 24 * 30))
+    # One more row than the cap is read, so that a cut is known and said instead of being a silent end of the list.
     agents = rows(conn, """SELECT external_id, model_provider, model_name, status, approval_state, last_seen_at FROM ai_agents
-                           ORDER BY external_id LIMIT 5000""")
+                           ORDER BY external_id LIMIT :n""", n=VENDOR_AGENTS + 1)
+    agents_cut, agents = len(agents) > VENDOR_AGENTS, agents[:VENDOR_AGENTS]
     reg = {a["external_id"]: a for a in agents}
     seen = rows(conn, """SELECT agent_ref, body->>'provider_ref' AS provider, count(*) AS events, max(occurred_at) AS last_at FROM ai_events
-                         WHERE occurred_at >= :a AND occurred_at < :b AND body ? 'provider_ref' GROUP BY 1, 2 ORDER BY 1, 2 LIMIT 2000""",
-                a=start, b=now)
+                         WHERE occurred_at >= :a AND occurred_at < :b AND body ? 'provider_ref' GROUP BY 1, 2 ORDER BY 1, 2 LIMIT :n""",
+                a=start, b=now, n=VENDOR_REPORTED + 1)
+    seen_cut, seen = len(seen) > VENDOR_REPORTED, seen[:VENDOR_REPORTED]
     observed, suspected = [], []
     for s in seen:
         a = reg.get(s["agent_ref"])
@@ -136,8 +144,16 @@ def vendors(conn: Connection, hours: int = 168, now: datetime | None = None) -> 
             observed.append({**s, "match": "exact_name"})
     reported = {s["agent_ref"] for s in seen}
     approved = [a for a in agents if a["status"] == "active" and a["approval_state"] == "approved"]
-    return {"window": {"from": start, "to": now}, "approved_deployments": approved, "observed_matching": observed, "suspected": suspected,
-            "missing_coverage": [{"agent_ref": a["external_id"], "text": "No collector reported provider usage for this agent in the window."}
-                                 for a in approved if a["external_id"] not in reported],
+    missing = [{"agent_ref": a["external_id"], "text": "No collector reported provider usage for this agent in the window."}
+               for a in approved if a["external_id"] not in reported]
+    lists = {"approved_deployments": approved, "observed_matching": observed, "suspected": suspected, "missing_coverage": missing}
+    limit = max(1, min(limit, VENDOR_AGENTS))
+    return {"window": {"from": start, "to": now}, **{k: v[:limit] for k, v in lists.items()},
+            # How many entries each list has, so a cut list is never read as the whole. With a read cut short, the
+            # totals are of what was read and the comparison is not complete: an agent beyond the cut can look unreported.
+            "totals": {k: len(v) for k, v in lists.items()}, "shown_limit": limit,
+            "complete": None if agents_cut or seen_cut else all(len(v) <= limit for v in lists.values()),
+            "read_limits": {"agents": VENDOR_AGENTS, "agents_reached": agents_cut,
+                            "reported_pairs": VENDOR_REPORTED, "reported_pairs_reached": seen_cut},
             "note": "Only what configured collectors reported. A provider or tool nobody reports on does not appear here: "
                     "this is not a discovery of all AI use. A match is by exact provider name only."}

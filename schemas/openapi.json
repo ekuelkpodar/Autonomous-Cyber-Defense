@@ -4156,7 +4156,7 @@
   },
   "/api/v1/ai/baselines": {
    "get": {
-    "description": "Each agent's daily counts against its own earlier days. Read-only; a prompt to look, not an alert.",
+    "description": "Each agent's daily counts against its own earlier days. Read-only; a prompt to look, not an alert. At most\n``limit`` agents are returned, by name; ``above_only`` keeps those with a count above its usual range.",
     "operationId": "baseline_view_api_v1_ai_baselines_get",
     "parameters": [
      {
@@ -4169,6 +4169,28 @@
        "minimum": 7,
        "title": "Days",
        "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 200,
+       "maximum": 5000,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "above_only",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Above Only",
+       "type": "boolean"
       }
      }
     ],
@@ -7668,6 +7690,7 @@
   },
   "/api/v1/ai/vendors": {
    "get": {
+    "description": "Approved deployments against what collectors reported. Each list holds at most ``limit`` entries; ``totals`` says how many there are.",
     "operationId": "vendor_view_api_v1_ai_vendors_get",
     "parameters": [
      {
@@ -7679,6 +7702,18 @@
        "maximum": 720,
        "minimum": 1,
        "title": "Hours",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 200,
+       "maximum": 5000,
+       "minimum": 1,
+       "title": "Limit",
        "type": "integer"
       }
      }
