@@ -290,4 +290,4 @@ def coverage(conn: Connection | None = None, reviews: dict[tuple[str, str, str],
             "tenant_records_received": received, "autonomy_levels": AUTONOMY,
             "note": "An internal taxonomy of the maintainers, not a published framework. Each state is derived from the named controls and their "
                     "tests on synthetic records. There is no single coverage figure: read each dimension against its denominator of "
-                    f"{len(cats)}. Nothing is independently validated or approved for operation. Owner and residual risk are not recorded."}
+                    f"{len(cats)}. Nothing is independently validated or approved for operation. An owner and a residual-risk rating exist only where a person of the tenant recorded one; the platform assesses neither."}

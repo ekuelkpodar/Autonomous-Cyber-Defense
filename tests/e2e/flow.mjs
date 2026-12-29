@@ -818,6 +818,25 @@ try {
   if (process.env.E2E_A11Y_REPORT) fs.writeFileSync(process.env.E2E_A11Y_REPORT, JSON.stringify(a11y, null, 1));
   assert.deepEqual(a11y.map((x) => `${x.where}: ${x.rule} (${x.nodes.length})`), []);
 
+  step("AI activity: an approver records the organisation's statement about a risk category");
+  await signIn(cfg.f, "approver");
+  await nav("AI activity");
+  await page.getByRole("tab", { name: "Governance" }).click();
+  await page.getByRole("tab", { name: "Risk coverage" }).click();
+  await page.getByTestId("domain-coverage").locator("select").first().selectOption("D07");
+  await page.getByTestId("domain-coverage").getByRole("cell", { name: /27 Unauthorized tool usage/ }).click();
+  const detail = page.getByTestId("coverage-detail");
+  await detail.getByText("Not recorded").waitFor();
+  const stmt = page.getByTestId("category-statement");
+  await stmt.getByLabel("Category owner").fill("Platform security team");
+  await stmt.getByLabel("Residual risk").selectOption("medium");
+  await stmt.getByLabel("Reason for the statement").fill("Two agents still call a tool directly.");
+  await stmt.getByRole("button", { name: "Record statement" }).click();
+  await stmt.getByText("Statement recorded.").waitFor();
+  await detail.getByText(/Platform security team \(stated by approver@/).waitFor();
+  await detail.getByText(/Medium: Two agents still call a tool directly\. \(one person's statement\)/).waitFor();
+  await shot("ai-category-statement");
+
   assert.deepEqual(errors, []);
   console.log("E2E PASSED");
 } catch (e) {

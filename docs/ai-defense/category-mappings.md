@@ -40,4 +40,4 @@ stated it and when.
 
 It is one person's statement. It is not an assessment by the platform, it changes none of the derived states or
 counts (a test compares them before and after), "not applicable" hides nothing, and no rule, decision or score reads
-it. There is no form for it in the console yet: the console shows a recorded statement, and recording one is an API call.
+it. Console: the category's detail shows the newest statement, and approvers and tenant administrators get a form below it.

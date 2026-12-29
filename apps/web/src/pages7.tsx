@@ -872,6 +872,38 @@ const COVERAGE_COLS: [string, string][] = [["telemetry", "Records"], ["detection
   ["recovery", "Recovery"], ["mapping", "Framework links"]];
 
 /** The internal AI risk taxonomy: 80 categories, each dimension derived from named, tested controls. No single figure. */
+/** Record the tenant's own statement about one category. Shown to the roles that may record one. */
+function CategoryStatement({ me, category, q }: { me: Me; category: any; q: any }) {
+  const act = useAction();
+  const now = q.data?.items?.[category.id];
+  const [owner, setOwner] = useState("");
+  const [risk, setRisk] = useState("not_assessed");
+  const [na, setNa] = useState(false);
+  const [reason, setReason] = useState("");
+  if (!["approver", "tenant_admin"].includes(me.user.role)) return null;
+  const save = () => act.run(async () => {
+    await api("/ai/coverage/statements", { method: "POST", body: { category_id: category.id, owner: owner.trim() || null, residual_risk: na ? "not_assessed" : risk, not_applicable: na, reason } });
+    q.reload(); setReason("");
+    return "Statement recorded. It is your statement; the platform's states above are unchanged.";
+  });
+  return (
+    <div data-testid="category-statement" className="form">
+      <h4>{now ? "Record a newer statement" : "Record your organisation's statement"}</h4>
+      <p className="muted small">An owner, how you rate what remains, or that this category does not apply here, with your reason. It is one person's statement:
+        it changes none of the states above and nothing in detection or decisions reads it. Earlier statements are kept.</p>
+      <label>Owner{" "}<input value={owner} onChange={(e) => setOwner(e.target.value)} maxLength={200} aria-label="Category owner" /></label>{" "}
+      <label>What remains{" "}
+        <select value={risk} onChange={(e) => setRisk(e.target.value)} disabled={na} aria-label="Residual risk">
+          <option value="not_assessed">Not assessed</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
+        </select></label>{" "}
+      <label><input type="checkbox" checked={na} onChange={(e) => setNa(e.target.checked)} /> Does not apply to us</label>{" "}
+      <label>Reason{" "}<input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} size={50} aria-label="Reason for the statement" /></label>{" "}
+      <button className="btn" disabled={act.busy || reason.trim().length < 10} onClick={save}>Record statement</button>
+      {act.status}
+    </div>
+  );
+}
+
 /** The tenant's own mappings for one category: state, who, and a form to state or review one. */
 function CategoryMappings({ me, category, q }: { me: Me; category: any; q: any }) {
   const act = useAction();
@@ -971,6 +1003,7 @@ function DomainCoverage({ me }: { me: Me }) {
               { h: "Evidence", r: (x: any) => x.evidence.join(", ") },
               { h: "Limit", r: (x: any) => x.limitation },
             ]} />}
+            <CategoryStatement me={me} category={c} q={said} />
             <CategoryMappings me={me} category={c} q={maps} />
             {c.framework_references.length > 0 && <p className="muted small">Framework links, through its rules: {c.framework_references.map((f: any) => `${f.item} (${f.framework}, rule ${f.rule}, ${f.status === "proposed" ? "proposed, not reviewed" : f.status})`).join("; ")}.</p>}
           </section>))}
