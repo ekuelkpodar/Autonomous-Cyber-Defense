@@ -417,6 +417,87 @@
     "title": "AlertPatch",
     "type": "object"
    },
+   "CategoryMappingIn": {
+    "additionalProperties": false,
+    "properties": {
+     "category_id": {
+      "pattern": "^AIS-[0-9]{2}$",
+      "title": "Category Id",
+      "type": "string"
+     },
+     "framework": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Framework",
+      "type": "string"
+     },
+     "item": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Item",
+      "type": "string"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 10,
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "category_id",
+     "framework",
+     "item",
+     "reason"
+    ],
+    "title": "CategoryMappingIn",
+    "type": "object"
+   },
+   "CategoryMappingReview": {
+    "additionalProperties": false,
+    "properties": {
+     "category_id": {
+      "pattern": "^AIS-[0-9]{2}$",
+      "title": "Category Id",
+      "type": "string"
+     },
+     "decision": {
+      "enum": [
+       "accepted",
+       "rejected"
+      ],
+      "title": "Decision",
+      "type": "string"
+     },
+     "framework": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Framework",
+      "type": "string"
+     },
+     "item": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Item",
+      "type": "string"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 10,
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "category_id",
+     "framework",
+     "item",
+     "reason",
+     "decision"
+    ],
+    "title": "CategoryMappingReview",
+    "type": "object"
+   },
    "CloudExportIn": {
     "additionalProperties": false,
     "description": "An operator-supplied cloud listing. ``exported_at`` is the operator's statement of when it was taken.",
@@ -4825,6 +4906,144 @@
     "summary": "Domain Coverage",
     "tags": [
      "ai-containment"
+    ]
+   }
+  },
+  "/api/v1/ai/coverage/mappings": {
+   "get": {
+    "description": "This tenant's own mappings from an AI risk category to a framework record: who proposed each, who reviewed it,\nand whether the list in use still holds the record. Opinions of two people; not evidence, conformance or coverage.",
+    "operationId": "category_mappings_api_v1_ai_coverage_mappings_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Category Mappings",
+    "tags": [
+     "ai-resilience"
+    ]
+   },
+   "post": {
+    "description": "State that a category relates to a listed framework record. It stands as proposed until another person reviews it.",
+    "operationId": "propose_category_mapping_api_v1_ai_coverage_mappings_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CategoryMappingIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Propose Category Mapping",
+    "tags": [
+     "ai-resilience"
+    ]
+   }
+  },
+  "/api/v1/ai/coverage/mappings/review": {
+   "post": {
+    "description": "Accept or reject a proposed mapping. The person who proposed it cannot.",
+    "operationId": "review_category_mapping_api_v1_ai_coverage_mappings_review_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CategoryMappingReview"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Review Category Mapping",
+    "tags": [
+     "ai-resilience"
+    ]
+   }
+  },
+  "/api/v1/ai/coverage/mappings/withdraw": {
+   "post": {
+    "description": "Withdraw a proposed or accepted mapping. The earlier rows stay.",
+    "operationId": "withdraw_category_mapping_api_v1_ai_coverage_mappings_withdraw_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CategoryMappingIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Withdraw Category Mapping",
+    "tags": [
+     "ai-resilience"
     ]
    }
   },

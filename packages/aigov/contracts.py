@@ -305,6 +305,17 @@ class LinkReviewIn(Strict):
     reason: Annotated[str, StringConstraints(min_length=10, max_length=500)]
 
 
+class CategoryMappingIn(Strict):
+    category_id: Annotated[str, StringConstraints(pattern=r"^AIS-[0-9]{2}$")]
+    framework: Annotated[str, StringConstraints(min_length=1, max_length=100)]
+    item: Annotated[str, StringConstraints(min_length=1, max_length=100)]
+    reason: Annotated[str, StringConstraints(min_length=10, max_length=500)]
+
+
+class CategoryMappingReview(CategoryMappingIn):
+    decision: Literal["accepted", "rejected"]
+
+
 class ComponentApproval(Strict):
     decision: Literal["approve", "revoke"]
     digest_sha256: Sha

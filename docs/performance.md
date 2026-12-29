@@ -616,6 +616,50 @@ and the wider AI graph. None of the AI routes is in this baseline.
   of 2026-12-20 was not reproduced with either on this machine. Event import throughput differed by a third between two runs an hour apart, so one run
   cannot rank it. No request is slower in a way two runs can establish.
 
+## AI records at 10,000 agents and 1,000,000 events (2026-12-29)
+
+`scripts/ai_scale_perf.py`, one run per tier on one machine (4 CPUs, PostgreSQL on the same host, a scratch database,
+SHADOW, one client, the application called in-process: no network hop, no TLS). Synthetic agents and events. A
+measurement, not a capacity statement.
+
+| | 1,000 agents, 100,000 events | 10,000 agents, 1,000,000 events |
+|---|---|---|
+| Inventory load (500 agents and 500 delegations per request) | 4.3 s | 43.5 s |
+| Event intake, batches of 2,000, one client | 3,638 events/s | 2,901 events/s |
+| Decision, allowed: p50 / p95 | 19.2 / 22.0 ms | 19.1 / 29.0 ms |
+| Decision, denied with an alert: p50 / p95 | 19.8 / 22.4 ms | 20.7 / 24.2 ms |
+| `GET /ai/assets?limit=50`: p50 | 15.2 ms | 23.4 ms |
+| `GET /ai/runs?limit=50`: p50 | 14.1 ms | 13.5 ms |
+| `GET /ai/decisions?outcome=DENY&limit=100`: p50 | 19.3 ms | 18.5 ms |
+| `GET /ai/coverage/domains`: p50 | 27.4 ms | 28.5 ms |
+| `GET /ai/containment`, `GET /ai/autonomy`: p50 | 11.6, 9.2 ms | 9.2, 8.4 ms |
+| Export of one day (median of 3) | 1.2 s | 4.7 s |
+| `GET /ai/overview`: p50 / p95, as first measured | 176.5 / 210.3 ms | **1,141 / 2,244 ms** |
+| `GET /ai/overview`: p50 / p95, after the change below | 19.3 / 45.7 ms | 44.1 / 69.1 ms |
+
+What the run found and what was changed:
+
+- **The overview grew with the number of events.** Collector coverage grouped every stored AI event by source on each
+  request. It now steps through the sources by index, reads each source's last event and last heartbeat from an index,
+  and takes the counts and the longest delay from the newest 5,000 events of each source (migration 0043,
+  `service.SOURCE_WINDOW`). A source with more than that shows "5,000 or more (newest counted)", and the answer states
+  the window. The figure the console showed as "Events" is therefore no longer a total for a busy source.
+- **A first form of the change was slower than it needed to be**: one joined statement was priced high enough by the
+  planner to be compiled (JIT), which cost about 200 ms on a 20 ms query. It is one small statement per source now.
+- **Right after a tenant's first large load** into a table that already held other large tenants, the same read took
+  about 200 ms until the table's statistics were refreshed: the planner took the new tenant for nearly empty. The
+  table's statistics are now refreshed after 2% of its rows changed instead of 10% (same migration). This is a property
+  of every tenant-scoped query on a shared table, not only this one; the other tables were not changed.
+- **The two new indexes did not lower the intake rate** in a second run of the smaller tier (4,723 events/s against
+  3,638 before; the difference is run-to-run variation, not a gain).
+- **An export of one day is cut at its row limit** at both sizes (events and runs; at the larger size also agents,
+  delegations and their history). The bundle says so in `scope.json`; a complete copy of a busy day needs a shorter
+  window or several exports. Not changed.
+- Decisions did not slow down with the inventory or the event count.
+
+Not measured: several clients at once at this size, the worker's graph projection of 10,000 agents, the RDF view,
+rule evaluation over the larger event set, and anything on separate hosts.
+
 ## What this does not show
 
 - A realistic deployment: clients on other machines, several tenants competing, longer runs, or
@@ -626,6 +670,14 @@ and the wider AI graph. None of the AI routes is in this baseline.
 - The full NVD. Matching was measured with 3 synthetic advisories; the product index should keep it
   proportional to the number of matching products, but that was not measured with a large advisory set.
 - Disk-bound behaviour: the dataset fits in memory.
+
+## Reproduce the AI scale run
+
+```
+createdb acip_scale   # a scratch database owned by the owner role
+ACIP_DATABASE_URL=... ACIP_DATABASE_ADMIN_URL=... alembic upgrade head
+ACIP_DATABASE_URL=... ACIP_DATABASE_ADMIN_URL=... python scripts/ai_scale_perf.py --tiers 1000:100000,10000:1000000
+```
 
 ## Reproduce
 

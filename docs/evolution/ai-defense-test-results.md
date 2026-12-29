@@ -4,6 +4,7 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
+| 2026-12-29 | T1.6 (category mappings), T9.2 part (scale run, bounded collector coverage) | 557 passed, 0 failed | 128 passed (429 deselected) | passed | 3 new tests in `tests/test_ai_mappings.py`, 1 in `tests/test_ai_governance.py`; measured numbers in `docs/performance.md` |
 | 2026-12-29 | T3.1 part (rate per delegation) | 553 passed, 0 failed | 128 passed (425 deselected) | passed | 2 new tests in `tests/test_ai_governance.py`, one with six concurrent requests |
 | 2026-12-29 | T6.4, T9.1 part (autonomy table, property tests) | 551 passed, 0 failed | 127 passed (424 deselected) | passed | 8 new tests in `tests/test_ai_autonomy.py`, five with generated inputs |
 | 2026-12-29 | T6.3 part 1 (suspend a delegation) | 544 passed, 0 failed | 120 passed (424 deselected) | passed | 1 new test in `tests/test_ai_containment.py`; browser run proposes and withdraws a suspension |

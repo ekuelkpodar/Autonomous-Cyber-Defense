@@ -4,8 +4,8 @@ What is not built, so that nothing reads as done. Section numbers are the direct
 
 - Section 6 (frameworks): ATLAS versions are stored from operator files with quarantine, history and comparison.
   Not built: the newer ATLAS data layout and STIX; D3FEND and ATT&CK version history (they stay bundled subsets);
-  case studies; a second-person step for putting a version in use; a mapping registry from a risk category to a
-  framework record with provenance and review (links exist only from rules).
+  case studies; a second-person step for putting a version in use. A tenant can state and review its own
+  category-to-framework mappings; they cannot name ATT&CK or D3FEND records and are not in the export bundle.
 - Section 7 (inventory): no record kind for datasets, pipelines, inference endpoints, GPUs, sessions, goals, vector
   indexes. An agent is linked to an asset, not directly to a business service.
 - Sections 8 and 9 (registry, coverage): the registry and the coverage read exist. Not built: stored promotions with
@@ -24,13 +24,15 @@ What is not built, so that nothing reads as done. Section numbers are the direct
   state list for incidents in general (triaged, reopen), a response stage for anything else.
 - Section 24 (actions): two of the named actions exist (pause an agent, suspend a delegation). Not built: disable demo
   tool, quarantine document, quarantine memory revision, spending limit, circuit breaker, restore memory revision,
-  restore vector index, route to manual review.
+  restore vector index, route to manual review. Quarantining a document or a memory revision needs an owner decision
+  first: the autonomy table allows a containment only on a stored policy denial, and neither has one. A document can be
+  revoked and a memory entry rolled back by a person today, outside the containment record.
 - Section 25 (autonomy): the table exists and containment asks it. Evidence kinds other than a policy denial have no
   proposal path, so the lower rows are stated, not exercised by a workflow.
 - Section 25/AEGIS-T2A: no adapter. The existing inert proposal export (0.2) is unchanged; interoperability is
   unverified because the other repository was not read.
 - Section 26 (specialists): the existing read-only specialists only; most of the 40 named roles do not exist.
 - Section 32 (tests): property tests cover the autonomy table and the decision. Tenant isolation, audit and
-  idempotency are example tests, not generated. No benchmark at 10,000 agents or 1,000,000 events was run.
+  idempotency are example tests, not generated. One measured run at 10,000 agents and 1,000,000 events exists (one client, one machine; `docs/performance.md`); several clients, the graph projection and rule evaluation at that size were not measured.
 - Section 34 (documentation): `docs/ai-defense/` holds a page only for what works: containment, autonomy, taxonomy,
   framework versions, limitations.

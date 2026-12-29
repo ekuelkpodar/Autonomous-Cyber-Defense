@@ -648,3 +648,28 @@ def test_concurrent_requests_at_a_stated_rate_let_exactly_that_many_through(tena
     assert sorted(results) == ["ALLOW:within_delegation"] * 2 + ["DENY:rate_limit_exceeded"] * 4
     with tenant_a.conn() as c:
         assert scalar(c, "SELECT count(*) FROM ai_fixture_effects WHERE request_id LIKE 'rate-race-%'") == 2
+
+
+def test_collector_figures_are_bounded_per_source_and_say_when_the_window_is_reached(tenant_a, monkeypatch):
+    seed(tenant_a)
+    now = datetime.now(UTC)
+
+    def ev(source, i, kind="tool.requested", minutes=0):
+        return {"schema_version": "ai.event.v1", "event_id": f"w-{source}-{i}", "source_id": source, "event_type": kind,
+                "occurred_at": (now - timedelta(minutes=minutes, seconds=60 - i)).isoformat(), "trace_id": "w-trace", "run_id": "w-run",
+                "agent_ref": "dispatch-assistant"}
+    batch = [ev("window-a", 0, "sensor.heartbeat", minutes=3)] + [ev("window-a", i) for i in range(1, 6)] + [ev("window-b", i) for i in range(2)]
+    with tenant_a.conn() as c:
+        assert service.import_events(c, tenant_a.id, tenant_a.users["analyst"], batch)["accepted"] == 8
+        whole = {s["source_id"]: s for s in service.coverage(c, now)["sources"]}
+        assert (whole["window-a"]["events"], whole["window-a"]["events_window_reached"], whole["window-b"]["events"]) == (6, False, 2)
+        assert whole["window-a"]["state"] == "reporting" and whole["window-b"]["state"] == "no_heartbeat"
+        monkeypatch.setattr(service, "SOURCE_WINDOW", 3)
+        cut = service.coverage(c, now)
+        a, b = (next(s for s in cut["sources"] if s["source_id"] == k) for k in ("window-a", "window-b"))
+        assert (a["events"], a["events_window_reached"]) == (3, True) and (b["events"], b["events_window_reached"]) == (2, False)
+        # What is not a count is still of all stored events: the heartbeat lies outside the newest three and is found.
+        assert a["last_heartbeat_at"] == whole["window-a"]["last_heartbeat_at"] and a["last_event_at"] == whole["window-a"]["last_event_at"]
+        assert a["state"] == "reporting" and cut["source_window"] == 3 and "newest 3 events" in cut["source_window_means"]
+        assert [s["source_id"] for s in cut["sources"]] == sorted(s["source_id"] for s in cut["sources"])           # every source, in order
+        assert {"window-a", "window-b", "demo-collector"} <= {s["source_id"] for s in cut["sources"]}

@@ -688,15 +688,39 @@ def _gaps(run: dict[str, Any], events: list[dict[str, Any]], decisions: list[dic
     return gaps
 
 
+SOURCE_WINDOW = 5_000      # newest events of one source that its counts and its longest delay are taken from
+MAX_SOURCES = 200          # collectors listed
+
+
 def coverage(conn: Connection, now: datetime | None = None) -> dict[str, Any]:
     """Which collectors report, how fresh they are, and what cannot be said because of that."""
     now = now or datetime.now(UTC)
-    sources = rows(conn, """SELECT source_id, count(*) AS events, count(batch_id) AS signed_events, max(occurred_at) AS last_event_at,
-                              max(occurred_at) FILTER (WHERE event_type = 'sensor.heartbeat') AS last_heartbeat_at,
-                              max(ingested_at) AS last_ingested_at,
-                              max(EXTRACT(EPOCH FROM (ingested_at - occurred_at))) AS max_lag_seconds
-                            FROM ai_events GROUP BY source_id ORDER BY source_id LIMIT 200""")
+    # Bounded: the sources are stepped through an index, the last event and last heartbeat of each are read from an
+    # index, and the counts and the delay cover the newest SOURCE_WINDOW events of each source (by event time). A
+    # whole-table aggregate here took over a second at a million events. One small statement per source (at most
+    # MAX_SOURCES) rather than one large one: the planner priced the joined form high enough to compile it, which
+    # cost more than running it.
+    names = rows(conn, """
+        WITH RECURSIVE s AS (
+          (SELECT source_id FROM ai_events ORDER BY source_id LIMIT 1)
+          UNION ALL
+          SELECT (SELECT e.source_id FROM ai_events e WHERE e.source_id > s.source_id ORDER BY e.source_id LIMIT 1) FROM s
+          WHERE s.source_id IS NOT NULL)
+        SELECT source_id FROM s WHERE source_id IS NOT NULL ORDER BY source_id LIMIT :n""", n=MAX_SOURCES)
+    sources = [one(conn, """
+        SELECT CAST(:s AS text) AS source_id, w.events, w.signed_events, w.last_event_at,
+               (SELECT e.occurred_at FROM ai_events e WHERE e.source_id = :s AND e.event_type = 'sensor.heartbeat'
+                ORDER BY e.occurred_at DESC LIMIT 1) AS last_heartbeat_at, w.last_ingested_at, w.max_lag_seconds
+        FROM (SELECT count(*) AS events, count(batch_id) AS signed_events, max(occurred_at) AS last_event_at, max(ingested_at) AS last_ingested_at,
+                     max(EXTRACT(EPOCH FROM (ingested_at - occurred_at))) AS max_lag_seconds
+              FROM (SELECT e.batch_id, e.ingested_at, e.occurred_at FROM ai_events e WHERE e.source_id = :s
+                    ORDER BY e.occurred_at DESC LIMIT :w1) x) w""", s=n["source_id"], w1=SOURCE_WINDOW + 1) for n in names]
     for s in sources:
+        # More than the window: the counts are of the newest SOURCE_WINDOW events, and say so.
+        s["events_window_reached"] = s["events"] > SOURCE_WINDOW
+        if s["events_window_reached"]:
+            s["events"] = SOURCE_WINDOW
+            s["signed_events"] = min(s["signed_events"], SOURCE_WINDOW)
         hb = s["last_heartbeat_at"]
         s["state"] = "no_heartbeat" if hb is None else "stale" if now - hb > HEARTBEAT_STALE else "reporting"
         s["max_lag_seconds"] = round(float(s["max_lag_seconds"]), 1) if s["max_lag_seconds"] is not None else None
@@ -704,6 +728,8 @@ def coverage(conn: Connection, now: datetime | None = None) -> dict[str, Any]:
     return {"sources": sources, "agents_in_inventory": agents.get("total", 0), "agents_with_events": agents.get("seen", 0),
             "quarantined_ai_events": scalar(conn, "SELECT count(*) FROM quarantine WHERE kind IN ('invalid_ai_event','conflicting_ai_event') "
                                                   "AND NOT resolved"),
-            "heartbeat_stale_after_minutes": int(HEARTBEAT_STALE.total_seconds() // 60),
+            "heartbeat_stale_after_minutes": int(HEARTBEAT_STALE.total_seconds() // 60), "source_window": SOURCE_WINDOW,
+            "source_window_means": f"Counts and the longest delay cover the newest {SOURCE_WINDOW} events of each source, by event time. "
+                                   "The last event and the last heartbeat are of all stored events.",
             "note": "Coverage is what the configured collectors sent. An agent or tool that sends nothing here is not seen, "
                     "and a quiet source is a gap, not a clean result."}

@@ -10,9 +10,10 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime
 
 from apps.api.deps import ApiError, Ctx, get_ctx, paginate
-from packages.aigov import frameworks, fwversions, integrations, overview, sectors, service, specialists, whatif
-from packages.aigov.contracts import LinkReviewIn, SnapshotIn, WhatIfIn
+from packages.aigov import frameworks, fwversions, integrations, mappings, overview, sectors, service, specialists, whatif
+from packages.aigov.contracts import CategoryMappingIn, CategoryMappingReview, LinkReviewIn, SnapshotIn, WhatIfIn
 from packages.core.db import plain, scalar
+from packages.policy.engine import authorize
 
 router = APIRouter(tags=["ai-resilience"])
 
@@ -128,6 +129,44 @@ def compare_framework_versions(base: UUID, other: UUID, ctx: Ctx = Depends(get_c
         return plain(fwversions.compare(ctx.conn, fwversions.ATLAS, str(base), str(other), linked))
     except LookupError:
         raise ApiError(404, "not_found", "No such version.") from None
+
+
+def _mapping(fn, ctx: Ctx, body, *extra):
+    try:
+        return plain(fn(ctx.conn, ctx.tenant_id, ctx.user_id, body.category_id, body.framework, body.item, *extra, body.reason,
+                        fwversions.catalog_input(ctx.conn)))
+    except mappings.MappingError as e:
+        raise ApiError(e.status, e.code, e.message) from None
+
+
+@router.get("/ai/coverage/mappings")
+def category_mappings(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """This tenant's own mappings from an AI risk category to a framework record: who proposed each, who reviewed it,
+    and whether the list in use still holds the record. Opinions of two people; not evidence, conformance or coverage."""
+    ctx.require("tenant.read")
+    return plain(mappings.listing(ctx.conn, fwversions.catalog_input(ctx.conn)))
+
+
+@router.post("/ai/coverage/mappings", status_code=201)
+def propose_category_mapping(body: CategoryMappingIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """State that a category relates to a listed framework record. It stands as proposed until another person reviews it."""
+    ctx.require("ai.inventory.write")
+    return _mapping(mappings.propose, ctx, body)
+
+
+@router.post("/ai/coverage/mappings/review", status_code=201)
+def review_category_mapping(body: CategoryMappingReview, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Accept or reject a proposed mapping. The person who proposed it cannot."""
+    ctx.require("ai.review")
+    return _mapping(mappings.review, ctx, body, body.decision)
+
+
+@router.post("/ai/coverage/mappings/withdraw", status_code=201)
+def withdraw_category_mapping(body: CategoryMappingIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Withdraw a proposed or accepted mapping. The earlier rows stay."""
+    if not authorize(ctx.role, "ai.inventory.write").allow:       # either of the two roles that can state or review one
+        ctx.require("ai.review")
+    return _mapping(mappings.withdraw, ctx, body)
 
 
 @router.post("/ai/frameworks/links/review", status_code=201)

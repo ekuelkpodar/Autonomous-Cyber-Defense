@@ -211,6 +211,8 @@
 - Specialists (`packages/aigov/specialists.py`): read-only functions wired to tested handlers. Never add one without a
   handler and a test (mark it unavailable with the reason instead), never let one write beyond its audit entry, call
   another specialist, retry, or call a model, network or tool, and keep every result worded as a suggestion.
+- Collector coverage (`service.coverage`): bounded per source (`SOURCE_WINDOW`, `MAX_SOURCES`); never aggregate all of `ai_events` in a request,
+  keep `events_window_reached` and the stated window wherever a count is shown, and keep it one small statement per source.
 - AI overview (`packages/aigov/overview.py`): counts of stored rows only, each with its total and the view that lists
   it; keep the decision window and cap stated, keep "would" for SHADOW and "locally" for the demo tool, and never add
   a score or a number that no query produced. A console view that has no data says so instead of being left out.
@@ -230,6 +232,9 @@
 - Framework references (`frameworks.py`): identifiers and titles only, and only ones read from the publisher's page
   (record the date). The ATLAS list in `fixtures/public/atlas` is derived (ids and names, no descriptions): regenerate it from the
   publisher's file and update both hashes together, and never map an event or alert to an ATLAS technique without an owner decision. Every rule link stays `proposed` until a person reviews it; never word anything as conformance.
+- Category mappings (`packages/aigov/mappings.py`): the tenant's own statements, append-only, proposed by one person and reviewed by another.
+  Never ship, seed, suggest or derive one, never let a rule, decision, score or coverage state read the table (a test lists its readers), and
+  word one as two people's opinion, never as evidence, conformance or coverage. A record the list in use lacks is flagged, never re-pointed.
 - Framework versions (`packages/aigov/fwversions.py`, migration 0038): operator-supplied files only, read with `yaml.safe_load`, never a
   fetch; keep the allow-list (identifier, name, kind, parent, related ids; never description, "use" or case-study text). The three
   tables are shared and append-only: a version's state never changes, going back is a new activation row, and only

@@ -80,7 +80,7 @@ export function AiActivity({ me, arg }: P) {
       {tab === "incident" && <Incident />}
       {tab === "twin" && <WhatIf me={me} part="twin" />}
       {tab === "response" && <><Sub id="response" items={[["reviews", "Held requests"], ["containment", "Containment"]]}>{(k) => k === "reviews" ? <Reviews me={me} /> : <Containment me={me} />}</Sub><p className="muted small">Response plans for incidents, their policy checks, simulation and second-person review are under <a href="#/plans">Plans and approval</a>.</p></>}
-      {tab === "governance" && <Sub id="governance" items={[["data", "Documents, memory, components"], ["specialists", "Specialists"], ["sectors", "Sector profiles"], ["coverage", "Risk coverage"], ["exports", "Exports"]]}>{(k) => k === "data" ? <DataSecurity /> : k === "coverage" ? <DomainCoverage /> : k === "exports" ? <AiExports me={me} /> : <Reference me={me} part={k} />}</Sub>}
+      {tab === "governance" && <Sub id="governance" items={[["data", "Documents, memory, components"], ["specialists", "Specialists"], ["sectors", "Sector profiles"], ["coverage", "Risk coverage"], ["exports", "Exports"]]}>{(k) => k === "data" ? <DataSecurity /> : k === "coverage" ? <DomainCoverage me={me} /> : k === "exports" ? <AiExports me={me} /> : <Reference me={me} part={k} />}</Sub>}
     </Page>
   );
 }
@@ -872,7 +872,65 @@ const COVERAGE_COLS: [string, string][] = [["telemetry", "Records"], ["detection
   ["recovery", "Recovery"], ["mapping", "Framework links"]];
 
 /** The internal AI risk taxonomy: 80 categories, each dimension derived from named, tested controls. No single figure. */
-function DomainCoverage() {
+/** The tenant's own mappings for one category: state, who, and a form to state or review one. */
+function CategoryMappings({ me, category, q }: { me: Me; category: any; q: any }) {
+  const act = useAction();
+  const [fw, setFw] = useState("");
+  const [item, setItem] = useState("");
+  const [reason, setReason] = useState("");
+  const fwq = useFetch(fw ? "/ai/frameworks" : null);
+  const mine = (q.data?.items ?? []).filter((m: any) => m.category_id === category.id);
+  const canState = ["analyst", "tenant_admin"].includes(me.user.role), canReview = ["approver", "tenant_admin"].includes(me.user.role);
+  const send = (path: string, m: any, extra: any, done: string) => act.run(async () => {
+    await api(`/ai/coverage/mappings${path}`, { method: "POST", body: { category_id: category.id, framework: m.framework, item: m.item, reason, ...extra } });
+    q.reload(); setReason("");
+    return done;
+  });
+  const records = fwq.data?.frameworks?.find((f: any) => f.id === fw)?.items ?? [];
+  return (
+    <div data-testid="category-mappings">
+      <h4>Your organisation's mappings to framework records</h4>
+      <p className="muted small">A mapping is a statement by a person here that this category relates to a record of a listed framework, and where accepted, another person's agreement.
+        The platform ships none. It is not evidence, conformance or coverage, and nothing in detection or decisions reads it.</p>
+      {mine.length === 0 ? <p className="muted">No mapping has been stated for this category.</p> : <Table caption="Mappings" rows={mine} cols={[
+        { h: "Record", r: (m: any) => `${m.item} ${m.item_title}` },
+        { h: "Framework", r: (m: any) => `${m.framework} (${m.stated_for.framework_version})` },
+        { h: "State", r: (m: any) => <span data-testid={`mapping-state-${m.item}`}>{m.status === "accepted" ? "Accepted by a second person" : m.status === "proposed" ? "Proposed, not reviewed" : m.status === "rejected" ? "Rejected" : "Withdrawn"}
+          {m.flags.includes("not_in_version_in_use") && "; the list in use no longer holds this record"}
+          {m.flags.includes("stated_for_another_framework_version") && "; stated for another version of the framework"}
+          {m.flags.includes("stated_for_an_earlier_category_list") && "; stated for an earlier category list"}</span> },
+        { h: "Last entry", r: (m: any) => `${m.by ?? "unknown"}, ${when(m.at)}: ${m.reason}` },
+        { h: "", r: (m: any) => <>
+          {m.status === "proposed" && canReview && m.proposed_by_id !== me.user.id && <>
+            <button className="btn" disabled={act.busy || reason.trim().length < 10} onClick={() => send("/review", m, { decision: "accepted" }, "Mapping accepted.")}>Accept</button>{" "}
+            <button className="btn" disabled={act.busy || reason.trim().length < 10} onClick={() => send("/review", m, { decision: "rejected" }, "Mapping rejected.")}>Reject</button>{" "}</>}
+          {m.status === "proposed" && m.proposed_by_id === me.user.id && <span className="muted small">Another person reviews it. </span>}
+          {["proposed", "accepted"].includes(m.status) && (canState || canReview) && <button className="btn" disabled={act.busy || reason.trim().length < 10} onClick={() => send("/withdraw", m, {}, "Mapping withdrawn.")}>Withdraw</button>}
+        </> },
+      ]} />}
+      {(canState || canReview) && <div className="form">
+        {canState && <>
+          <label>Framework{" "}
+            <select value={fw} onChange={(e) => { setFw(e.target.value); setItem(""); }} aria-label="Framework">
+              <option value="">Choose</option>
+              {(q.data?.frameworks ?? []).map((f: any) => <option key={f.id} value={f.id}>{f.id} ({f.version}, {f.records} records)</option>)}
+            </select></label>{" "}
+          <label>Record{" "}
+            <select value={item} onChange={(e) => setItem(e.target.value)} aria-label="Framework record" disabled={!fw}>
+              <option value="">Choose</option>
+              {records.map((r: any) => <option key={r.id} value={r.id}>{r.id} {r.title}</option>)}
+            </select></label>{" "}</>}
+        <label>Reason (for a new mapping, a review or a withdrawal){" "}
+          <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} size={50} aria-label="Reason for the mapping entry" /></label>{" "}
+        {canState && <button className="btn" disabled={act.busy || !item || reason.trim().length < 10} onClick={() => send("", { framework: fw, item }, {}, "Mapping proposed. Another person reviews it.")}>Propose mapping</button>}
+      </div>}
+      {act.status}
+    </div>
+  );
+}
+
+function DomainCoverage({ me }: { me: Me }) {
+  const maps = useFetch("/ai/coverage/mappings");
   const [domain, setDomain] = useState("");
   const q = useFetch(`/ai/coverage/domains${domain ? `?domain=${domain}` : ""}`);
   const [open, setOpen] = useState<string | null>(null);
@@ -908,6 +966,7 @@ function DomainCoverage() {
               { h: "Evidence", r: (x: any) => x.evidence.join(", ") },
               { h: "Limit", r: (x: any) => x.limitation },
             ]} />}
+            <CategoryMappings me={me} category={c} q={maps} />
             {c.framework_references.length > 0 && <p className="muted small">Framework links, through its rules: {c.framework_references.map((f: any) => `${f.item} (${f.framework}, rule ${f.rule}, ${f.status === "proposed" ? "proposed, not reviewed" : f.status})`).join("; ")}.</p>}
           </section>))}
       </>)}</Async>
@@ -1060,17 +1119,18 @@ function Coverage() {
           ["Agents that have reported an event", d.agents_with_events],
           ["AI events set aside as unreadable or conflicting", d.quarantined_ai_events],
         ]} />
-        {d.sources.length === 0 ? <p className="state">No collector has sent an event, so nothing can be said about agent activity.</p> : (
+        {d.sources.length === 0 ? <p className="state">No collector has sent an event, so nothing can be said about agent activity.</p> : (<>
+          <p className="muted small">{d.source_window_means}</p>
           <Table caption="Collectors" rows={d.sources} cols={[
             { h: "Collector", r: (r: any) => <code>{r.source_id}</code> },
             { h: "State", r: (r: any) => <State v={r.state} /> },
-            { h: "Events", r: (r: any) => r.events },
+            { h: "Events", r: (r: any) => r.events_window_reached ? `${r.events.toLocaleString()} or more (newest counted)` : r.events },
             { h: "Of these, in a signed batch", r: (r: any) => r.signed_events === 0 ? "None (not signed)" : r.signed_events },
             { h: "Last event", r: (r: any) => when(r.last_event_at) },
             { h: "Last heartbeat", r: (r: any) => r.last_heartbeat_at ? when(r.last_heartbeat_at) : "None received" },
             { h: "Longest delay", r: (r: any) => r.max_lag_seconds === null ? "—" : `${r.max_lag_seconds} s` },
           ]} />
-        )}
+        </>)}
         <p className="muted small">A collector is shown as stale when its last heartbeat is older than {d.heartbeat_stale_after_minutes} minutes.</p>
       </>
     )}</Async>

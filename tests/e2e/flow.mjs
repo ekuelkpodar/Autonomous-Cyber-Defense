@@ -520,6 +520,15 @@ try {
   await cov.getByRole("cell", { name: /27 Unauthorized tool usage/ }).click();
   await page.getByTestId("coverage-detail").getByText("A4: local containment with a second person").waitFor();
   await page.getByTestId("coverage-detail").getByText("tests/test_ai_containment.py").first().waitFor();
+  // The tenant's own mapping to a framework record: stated by this person, it waits for another.
+  const maps = page.getByTestId("category-mappings");
+  await maps.getByText("No mapping has been stated for this category.").waitFor();
+  await maps.getByLabel("Framework", { exact: true }).selectOption("owasp-agentic-2026");
+  await maps.getByLabel("Framework record").selectOption({ index: 2 });
+  await maps.getByLabel("Reason for the mapping entry").fill("Our reading of the two entries; to be reviewed.");
+  await maps.getByRole("button", { name: "Propose mapping" }).click();
+  await maps.getByText("Mapping proposed. Another person reviews it.").waitFor();
+  await maps.getByText("Proposed, not reviewed").waitFor();
   await shot("ai-risk-coverage");
   // Governance, Exports: an export of AI records is made, appears in the history with its window, and can be downloaded.
   await page.getByRole("tab", { name: "Exports", exact: true }).click();
