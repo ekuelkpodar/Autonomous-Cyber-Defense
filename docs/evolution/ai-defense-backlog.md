@@ -34,7 +34,8 @@ What is not built, so that nothing reads as done. Section numbers are the direct
 - Section 25/AEGIS-T2A: no adapter. The existing inert proposal export (0.2) is unchanged; interoperability is
   unverified because the other repository was not read.
 - Section 26 (specialists): twenty entries, seventeen with a tested read-only handler. Most of the 40 named roles have no entry; none calls a model.
-- Section 32 (tests): property tests cover the autonomy table and the decision. Tenant isolation, audit and
-  idempotency are example tests, not generated. One measured run at 10,000 agents and 1,000,000 events exists (one client, one machine; `docs/performance.md`); every parameterless AI read was swept there and three slow ones were fixed; four clients and the graph projection were measured too. Observed: the parallel edge sessions of the projection meet on nodes with very many relationships and are retried, as the writer is built to do (`docs/performance.md`); not optimized.
+- Section 32 (tests): property tests cover the autonomy table and the decision. Tenant isolation of AI reads is swept
+  over every parameterless AI read the application declares (`tests/test_ai_isolation_sweep.py`; 39 reads, a tenant holding rows in
+  17 AI tables); reads by id and writes are covered by example tests only. Audit and idempotency are example tests, not generated. One measured run at 10,000 agents and 1,000,000 events exists (one client, one machine; `docs/performance.md`); every parameterless AI read was swept there and three slow ones were fixed; four clients and the graph projection were measured too. Observed: the parallel edge sessions of the projection meet on nodes with very many relationships and are retried, as the writer is built to do (`docs/performance.md`); not optimized.
 - Section 34 (documentation): `docs/ai-defense/` holds a page only for what works: containment, autonomy, taxonomy,
   framework versions, limitations.
