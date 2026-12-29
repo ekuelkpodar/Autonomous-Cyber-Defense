@@ -4,10 +4,12 @@ One tenant holds an applied pause of the scenario's agent; a second tenant with 
 reference, asked in SHADOW so that it uses no budget. The requests are drawn as in test_ai_decision_properties.
 """
 import itertools
+from datetime import UTC, datetime
 
 from hypothesis import HealthCheck, event, example, given, settings
+from hypothesis import strategies as st
 
-from packages.aigov import containment
+from packages.aigov import containment, demo
 from packages.core.db import rows, scalar
 from tests.test_ai_containment import AGENT, _body, _evidence
 from tests.test_ai_decision_properties import BASES, drawn
@@ -72,3 +74,65 @@ def test_while_a_pause_is_in_effect_every_request_of_the_agent_is_denied_and_not
         event("another agent")
         # The pause names one agent: a request that names another is decided exactly as without it.
         assert (got["outcome"], got["reason_codes"]) == (reference["outcome"], reference["reason_codes"])
+
+
+# ---- a suspended delegation ------------------------------------------------------------------------------------
+_suspend = itertools.count()
+GRANTS = ("grant-01", "grant-01-child", "grant-02", "grant-expired")
+
+
+def _suspend_grant_01(t) -> None:
+    """Two more delegations of the agent (one derived from grant-01, one apart), then an applied suspension of grant-01."""
+    grant = next(d for d in demo.inventory(datetime.now(UTC))["delegations"] if d["external_id"] == "grant-01")
+    more = {"data_label": "synthetic", "agents": [], "tools": [], "resources": [], "destinations": [],
+            "delegations": [{**grant, "external_id": "grant-02", "task_ref": "second-task"},
+                            {**grant, "external_id": "grant-01-child", "parent": "grant-01", "budget_calls": 5}]}
+    assert t.post("/ai/inventory", more, role="tenant_admin").status_code == 201
+
+
+@settings(max_examples=50, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(d=drawn, grant=st.sampled_from(GRANTS))
+@example(d=(0, []), grant="grant-01")                 # under the suspended delegation
+@example(d=(0, []), grant="grant-01-child")           # under a grant derived from it
+@example(d=(0, []), grant="grant-02")                 # under another delegation of the same agent
+def test_a_suspension_denies_requests_under_that_delegation_and_decides_the_others_as_before(tenant_a, tenant_b, d, grant):
+    n = next(_suspend)
+    if n == 0:
+        seed(tenant_a)
+        seed(tenant_b, gateway="OBSERVE")
+        for t in (tenant_a, tenant_b):
+            _suspend_grant_01(t)
+        with mode(tenant_a, "LOCAL_ENFORCE"):
+            # The apply check needs an earlier allowed request under another delegation of the agent.
+            other = {**BASES[0], "request_id": "sus-other", "delegation_ref": "grant-02", "task_ref": "second-task", "run_id": "run-sus"}
+            assert tenant_a.post("/ai/decisions", other).json()["outcome"] == "ALLOW"
+            alert, _ = _evidence(tenant_a)
+            sim = tenant_a.post("/ai/simulations", {"scenario": {"kind": "revoked_delegation", "ref": "grant-01"}}).json()["id"]
+            c = tenant_a.post("/ai/containment", {"action": "suspend_delegation", "agent_ref": AGENT, "delegation_ref": "grant-01", "alert_id": alert,
+                                                  "simulation_id": sim, "reason": "Suspend the grant the denied request was made under.",
+                                                  "lease_minutes": 30, "idempotency_key": "sus-1"}).json()
+            c = tenant_a.post(f"/ai/containment/{c['id']}/decision", {"decision": "approve", "expected_version": c["version"]}, role="approver").json()
+            c = tenant_a.post(f"/ai/containment/{c['id']}/apply", {"expected_version": c["version"]}).json()
+        assert c["status"] == "applied" and c["in_effect"] is True, c
+    base, changes = d
+    p = {**BASES[base], **dict(changes), "request_id": f"sus-{n}", "delegation_ref": grant}
+    if grant == "grant-02":
+        p["task_ref"] = "second-task"
+    with mode(tenant_b, "SHADOW"):
+        reference = tenant_b.post("/ai/decisions", p).json()
+    before = _counts(tenant_a)
+    with mode(tenant_a, "LOCAL_ENFORCE"):
+        got = tenant_a.post("/ai/decisions", p).json()
+    after = _counts(tenant_a)
+    under = grant in ("grant-01", "grant-01-child") and p["agent_ref"] == AGENT
+    event(f"{'under the suspended delegation' if under else 'elsewhere'}, without it: {reference['outcome']}")
+    if under:
+        assert got["outcome"] == "DENY" and got["local_effect"] is None, got
+        assert (after["effects"], after["used"], after["reviews"]) == (before["effects"], before["used"], before["reviews"])
+        if reference["outcome"] != "DENY":
+            assert got["reason_codes"] == [containment.SUSPENDED] and got["alert_id"] is None and after["alerts"] == before["alerts"]
+    else:
+        # A request under another delegation is not touched by the suspension. The reference tenant is asked in SHADOW,
+        # which uses no budget, so a difference could only come from the budget of the enforcing tenant.
+        if got["reason_codes"] != ["budget_exhausted"]:
+            assert (got["outcome"], got["reason_codes"][0]) == (reference["outcome"], reference["reason_codes"][0]), (got, reference)
