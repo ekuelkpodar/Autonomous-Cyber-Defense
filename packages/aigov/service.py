@@ -692,6 +692,22 @@ SOURCE_WINDOW = 5_000      # newest events of one source that its counts and its
 MAX_SOURCES = 200          # collectors listed
 
 
+_SOURCES = """
+    WITH RECURSIVE s AS (
+      (SELECT source_id FROM ai_events ORDER BY source_id LIMIT 1)
+      UNION ALL
+      SELECT (SELECT e.source_id FROM ai_events e WHERE e.source_id > s.source_id ORDER BY e.source_id LIMIT 1) FROM s
+      WHERE s.source_id IS NOT NULL)
+    SELECT source_id FROM s WHERE source_id IS NOT NULL ORDER BY source_id LIMIT :n"""
+
+
+def source_heartbeats(conn: Connection) -> list[dict[str, Any]]:
+    """Every source that has sent an AI event (at most MAX_SOURCES) with its last heartbeat, read through indexes."""
+    return [{"source_id": n["source_id"],
+             "hb": scalar(conn, """SELECT e.occurred_at FROM ai_events e WHERE e.source_id = :s AND e.event_type = 'sensor.heartbeat'
+                                   ORDER BY e.occurred_at DESC LIMIT 1""", s=n["source_id"])} for n in rows(conn, _SOURCES, n=MAX_SOURCES)]
+
+
 def coverage(conn: Connection, now: datetime | None = None) -> dict[str, Any]:
     """Which collectors report, how fresh they are, and what cannot be said because of that."""
     now = now or datetime.now(UTC)
@@ -700,13 +716,7 @@ def coverage(conn: Connection, now: datetime | None = None) -> dict[str, Any]:
     # whole-table aggregate here took over a second at a million events. One small statement per source (at most
     # MAX_SOURCES) rather than one large one: the planner priced the joined form high enough to compile it, which
     # cost more than running it.
-    names = rows(conn, """
-        WITH RECURSIVE s AS (
-          (SELECT source_id FROM ai_events ORDER BY source_id LIMIT 1)
-          UNION ALL
-          SELECT (SELECT e.source_id FROM ai_events e WHERE e.source_id > s.source_id ORDER BY e.source_id LIMIT 1) FROM s
-          WHERE s.source_id IS NOT NULL)
-        SELECT source_id FROM s WHERE source_id IS NOT NULL ORDER BY source_id LIMIT :n""", n=MAX_SOURCES)
+    names = rows(conn, _SOURCES, n=MAX_SOURCES)
     sources = [one(conn, """
         SELECT CAST(:s AS text) AS source_id, w.events, w.signed_events, w.last_event_at,
                (SELECT e.occurred_at FROM ai_events e WHERE e.source_id = :s AND e.event_type = 'sensor.heartbeat'

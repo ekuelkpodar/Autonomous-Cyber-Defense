@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import Connection
 
 from packages.aigov import observed
-from packages.aigov.service import HEARTBEAT_STALE
+from packages.aigov.service import HEARTBEAT_STALE, source_heartbeats
 from packages.core.db import rows, scalar
 
 RULES_VERSION = "ai-rules-2026.12.5"   # .5: AI-01 is alerting (revision 3); its alert is written at event intake, not here
@@ -332,8 +332,7 @@ def evaluate(conn: Connection, hours: int = 24, now: datetime | None = None) -> 
                                          e["occurred_at"], "reported", "low", event=e["event_id"], run=e["run_ref"]))
 
     # AI-16: coverage. Stale or missing heartbeats, and runs whose sequence is incomplete.
-    sources = rows(conn, """SELECT source_id, max(occurred_at) FILTER (WHERE event_type = 'sensor.heartbeat') AS hb, count(*) AS n
-                            FROM ai_events GROUP BY source_id ORDER BY source_id LIMIT 200""")
+    sources = source_heartbeats(conn)        # through indexes: grouping every stored event here took a second at a million events
     for s in sources:
         if s["hb"] is None or now - s["hb"] > HEARTBEAT_STALE:
             found["AI-16"].append(_f(f"AI-16:source:{s['source_id']}",

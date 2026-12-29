@@ -28,10 +28,18 @@ _DECISIONS = """SELECT agent_ref, (decided_at AT TIME ZONE 'UTC')::date AS day, 
 _TOKENS = """SELECT agent_ref, (occurred_at AT TIME ZONE 'UTC')::date AS day, sum((body->>'tokens')::bigint) AS tokens
              FROM ai_events WHERE occurred_at >= :a AND occurred_at < :b AND event_type = 'usage.recorded' AND agent_ref IS NOT NULL
              GROUP BY 1, 2 ORDER BY 1, 2 LIMIT 20000"""
-_FIRST = """SELECT agent_ref, min(day) AS first FROM (
+# The first event of each agent is read by stepping through an index, one probe per agent: grouping every stored event
+# took over a second at a million events.
+_FIRST = """WITH RECURSIVE s AS (
+              (SELECT agent_ref, occurred_at FROM ai_events WHERE agent_ref IS NOT NULL ORDER BY agent_ref, occurred_at LIMIT 1)
+              UNION ALL
+              SELECT n.agent_ref, n.occurred_at FROM s CROSS JOIN LATERAL (
+                SELECT e.agent_ref, e.occurred_at FROM ai_events e WHERE e.agent_ref IS NOT NULL AND e.agent_ref > s.agent_ref
+                ORDER BY e.agent_ref, e.occurred_at LIMIT 1) n)
+            SELECT agent_ref, min(day) AS first FROM (
               SELECT agent_ref, (min(decided_at) AT TIME ZONE 'UTC')::date AS day FROM ai_decisions GROUP BY 1
               UNION ALL
-              SELECT agent_ref, (min(occurred_at) AT TIME ZONE 'UTC')::date FROM ai_events WHERE agent_ref IS NOT NULL GROUP BY 1) x
+              SELECT agent_ref, (occurred_at AT TIME ZONE 'UTC')::date FROM (SELECT agent_ref, occurred_at FROM s LIMIT 5001) f) x
             GROUP BY 1 ORDER BY 1 LIMIT 5000"""
 _REASONS = """SELECT agent_ref, reason_codes->>0 AS reason, count(*) AS n FROM ai_decisions
               WHERE decided_at >= :a AND decided_at < :b AND outcome = 'DENY' GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2 LIMIT 2000"""

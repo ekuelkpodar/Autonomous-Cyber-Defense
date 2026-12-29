@@ -657,8 +657,30 @@ What the run found and what was changed:
   window or several exports. Not changed.
 - Decisions did not slow down with the inventory or the event count.
 
-Not measured: several clients at once at this size, the worker's graph projection of 10,000 agents, the RDF view,
-rule evaluation over the larger event set, and anything on separate hosts.
+### Sweep of every AI read on the larger tenant
+
+Every `GET /ai/...` route without a path parameter was then timed on the 10,000-agent, 1,000,000-event tenant (median
+of three, same machine). Three read every event of the tenant; all the others answered in under 60 ms.
+
+| Read | Before | After | What it did |
+|---|---|---|---|
+| `GET /ai/rules/evaluate?hours=24` | 1,930 ms | 199 ms | grouped every event by source for the heartbeat check; read its window without a time index |
+| `GET /ai/baselines` | 1,811 ms | 165 ms | grouped every event by agent to find each agent's first day; read usage events without an index |
+| `GET /ai/vendors` | 868 ms | 134 ms | read its window of events to find the few that name a provider |
+
+Migration 0044 adds four indexes on AI events (by time; by kind and time; by agent and time; by time for events that
+name a provider). The heartbeat check and the first-day lookup now step through an index, one probe per source or
+agent. No rule, threshold or result changed: the existing tests of the rules and baselines pass unchanged.
+
+Intake with the four additional indexes, on a fresh scratch database, 100,000 events in batches of 2,000, one client:
+4,344 and 4,406 events/s before; 4,446, 3,947 and 4,253 after. About 4% lower on average, inside the spread of the runs.
+
+`GET /ai/dependencies` refuses a tenant of this size (422, by design: the view has a node limit). The bodies of
+`/ai/vendors` and `/ai/baselines` are 1.5 MB and 0.6 MB at 10,000 agents; they list up to 5,000 agents and are not paged.
+
+Not measured: several clients at once at this size, the worker's graph projection of 10,000 agents, the RDF view, and
+anything on separate hosts. Right after a tenant's first large load the planner can still choose a poor plan for these
+reads until the table's statistics are refreshed (see above).
 
 ## What this does not show
 
