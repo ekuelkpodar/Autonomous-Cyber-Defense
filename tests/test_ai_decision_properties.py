@@ -9,6 +9,7 @@ from hypothesis import HealthCheck, event, example, given, settings
 from hypothesis import strategies as st
 
 from packages.aigov import demo
+from packages.core.audit import verify_chain
 from packages.core.db import rows, scalar
 from tests.test_ai_governance import mode, seed
 
@@ -42,7 +43,8 @@ def _state(t, request_id: str) -> dict:
                 "all_effects": scalar(c, "SELECT count(*) FROM ai_fixture_effects"),
                 "decisions": scalar(c, "SELECT count(*) FROM ai_decisions WHERE request_id = :r", r=request_id),
                 "used": {r["external_id"]: r["calls_used"] for r in rows(c, "SELECT external_id, calls_used FROM ai_delegations ORDER BY 1")},
-                "reviews": scalar(c, "SELECT count(*) FROM ai_reviews"), "alerts": scalar(c, "SELECT count(*) FROM alerts")}
+                "reviews": scalar(c, "SELECT count(*) FROM ai_reviews"), "alerts": scalar(c, "SELECT count(*) FROM alerts"),
+                "audit": scalar(c, "SELECT count(*) FROM audit_log WHERE action = 'ai.decision'")}
 
 
 @settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
@@ -74,7 +76,12 @@ def test_a_repeated_request_runs_nothing_twice_and_a_reused_id_decides_nothing(t
     assert sum(after_first["used"].values()) - sum(start["used"].values()) == int(allowed)
     # A repeat is decided again with the same outcome and changes nothing but its own decision record.
     assert again["outcome"] == first["outcome"], (first, again)
-    assert after_again == {**after_first, "decisions": after_first["decisions"] + 1}
+    assert after_again == {**after_first, "decisions": after_first["decisions"] + 1, "audit": after_first["audit"] + 1}
+    assert after_first["audit"] == start["audit"] + 1                       # one audit entry per decision, none for a refusal
     # The same id for another request is refused and leaves nothing at all.
     assert reused.status_code == 409 and reused.json()["error"]["code"] == "request_id_reused"
     assert after_reused == after_again
+    # Whatever was drawn so far, the tenant's audit chain still verifies from its first entry.
+    with tenant_a.conn() as c:
+        checked = verify_chain(c)
+    assert checked["ok"] is True, checked

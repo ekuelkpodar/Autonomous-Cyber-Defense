@@ -10,6 +10,7 @@ from hypothesis import HealthCheck, event, given, settings
 from hypothesis import strategies as st
 
 from packages.aigov import demo, service
+from packages.core.audit import verify_chain
 from packages.core.db import rows, scalar
 
 KINDS = ("run.started", "tool.requested", "tool.result_observed", "run.ended")
@@ -89,3 +90,6 @@ def test_however_a_sequence_is_cut_into_batches_the_same_records_are_left(tenant
         after = _left(tenant_a, tag, t0)
         assert after[:4] == before[:4]
         _store(tenant_b, [events])                                        # keep the reference tenant's counts in step
+    for t in (tenant_a, tenant_b):
+        with t.conn() as c:
+            assert verify_chain(c)["ok"] is True                              # each tenant's audit chain still verifies
