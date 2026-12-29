@@ -148,3 +148,10 @@ def test_no_ai_route_that_names_a_record_reaches_another_tenants_record(tenant_a
                            for v in every_id), path
     assert asked > 1000
     assert _fingerprint(tenant_a) == before                                 # nothing tenant B sent changed a row of tenant A
+    # The same scenario stored by tenant B uses the same names for its agents, tools, grants and requests. Names are a
+    # tenant's own: tenant A's rows stay as they were, and tenant B's requests were decided on tenant B's records.
+    out = seed(tenant_b)
+    assert all(d["outcome"] == d["expected"] for d in out["decisions"]) and len(out["decisions"]) == 9
+    assert _fingerprint(tenant_a) == before
+    mine = _fingerprint(tenant_b)
+    assert mine["ai_agents"]["n"] == before["ai_agents"]["n"] and mine["ai_agents"]["h"] != before["ai_agents"]["h"]
