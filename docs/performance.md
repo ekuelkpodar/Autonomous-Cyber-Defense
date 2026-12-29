@@ -718,8 +718,43 @@ session), so the result is correct either way; what varies is the time lost to r
 many relationships. A real inventory with shared tools has the same shape. Writing the edges of such nodes in one
 session would avoid the retries; it was not attempted, and whether it would be faster was not measured.
 
-Not measured: more than four clients at this size, concurrent decisions for one large tenant's own agents, the RDF
-view, and anything on separate hosts. Right after a tenant's first large load the planner can still choose a poor plan for these
+### Reads that stopped at a fixed number of rows without saying so
+
+Found by reading every fixed `LIMIT` in the AI queries after the provider comparison turned out to stop at 5,000
+agents silently. Three more had the same shape, all fixed:
+
+| Read | What happened above the limit | Now |
+|---|---|---|
+| Rule evaluation (`rules.evaluate`) | compared events with "the first 5,000 agents" (and destinations, documents, restricted records), in no stated order; an agent beyond them looked absent from the inventory | looks up the names the window's events use, like the alerting path |
+| Component view (`supply.view`) | the same for the agents a component names | looks up the named agents |
+| Baselines | counts cut at 20,000 agent-days and first days at 5,000 agents; an agent with an unread first day was judged against a history of zeros | says `complete: null` with `read_limits`; such an agent gets "not enough history"; an agent whose days were cut is left out |
+
+Measured effect on the 10,000-agent tenant, one evaluation over the newest 24 hours: before, AI-06 listed 95 events as
+"insufficient evidence" only because their agents were beyond the first 5,000 read; after, none. The findings were
+the same in both runs. AI-01 alerts were never affected: the alerting path already looked agents up by name.
+
+The remaining fixed limits in `packages/aigov` are histories of one record (500), lists newest-first (200), a
+framework version's records (5,000, the import's own cap) and per-account cloud summaries (500). The cloud
+account list now says when it holds only the first 500 accounts (`totals.complete`). The latest-review map (1,000) is
+bounded by the shipped link list, which is far smaller.
+
+### RDF view of the 10,000-agent tenant
+
+One run each, same machine, while other work was running on it.
+
+| | Result |
+|---|---|
+| `GET /semantic/summary`, `/semantic/validate`, `/semantic/export` | refused in 0.15 to 0.3 s with 413 `export_too_large` (more than 2,000 AI agents), naming the operator script |
+| `scripts/rdf_export.py --format nt` | 50 s; 974,207 triples; 181 MiB |
+| `scripts/rdf_export.py --validate` | stopped by this measurement after 14 minutes without a verdict |
+
+The request path refuses a tenant of this size by design. The script exports it. Whether the shapes check finishes
+for a graph of this size, and how long it takes, is not known: the largest validated graph remains the 489,484
+triples above (539 s as a background job), and a background job refuses above 1,000,000 triples, which this tenant is
+just under.
+
+Not measured: more than four clients at this size (the machine has four cores, so more clients would measure the
+machine), concurrent decisions for one large tenant's own agents, and anything on separate hosts. Right after a tenant's first large load the planner can still choose a poor plan for these
 reads until the table's statistics are refreshed (see above).
 
 ## What this does not show

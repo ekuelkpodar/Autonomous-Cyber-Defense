@@ -730,6 +730,23 @@ def _unbounded_event_reads(sql: str) -> list[str]:
     return out
 
 
+def test_rule_evaluation_and_the_component_view_look_the_inventory_up_by_name():
+    """Both used to read "the first 5,000 agents" (and destinations, documents, restricted records) and compare events
+    with that: in a larger tenant every agent beyond them looked absent from the inventory. They now ask for the names
+    the events or components use, as the alerting path does."""
+    import inspect
+    import re
+
+    from packages.aigov import rules, supply
+    cut = re.compile(r"FROM ai_(agents|destinations|destination_revisions|resources|documents)\b(?![^\"]*ANY\(:r\))[^\"]*LIMIT \d+")
+    for fn in (rules.evaluate, supply.view):
+        src = " ".join(inspect.getsource(fn).split())
+        assert not cut.search(src), fn.__name__
+        assert "external_id = ANY(:r)" in src
+    # The check sees the old form.
+    assert cut.search('rows(conn, "SELECT external_id FROM ai_agents LIMIT 5000")')
+
+
 def test_no_statement_in_the_packages_reads_every_ai_event_of_a_tenant():
     """Measured at a million events: a GROUP BY over all of a tenant's AI events made three reads take one to two seconds."""
     import ast

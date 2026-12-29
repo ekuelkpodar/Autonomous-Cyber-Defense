@@ -1,6 +1,8 @@
 """Rolling baselines for AI agent counts: enough history or no verdict, flat histories, and nothing written."""
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from packages.aigov import baselines as B
 from packages.aigov import demo, service
 from packages.core.db import execute, scalar
@@ -58,5 +60,19 @@ def test_an_agent_is_compared_with_its_own_earlier_days_and_a_new_one_gets_no_ve
     only = tenant_a.get("/ai/baselines", params={"above_only": "true", "limit": 1}).json()
     assert [a["agent_ref"] for a in only["agents"]] == ["steady"] and only["complete"] is True and only["above_only"] is True
     assert tenant_a.get("/ai/baselines", params={"limit": 0}).status_code == 422
+    # A read that stops at its cap says so. An agent whose first day was not read gets no usual range instead of a
+    # history of zeros, and an agent whose days were cut off is left out rather than judged on part of them.
+    assert out["read_limits"] == {"agent_days": B.AGENT_DAYS, "agent_days_reached": False, "first_seen_agents": B.FIRST_SEEN, "first_seen_reached": False}
+    with tenant_a.conn() as c, pytest.MonkeyPatch.context() as mp:
+        mp.setattr(B, "FIRST_SEEN", 1)                                    # only "newcomer" (first by name) has its first day read
+        capped = B.view(c)
+        by = {a["agent_ref"]: {m["metric"]: m["state"] for m in a["metrics"]} for a in capped["agents"]}
+        assert capped["complete"] is None and capped["read_limits"]["first_seen_reached"] is True
+        assert set(by["steady"].values()) == {"insufficient_history"} and by["newcomer"]["decisions"] == "insufficient_history"
+        mp.setattr(B, "FIRST_SEEN", 5000)
+        mp.setattr(B, "AGENT_DAYS", 4)                                    # the decision counts are cut inside "steady"
+        cut_days = B.view(c)
+        assert cut_days["complete"] is None and cut_days["read_limits"]["agent_days_reached"] is True
+        assert [a["agent_ref"] for a in cut_days["agents"]] == ["newcomer"]
     assert tenant_b.get("/ai/baselines").json()["agents"] == []
     assert tenant_a.get("/ai/baselines", params={"days": 365}).status_code == 422

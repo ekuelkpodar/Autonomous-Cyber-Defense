@@ -24,10 +24,10 @@ METRICS = {"decisions": "Requests decided", "denied": "Requests denied", "tokens
 
 _DECISIONS = """SELECT agent_ref, (decided_at AT TIME ZONE 'UTC')::date AS day, count(*) AS decisions,
                        count(*) FILTER (WHERE outcome = 'DENY') AS denied
-                FROM ai_decisions WHERE decided_at >= :a AND decided_at < :b GROUP BY 1, 2 ORDER BY 1, 2 LIMIT 20000"""
+                FROM ai_decisions WHERE decided_at >= :a AND decided_at < :b GROUP BY 1, 2 ORDER BY 1, 2 LIMIT :n"""
 _TOKENS = """SELECT agent_ref, (occurred_at AT TIME ZONE 'UTC')::date AS day, sum((body->>'tokens')::bigint) AS tokens
              FROM ai_events WHERE occurred_at >= :a AND occurred_at < :b AND event_type = 'usage.recorded' AND agent_ref IS NOT NULL
-             GROUP BY 1, 2 ORDER BY 1, 2 LIMIT 20000"""
+             GROUP BY 1, 2 ORDER BY 1, 2 LIMIT :n"""
 # The first event of each agent is read by stepping through an index, one probe per agent: grouping every stored event
 # took over a second at a million events.
 _FIRST = """WITH RECURSIVE s AS (
@@ -40,7 +40,7 @@ _FIRST = """WITH RECURSIVE s AS (
               SELECT agent_ref, (min(decided_at) AT TIME ZONE 'UTC')::date AS day FROM ai_decisions GROUP BY 1
               UNION ALL
               SELECT agent_ref, (occurred_at AT TIME ZONE 'UTC')::date FROM (SELECT agent_ref, occurred_at FROM s LIMIT 5001) f) x
-            GROUP BY 1 ORDER BY 1 LIMIT 5000"""
+            GROUP BY 1 ORDER BY 1 LIMIT :n"""
 _REASONS = """SELECT agent_ref, reason_codes->>0 AS reason, count(*) AS n FROM ai_decisions
               WHERE decided_at >= :a AND decided_at < :b AND outcome = 'DENY' GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2 LIMIT 2000"""
 _ACTIONS = """SELECT agent_ref, action, count(*) AS n FROM ai_decisions
@@ -59,6 +59,8 @@ def assess(history: list[float], value: float) -> dict[str, Any]:
             "spread": round(spread, 2), "upper": round(upper, 2), "history_days": len(history), "flat_history": mad == 0}
 
 
+AGENT_DAYS = 20_000      # (agent, day) counts read per source; beyond it the answer says the read was cut
+FIRST_SEEN = 5_000       # agents whose first day on record is read
 AGENTS_SHOWN = 200       # agents in one answer unless the caller asks for more
 AGENTS_MAX = 5_000
 
@@ -74,11 +76,21 @@ def view(conn: Connection, days: int = 14, day: date | None = None, now: datetim
     d0 = datetime(day.year, day.month, day.day, tzinfo=UTC)
     b = d0 + timedelta(days=1)
     series: dict[str, dict[date, dict[str, float]]] = {}
-    for r in rows(conn, _DECISIONS, a=a, b=b):
+    # One row more than the cap is read, so that a cut is known. A cut source is ordered by agent: its last agent may
+    # have lost days and is left out, as every agent after it is. The answer then says it is not complete.
+    decided, tokens = rows(conn, _DECISIONS, a=a, b=b, n=AGENT_DAYS + 1), rows(conn, _TOKENS, a=a, b=b, n=AGENT_DAYS + 1)
+    days_cut = len(decided) > AGENT_DAYS or len(tokens) > AGENT_DAYS
+    whole = [got if len(got) <= AGENT_DAYS else [r for r in got if r["agent_ref"] < got[-1]["agent_ref"]] for got in (decided, tokens)]
+    if days_cut:                                        # both sources up to the same agent, or one would be read as zeros
+        last = min(got[-1]["agent_ref"] for got in whole if got)
+        whole = [[r for r in got if r["agent_ref"] <= last] for got in whole]
+    for r in whole[0]:
         series.setdefault(r["agent_ref"], {}).setdefault(r["day"], {}).update(decisions=r["decisions"], denied=r["denied"])
-    for r in rows(conn, _TOKENS, a=a, b=b):
+    for r in whole[1]:
         series.setdefault(r["agent_ref"], {}).setdefault(r["day"], {})["tokens"] = float(r["tokens"] or 0)
-    first = {r["agent_ref"]: r["first"] for r in rows(conn, _FIRST)}
+    first_rows = rows(conn, _FIRST, n=FIRST_SEEN + 1)
+    first_cut = len(first_rows) > FIRST_SEEN
+    first = {r["agent_ref"]: r["first"] for r in first_rows[:FIRST_SEEN]}
     why: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for r in rows(conn, _REASONS, a=d0, b=b):
         why.setdefault(r["agent_ref"], {}).setdefault("denied", []).append({"reason": r["reason"], "count": r["n"]})
@@ -87,7 +99,9 @@ def view(conn: Connection, days: int = 14, day: date | None = None, now: datetim
     agents = []
     for agent in sorted(series):
         # A day counts as history only from the first day the agent was seen at all: before that it is not a zero.
-        since = max(start, first.get(agent, start))
+        # An agent whose first day was not read (beyond the cap) gets no history at all: days that may lie before
+        # its first record must not be counted as zeros, so its counts are "not enough history", never "above".
+        since = day if first_cut and agent not in first else max(start, first.get(agent, start))
         earlier = [since + timedelta(days=i) for i in range((day - since).days)]
         metrics = []
         for m, label in METRICS.items():
@@ -102,7 +116,9 @@ def view(conn: Connection, days: int = 14, day: date | None = None, now: datetim
     limit = max(1, min(limit, AGENTS_MAX))
     return {"baseline_version": BASELINE_VERSION, "day": day, "partial_day": day == now.date(), "window_days": days,
             "min_history_days": MIN_HISTORY_DAYS, "agents": chosen[:limit], "agents_total": len(agents), "agents_above_usual_range": len(above),
-            "above_only": above_only, "shown_limit": limit, "complete": len(chosen) <= limit,
+            "above_only": above_only, "shown_limit": limit, "complete": None if days_cut or first_cut else len(chosen) <= limit,
+            "read_limits": {"agent_days": AGENT_DAYS, "agent_days_reached": days_cut,
+                            "first_seen_agents": FIRST_SEEN, "first_seen_reached": first_cut},
             "method": f"Usual range = median of the earlier days + {SPREADS:g} x max(1.4826 x median absolute deviation, 1, 10% of the median).",
             "note": "Read-only. Above the usual range means: look. It is not an alert, a risk score or evidence of misuse. "
                     "Weekday and seasonal patterns are not modelled; an agent is compared only with itself. Days are UTC."}

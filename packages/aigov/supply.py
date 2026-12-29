@@ -91,8 +91,11 @@ def _derive(c: dict[str, Any], now: datetime, agents: set[str]) -> dict[str, Any
 
 def view(conn: Connection, now: datetime | None = None) -> dict[str, Any]:
     now = now or datetime.now(UTC)
-    agents = {a["external_id"] for a in rows(conn, "SELECT external_id FROM ai_agents LIMIT 5000")}
     comps = rows(conn, "SELECT * FROM ai_components ORDER BY external_id, created_at, comp_version LIMIT 2000")
+    # Only the agents the components name are looked up: reading "the first 5,000 agents" made agents beyond them look
+    # absent from the inventory in a larger tenant.
+    used = sorted({a for c in comps for a in c["used_by_agents"]})
+    agents = {a["external_id"] for a in rows(conn, "SELECT external_id FROM ai_agents WHERE external_id = ANY(:r)", r=used)} if used else set()
     refs = [c["sbom_bom_ref"] for c in comps if c["sbom_bom_ref"]]
     in_sbom = {r["ref"] for r in rows(conn, """SELECT DISTINCT provenance->>'bom_ref' AS ref FROM software_components
                                                WHERE provenance->>'bom_ref' = ANY(:r) LIMIT 2000""", r=refs)} if refs else set()

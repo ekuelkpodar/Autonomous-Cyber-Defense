@@ -72,7 +72,11 @@ def test_listings_are_recorded_and_shown_as_an_inventory_with_its_age_and_gaps(t
     assert _post(tenant_a, "azure-resources", AZURE, taken, owner_tag="owner").status_code == 201
     assert _post(tenant_a, "gcp-assets", GCP, taken).status_code == 201
     v = tenant_a.get("/ai/cloud", role="viewer").json()
-    assert v["totals"] == {"accounts": 4, "resources": 9, "without_owner": 5, "type_on_ai_list": 4, "not_in_newest_export": 0}
+    assert v["totals"] == {"complete": True, "accounts": 4, "resources": 9, "without_owner": 5, "type_on_ai_list": 4, "not_in_newest_export": 0}
+    with tenant_a.conn() as c, pytest.MonkeyPatch.context() as mp:      # more accounts than one answer holds: the totals say so
+        mp.setattr(cloud, "ACCOUNTS", 3)
+        cut = cloud.view(c)
+    assert cut["accounts_limit_reached"] is True and cut["totals"]["complete"] is False and cut["totals"]["accounts"] == 3
     aws = next(a for a in v["accounts"] if a["provider"] == "aws" and a["account_ref"] == ACCOUNT)
     assert aws["resources"] == 3 and aws["newest_export_age_days"] == 3 and aws["data_label"] == "synthetic" and aws["type_on_ai_list"] == 2
     assert v["ai_type_rule"]["name"] == "type_prefix_on_maintainers_list" and "not how the resource is used" in v["ai_type_rule"]["note"]

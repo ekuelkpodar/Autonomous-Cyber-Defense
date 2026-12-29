@@ -398,7 +398,8 @@ function Cloud({ me }: { me: Me }) {
             ? <div className="banner warn" role="note" data-testid="cloud-none">No cloud listing has been imported: account boundaries, cloud ownership and cloud resources are unknown here. Nothing is fetched from a cloud account; a listing is a file you supply.</div>
             : <>
               <div className="banner warn" role="note" data-testid="cloud-note">{d.note}</div>
-              <KV items={[["Accounts in imported listings", d.totals.accounts], ["Resource identifiers on record", d.totals.resources],
+              {!d.totals.complete && <div className="banner warn" role="note">More than {d.accounts_limit} accounts are on record. The list and the counts below cover the first {d.accounts_limit} by provider and account, not all of them.</div>}
+              <KV items={[["Accounts in imported listings", d.totals.complete ? d.totals.accounts : `${d.totals.accounts} or more`], ["Resource identifiers on record", d.totals.resources],
                 ["With no owner stated", `${d.totals.without_owner} of ${d.totals.resources}`],
                 ["Type name on the maintainers' AI list", `${d.totals.type_on_ai_list} of ${d.totals.resources}`],
                 ["Not in the newest export of their account", `${d.totals.not_in_newest_export} of ${d.totals.resources}`]]} />
@@ -1228,7 +1229,8 @@ function Baselines() {
         <div className="banner" role="note">{d.note}</div>
         <p data-testid="baseline-totals">
           {d.agents_total} agent(s) have a record in the window; {d.agents_above_usual_range} with a count above its usual range on this day.{" "}
-          {d.complete ? "" : `The first ${d.shown_limit} by name are shown. `}
+          {d.complete === null ? `This tenant has more records than this view reads (${d.read_limits.agent_days} agent-days, first day of ${d.read_limits.first_seen_agents} agents): the list is not complete, and an agent whose first day was not read is shown without a usual range. ` : ""}
+          {d.complete === false ? `The first ${d.shown_limit} by name are shown. ` : ""}
           <label><input type="checkbox" checked={aboveOnly} onChange={(e) => setAboveOnly(e.target.checked)} /> Only those above their usual range</label>
         </p>
         <p className="muted small">{d.method} Day: {d.day}{d.partial_day ? " (not over yet)" : ""}. At least {d.min_history_days} earlier days are needed.</p>

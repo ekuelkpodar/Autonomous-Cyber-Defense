@@ -216,6 +216,8 @@
   keep `events_window_reached` and the stated window wherever a count is shown, and keep it one small statement per source.
   The same holds for every AI read: a query on `ai_events` in a request is bound by a time window, a kind, a source or an agent that an index
   starts with (migrations 0043, 0044; `service.source_heartbeats`, `baselines._FIRST`), never a GROUP BY over all of a tenant's events (a test scans the statements).
+  Compare events with the inventory by looking up the names they use (`= ANY(:r)`), never against "the first N" rows; a read that stops at
+  a cap says so (`complete: None`, `read_limits`) and judges nothing on the part it did not read.
 - AI overview (`packages/aigov/overview.py`): counts of stored rows only, each with its total and the view that lists
   it; keep the decision window and cap stated, keep "would" for SHADOW and "locally" for the demo tool, and never add
   a score or a number that no query produced. A console view that has no data says so instead of being left out.

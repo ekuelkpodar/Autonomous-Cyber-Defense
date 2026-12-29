@@ -156,13 +156,23 @@ def evaluate(conn: Connection, hours: int = 24, now: datetime | None = None) -> 
     decisions = rows(conn, _DECISIONS, a=start, b=now, n=MAX_ROWS)
     events = rows(conn, _EVENTS, a=start, b=now, n=MAX_ROWS)
     cut = len(decisions) >= MAX_ROWS or len(events) >= MAX_ROWS
+    # The inventory is read by the names the window's events use, as the alerting path does (observed.py). Reading "the
+    # first 5,000 agents" instead made every agent beyond them look absent from the inventory in a larger tenant.
+    named = lambda key: sorted({e["body"][key] for e in events if isinstance(e["body"].get(key), str)})  # noqa: E731
+    agent_refs = sorted({e["agent_ref"] for e in events if e["agent_ref"]})
+    dest_refs = named("destination_ref")
     agents = {a["external_id"]: a for a in rows(conn, """SELECT id, external_id, status, approval_state, model_version, model_provider, updated_at
-                                                         FROM ai_agents LIMIT 5000""")}
-    dests = {d["external_id"] for d in rows(conn, "SELECT external_id FROM ai_destinations LIMIT 5000")}
+                                                         FROM ai_agents WHERE external_id = ANY(:r)""", r=agent_refs)} if agent_refs else {}
+    dests = {d["external_id"] for d in rows(conn, "SELECT external_id FROM ai_destinations WHERE external_id = ANY(:r)",
+                                            r=dest_refs)} if dest_refs else set()
     history: dict[str, list[dict[str, Any]]] = {}
-    for h in rows(conn, "SELECT external_id, status, effective_from FROM ai_destination_revisions ORDER BY external_id, effective_from LIMIT 20000"):
+    for h in rows(conn, """SELECT external_id, status, effective_from FROM ai_destination_revisions WHERE external_id = ANY(:r)
+                           ORDER BY external_id, effective_from""", r=dest_refs) if dest_refs else []:
         history.setdefault(h["external_id"], []).append(h)
-    restricted = {r["external_id"] for r in rows(conn, "SELECT external_id FROM ai_resources WHERE classification = 'restricted' LIMIT 5000")}
+    res_refs = named("resource_ref")
+    restricted = {r["external_id"] for r in rows(conn, """SELECT external_id FROM ai_resources
+                                                          WHERE classification = 'restricted' AND external_id = ANY(:r)""",
+                                                 r=res_refs)} if res_refs else set()
     any_decision = bool(scalar(conn, "SELECT 1 FROM ai_decisions LIMIT 1"))
     found: dict[str, list[dict[str, Any]]] = {r.id: [] for r in RULES}
     unsure: dict[str, list[dict[str, Any]]] = {r.id: [] for r in RULES}
@@ -296,8 +306,10 @@ def evaluate(conn: Connection, hours: int = 24, now: datetime | None = None) -> 
                                      m["reviewed_at"], "record_state", "medium", memory_key=m["memory_key"], revision=m["revision_no"]))
 
     # AI-08 and AI-12 read reported events against the inventory.
+    doc_refs = named("document_ref")
     docs = {d["external_id"]: d for d in rows(conn, """SELECT DISTINCT ON (external_id) external_id, allowed_agents, status, updated_at
-                                                       FROM ai_documents ORDER BY external_id, created_at DESC LIMIT 5000""")}
+                                                       FROM ai_documents WHERE external_id = ANY(:r)
+                                                       ORDER BY external_id, created_at DESC""", r=doc_refs)} if doc_refs else {}
     for e in events:
         b, t = e["body"], e["event_type"]
         if t == "document.retrieved" and b.get("document_ref"):

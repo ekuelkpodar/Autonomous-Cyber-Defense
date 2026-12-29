@@ -314,6 +314,9 @@ def _ai_match_sql() -> str:
 AI_MATCH = _ai_match_sql()
 
 
+ACCOUNTS = 500      # accounts in one answer; with more, the totals are of these and say so
+
+
 def view(conn: Connection) -> dict[str, Any]:
     """Accounts seen in imported exports, with counts and the age of the newest export. Derived on read; nothing is stored."""
     accounts = rows(conn, f"""
@@ -321,13 +324,15 @@ def view(conn: Connection) -> dict[str, Any]:
                count(*) FILTER (WHERE owner IS NULL) AS without_owner,
                count(*) FILTER (WHERE {AI_MATCH}) AS type_on_ai_list,
                bool_or(data_label = 'synthetic') AS has_synthetic, bool_or(data_label <> 'synthetic') AS has_imported
-        FROM ai_cloud_resources GROUP BY provider, account_ref ORDER BY provider, account_ref LIMIT 500""")  # noqa: S608
+        FROM ai_cloud_resources GROUP BY provider, account_ref ORDER BY provider, account_ref LIMIT {ACCOUNTS + 1}""")  # noqa: S608
+    # One account more than the cap is read, so that totals over a cut list are never shown as the tenant's totals.
+    accounts_cut, accounts = len(accounts) > ACCOUNTS, accounts[:ACCOUNTS]
     newest = {(a["provider"], a["account_ref"]): a["newest_export_at"] for a in accounts}
     stale = {(r["provider"], r["account_ref"]): r["n"] for r in rows(conn, """
         SELECT r.provider, r.account_ref, count(*) AS n FROM ai_cloud_resources r
         JOIN (SELECT provider, account_ref, max(last_exported_at) AS newest FROM ai_cloud_resources GROUP BY provider, account_ref) a
           ON a.provider = r.provider AND a.account_ref = r.account_ref
-        WHERE r.last_exported_at < a.newest GROUP BY r.provider, r.account_ref LIMIT 500""")}
+        WHERE r.last_exported_at < a.newest GROUP BY r.provider, r.account_ref ORDER BY r.provider, r.account_ref LIMIT :n""", n=ACCOUNTS + 1)}
     now = one(conn, "SELECT now() AS now") or {}
     for a in accounts:
         a["not_in_newest_export"] = stale.get((a["provider"], a["account_ref"]), 0)
@@ -340,7 +345,8 @@ def view(conn: Connection) -> dict[str, Any]:
     standing = one(conn, "SELECT count(*) AS n FROM ai_cloud_links WHERE withdrawn_at IS NULL") or {"n": 0}
     return {"reader_version": READER_VERSION, "accounts": accounts, "imports": imports,
             "links": {"standing": standing["n"], "note": LINK_NOTE},
-            "totals": {"accounts": len(accounts), "resources": sum(a["resources"] for a in accounts),
+            "accounts_limit": ACCOUNTS, "accounts_limit_reached": accounts_cut,
+            "totals": {"complete": not accounts_cut, "accounts": len(accounts), "resources": sum(a["resources"] for a in accounts),
                        "without_owner": sum(a["without_owner"] for a in accounts),
                        "type_on_ai_list": sum(a["type_on_ai_list"] for a in accounts),
                        "not_in_newest_export": sum(a["not_in_newest_export"] for a in accounts)},
