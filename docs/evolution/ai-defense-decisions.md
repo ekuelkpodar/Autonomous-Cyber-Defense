@@ -21,6 +21,21 @@ own words; one marked **implementer** is a default the owner can change.
 - The numbers in AD-3.
 - Whether the roles are right: analyst and tenant administrator propose, apply and release; approver and tenant
   administrator authorize; approver, auditor and tenant administrator verify.
+- Putting a framework version in use is a script step by one operator; there is no second-person step.
+- The list of disposition codes for closing an incident, and that closing is allowed after a failed verification.
+- A proposal is linked to an incident automatically when exactly one open incident holds its alert.
+- The lease and proposal budgets are shared between a pause and a delegation suspension.
+- AD-9 below: no local containment for an agent on an OT or safety-critical asset.
+- Delegation rate: a fixed 60-second window, at most 600 per minute, and in SHADOW a "would allow" counts toward it.
+- Category mappings: analyst and tenant administrator propose, approver and tenant administrator review, either side
+  may withdraw; ATT&CK and D3FEND records cannot be named.
+- Collector figures: counts and the longest delay now cover the newest 5,000 events of each source, so the "Events"
+  figure of a busy source is no longer a total. The event table's statistics are refreshed after 2% of rows changed.
+- What evidence, if any, may support quarantining a document or a memory revision as a containment. Today nothing
+  does (the autonomy table allows a containment only on a stored policy denial), so neither action is built.
+- Whether AI records may become a layer of the network measures, and whether an AI risk score may exist at all. Both
+  touch standing rules (a measure is not a risk score; no number that no query produced), so neither is built.
+- AEGIS-T2A: the other repository is outside this session's access, so no adapter was written against it.
 
 ## AD-9: an agent on an OT or safety-critical asset cannot be contained locally
 
