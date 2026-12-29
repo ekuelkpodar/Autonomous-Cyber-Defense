@@ -16,7 +16,7 @@ const VIEWS: [string, string, string][] = [
   ["cloud", "Cloud and collectors", "Cloud identifiers from listings you import, with their age, and which collectors report. An inventory, not coverage."],
   ["incident", "Incident workspace", "Requests that raised an alert, with related records and counter-evidence."],
   ["twin", "Digital twin", "What-if on the declared inventory: before and after, with the assumptions and unknowns."],
-  ["response", "Response review", "Held requests that wait for a second person. An approval runs nothing by itself."],
+  ["response", "Response review", "Held requests that wait for a second person, and local containment of an agent. An approval runs nothing by itself."],
   ["governance", "Governance", "Documents, memory and components; specialists; sector profiles; exports of AI records."],
 ];
 const KIND: Record<string, string> = { reported: "Reported", observed: "Observed", decided: "Decided here", local_effect: "Demo tool", reviewed: "Reviewed" };
@@ -79,7 +79,7 @@ export function AiActivity({ me, arg }: P) {
       {tab === "cloud" && <Sub id="cloud" items={[["coverage", "Listings"], ["contracts", "Integration contracts"]]}>{(k) => k === "coverage" ? <Cloud me={me} /> : <Reference me={me} part="contracts" />}</Sub>}
       {tab === "incident" && <Incident />}
       {tab === "twin" && <WhatIf me={me} part="twin" />}
-      {tab === "response" && <><Reviews me={me} /><p className="muted small">Response plans for incidents, their policy checks, simulation and second-person review are under <a href="#/plans">Plans and approval</a>.</p></>}
+      {tab === "response" && <><Sub id="response" items={[["reviews", "Held requests"], ["containment", "Containment"]]}>{(k) => k === "reviews" ? <Reviews me={me} /> : <Containment me={me} />}</Sub><p className="muted small">Response plans for incidents, their policy checks, simulation and second-person review are under <a href="#/plans">Plans and approval</a>.</p></>}
       {tab === "governance" && <Sub id="governance" items={[["data", "Documents, memory, components"], ["specialists", "Specialists"], ["sectors", "Sector profiles"], ["exports", "Exports"]]}>{(k) => k === "data" ? <DataSecurity /> : k === "exports" ? <AiExports me={me} /> : <Reference me={me} part={k} />}</Sub>}
     </Page>
   );
@@ -636,6 +636,109 @@ function Decision({ id }: { id: string }) {
         <pre className="small">{JSON.stringify(d.facts, null, 2)}</pre>
       </div>
     )}</Async>
+  );
+}
+
+const CONTAINMENT_STATE: Record<string, string> = { proposed: "Proposed", authorized: "Authorized, not applied", authorization_expired: "Authorization expired",
+  rejected: "Rejected", withdrawn: "Withdrawn", applied: "In effect", lease_ended: "Lease ended, not closed", released: "Released, not verified",
+  verified: "Verified", verification_failed: "Verification failed" };
+
+/** Pause one agent locally: proposed with evidence and a what-if, authorized by someone else, applied for a lease, released, verified. */
+function Containment({ me }: { me: Me }) {
+  const q = useFetch("/ai/containment");
+  const cat = useFetch("/ai/containment/actions");
+  const denied = useFetch("/ai/decisions?outcome=DENY&limit=100");
+  const sims = useFetch("/ai/simulations?limit=100");
+  const act = useAction();
+  const role = me.user.role;
+  const operate = role === "analyst" || role === "tenant_admin";
+  const authorize = role === "approver" || role === "tenant_admin";
+  const verifyRole = authorize || role === "auditor";
+  const [pick, setPick] = useState("");
+  const [sim, setSim] = useState("");
+  const [reason, setReason] = useState("");
+  const [lease, setLease] = useState(30);
+  const [open, setOpen] = useState<string | null>(null);
+  const withAlert = (denied.data?.items ?? []).filter((d: any) => d.alert_id && d.reason_codes?.[0] !== "agent_paused_by_containment");
+  const chosen = withAlert.find((d: any) => d.id === pick);
+  const fitting = (sims.data?.items ?? []).filter((s: any) => chosen && s.scenario?.kind === "paused_agent" && s.scenario?.ref === chosen.agent_ref);
+  const step = (c: any, what: string, body: any, done: string) => act.run(async () => {
+    try { await api(`/ai/containment/${c.id}/${what}`, { method: "POST", body: { ...body, expected_version: c.version } }); } finally { q.reload(); }
+    return done;
+  });
+  const whatIf = () => act.run(async () => {
+    const s = await api("/ai/simulations", { method: "POST", body: { scenario: { kind: "paused_agent", ref: chosen.agent_ref } } });
+    sims.reload(); setSim(s.id);
+    return `What-if ${short(s.id)} stored: what the declared records say would stop if ${chosen.agent_ref} were paused. It is not a prediction.`;
+  });
+  const propose = () => act.run(async () => {
+    await api("/ai/containment", { method: "POST", body: { action: "pause_agent", agent_ref: chosen.agent_ref, alert_id: chosen.alert_id, simulation_id: sim,
+      reason, lease_minutes: lease, idempotency_key: `ui-${chosen.id.slice(0, 8)}-${Date.now()}` } });
+    q.reload(); setReason(""); setPick(""); setSim("");
+    return "Proposed. Nothing is paused: another person has to authorize it, and then it has to be applied.";
+  });
+  const probe = (p: any, label: string) => p ? <li>{label}: <code>{p.action}</code> on <code>{p.resource_ref ?? "no record"}</code> (request <code>{p.request_id}</code>),
+    {" "}decided {p.decided_then} then, evaluated <strong>{p.evaluated_now}</strong> now{p.reason_now ? ` (${p.reason_now})` : ""}.</li> : <li>{label}: no stored request to evaluate.</li>;
+  return (
+    <div data-testid="containment">
+      <Async q={cat}>{(c) => (<div className="banner" role="note">
+        <strong>Local containment.</strong> {c.note} Gateway mode: {c.gateway_mode}. {c.can_apply_now ? "A pause can be applied." : "A pause can be proposed and authorized, but applied only in LOCAL_ENFORCE."}
+        {" "}Implemented action: pause one agent for at most 240 minutes. Named but not implemented: {c.actions.filter((a: any) => !a.implemented).map((a: any) => a.id.replaceAll("_", " ")).join(", ")}.
+      </div>)}</Async>
+      {act.status}
+      {operate && <section className="card">
+        <h3>Propose a pause</h3>
+        <p><label>Evidence: a denied request that raised an alert{" "}
+          <select value={pick} onChange={(e) => { setPick(e.target.value); setSim(""); }}>
+            <option value="">Choose a denied request</option>
+            {withAlert.map((d: any) => <option key={d.id} value={d.id}>{d.agent_ref}: {d.action} ({d.reason_codes?.[0]}), {when(d.decided_at)}</option>)}
+          </select></label></p>
+        {denied.data && withAlert.length === 0 && <p className="muted">No denied request with an alert is stored, so there is nothing to base a pause on.</p>}
+        {chosen && <>
+          <p><label>What-if of pausing {chosen.agent_ref}{" "}
+            <select value={sim} onChange={(e) => setSim(e.target.value)}>
+              <option value="">{fitting.length ? "Choose a stored what-if" : "None stored yet"}</option>
+              {fitting.map((s: any) => <option key={s.id} value={s.id}>{short(s.id)}, {when(s.created_at)}</option>)}
+            </select></label>{" "}<button disabled={act.busy} onClick={whatIf}>Run a what-if now</button></p>
+          <p><label>Reason <input value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} style={{ minWidth: "28rem" }} /></label></p>
+          <p><label>Lease{" "}<select value={lease} onChange={(e) => setLease(Number(e.target.value))}>{[15, 30, 60, 120, 240].map((m) => <option key={m} value={m}>{m} minutes</option>)}</select></label>
+            {" "}<button className="primary" disabled={act.busy || !sim || !reason.trim()} onClick={propose}>Propose pausing {chosen.agent_ref}</button></p>
+        </>}
+      </section>}
+      <Async q={q}>{(d) => d.items.length === 0 ? <p className="muted">No containment has been proposed.</p> : (<>
+        <p>In effect now: <strong>{d.in_effect}</strong> of {d.total} recorded.</p>
+        <Table caption="Containments" rows={d.items} selected={open} onRow={(r: any) => setOpen(open === r.id ? null : r.id)} cols={[
+          { h: "Proposed", r: (r: any) => when(r.created_at) },
+          { h: "Agent", r: (r: any) => r.agent_ref },
+          { h: "State", r: (r: any) => <span className="tag" data-testid={`containment-state-${r.agent_ref}`}>{CONTAINMENT_STATE[r.state] ?? r.state}</span> },
+          { h: "Lease", r: (r: any) => r.applied_at ? `${when(r.applied_at)} to ${when(r.expires_at)}` : `${r.lease_minutes} minutes, not started` },
+          { h: "By", r: (r: any) => [r.proposed_by_email && `proposed ${r.proposed_by_email}`, r.decided_by_email && `decided ${r.decided_by_email}`, r.verified_by_email && `verified ${r.verified_by_email}`].filter(Boolean).join("; ") },
+          { h: "", r: (r: any) => <span onClick={(e) => e.stopPropagation()}>
+            {r.state === "proposed" && (authorize && r.proposed_by !== me.user.id ? <>
+              <button disabled={act.busy} onClick={() => step(r, "decision", { decision: "approve" }, "Authorized. Nothing is paused until it is applied.")}>Authorize</button>{" "}
+              <button disabled={act.busy} onClick={() => step(r, "decision", { decision: "reject" }, "Rejected.")}>Reject</button></>
+              : <span className="muted">{r.proposed_by === me.user.id ? "You proposed this; someone else decides" : "Needs an approver"}</span>)}
+            {r.state === "authorized" && operate && <button disabled={act.busy} onClick={() => step(r, "apply", {}, `Applied. Requests of ${r.agent_ref} sent to this service are denied until the lease ends or it is released.`)}>Apply the pause</button>}
+            {(r.state === "applied" || r.state === "lease_ended") && operate && <button disabled={act.busy} onClick={() => step(r, "release", {}, "Released. The agent's own record decides again; verify the result.")}>{r.state === "applied" ? "Release now" : "Close"}</button>}
+            {(r.state === "released" || r.state === "verification_failed") && (verifyRole && r.applied_by !== me.user.id
+              ? <button disabled={act.busy} onClick={() => step(r, "verify", {}, "Verification recorded.")}>Verify</button>
+              : <span className="muted">{r.applied_by === me.user.id ? "You applied this; someone else verifies" : "Needs an approver or auditor"}</span>)}
+            {(r.state === "proposed" || r.state === "authorized") && operate && <>{" "}<button disabled={act.busy} onClick={() => step(r, "withdraw", {}, "Withdrawn.")}>Withdraw</button></>}
+          </span> },
+        ]} />
+        {d.items.filter((r: any) => r.id === open).map((r: any) => (
+          <section className="card" key={r.id} data-testid="containment-detail">
+            <h3>Pause of {r.agent_ref}: {CONTAINMENT_STATE[r.state] ?? r.state}</h3>
+            <KV items={[["Reason given", r.reason], ["Evidence", `alert "${r.alert_title}" (${r.alert_rule})`], ["What-if", short(r.simulation_id)],
+              ["Next", r.next ?? "Nothing further."], ["Outside this application", "Nothing was changed"]]} />
+            {r.applied_check && <><h4>Check when it was applied</h4><ul>{probe(r.applied_check.permitted, "A request allowed before")}</ul>
+              <p className="muted small">{r.applied_check.effect_confirmed === true ? "The pause had its effect on that request." : r.applied_check.note}</p></>}
+            {r.verification && <><h4>Verification: {r.verification.verdict}</h4><p>{r.verification.why}</p>
+              <ul>{probe(r.verification.permitted, "Permitted before the pause")}{probe(r.verification.prohibited, "The denied request of the alert")}</ul>
+              <p className="muted small">{r.verification.how} Does not show: {r.verification.does_not_show}</p></>}
+          </section>))}
+      </>)}</Async>
+    </div>
   );
 }
 

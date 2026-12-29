@@ -1,0 +1,72 @@
+# Local containment and recovery
+
+One action exists: `pause_agent` (`packages/aigov/containment.py`, `pause-agent-1.0`).
+
+## What a pause is
+
+While a containment is applied and its lease has not ended, this service denies every request of that agent with
+`agent_paused_by_containment` (policy `ai-authz-2026.12.3`). No demo tool runs, no call budget is used, no alert is
+raised for those denials. The agent's own record is not changed.
+
+It constrains only requests sent to this service. An agent that does not route its tool calls here is not affected,
+and nothing outside the application is touched.
+
+```mermaid
+stateDiagram-v2
+  [*] --> proposed: analyst, with alert and what-if
+  proposed --> authorized: another person approves
+  proposed --> rejected: another person rejects
+  proposed --> withdrawn
+  authorized --> withdrawn
+  authorized --> applied: within 60 minutes, LOCAL_ENFORCE
+  applied --> released: release, or close after the lease ended
+  released --> verified: someone who did not apply it; both probes as expected
+  released --> verification_failed: a probe contradicts
+  verification_failed --> verified: run again
+```
+
+`lease_ended` and `authorization_expired` are derived when a record is read; they are not stored.
+
+## Checks before a pause is applied
+
+| Check | How |
+|---|---|
+| Tenant ownership | every lookup runs under row-level security; another tenant's alert, what-if or containment is "not found" |
+| Permission | `ai.containment.operate` (analyst, tenant administrator) |
+| Evidence | the alert must hold a denied request of this agent |
+| Expected impact | a stored what-if of pausing exactly this agent must be named |
+| Approval | by a person other than the proposer (`ai.containment.authorize`), not older than 60 minutes |
+| Scope | one agent; lease 5 to 240 minutes |
+| Impact and frequency budgets | at most 5 agents paused per tenant; at most 3 pauses of one agent in 24 hours |
+| Mode | LOCAL_ENFORCE only |
+| Rollback readiness | by construction: nothing was written that has to be written back |
+| Record | every step is one audit entry naming the alert and the what-if |
+
+## After it is applied
+
+The request this agent was last allowed is evaluated again; it must now be denied by the pause. If it is not, the step
+is rolled back. With no earlier allowed request the check says so and confirms nothing.
+
+## Restore and verification
+
+Release ends the pause at once; a lease that ends does the same without anyone acting (the decision compares the
+lease with the time of the request). Verification is a separate step by a person who did not apply the containment.
+Two stored requests are evaluated again, with nothing recorded, run or charged:
+
+- one allowed before the pause: expected to be allowed;
+- the denied request of the alert: expected to stay denied.
+
+Both as expected is `verified`. A contradiction is `verification_failed` with the reason. A missing probe is
+`insufficient`: the record stays `released`. Verification does not show that the agent itself works or that anything
+outside the application changed.
+
+## API
+
+`GET /ai/containment/actions`, `GET /ai/containment`, `GET /ai/containment/{id}`, `POST /ai/containment`,
+`POST /ai/containment/{id}/decision | withdraw | apply | release | verify`.
+
+## Not built
+
+The other actions of the catalog (suspend a delegation, quarantine a document or memory proposal, spending limit,
+circuit breaker, restore of memory or an index, manual-review routing). They are listed by
+`GET /ai/containment/actions` as not implemented and cannot be proposed.

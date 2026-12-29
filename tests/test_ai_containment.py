@@ -1,0 +1,206 @@
+"""Local, reversible containment of an AI agent: propose, authorize, pause, release, verify (directive of 2026-12-29)."""
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from packages.aigov import containment
+from packages.aigov import decide as D
+from packages.core.audit import verify_chain
+from packages.core.db import rows, scalar
+from tests.test_ai_governance import mode, proposal, seed
+
+pytestmark = pytest.mark.security
+AGENT = "dispatch-assistant"
+
+
+def _evidence(t):
+    """The alert of the denied request req-7 and a stored what-if of pausing the agent."""
+    with t.conn() as c:
+        alert = scalar(c, "SELECT alert_id FROM ai_decisions WHERE request_id = 'req-7' AND alert_id IS NOT NULL")
+    sim = t.post("/ai/simulations", {"scenario": {"kind": "paused_agent", "ref": AGENT}})
+    assert sim.status_code == 201, sim.text
+    return str(alert), sim.json()["id"]
+
+
+def _body(alert, sim, key="c-1", **over):
+    return {"action": "pause_agent", "agent_ref": AGENT, "alert_id": alert, "simulation_id": sim, "reason": "Denied request to an unapproved "
+            "recipient; pause while the delegation is reviewed.", "lease_minutes": 30, "idempotency_key": key, **over}
+
+
+def _ask(t, req, **kw):
+    return t.post("/ai/decisions", proposal("req-1", request_id=req), **kw).json()
+
+
+def test_a_pause_is_proposed_authorized_applied_released_and_verified_and_changes_only_decisions(tenant_a, tenant_b):
+    seed(tenant_a)
+    seed(tenant_b)
+    alert, sim = _evidence(tenant_a)
+    with mode(tenant_a, "LOCAL_ENFORCE"):
+        assert _ask(tenant_a, "before-1")["outcome"] == "ALLOW"
+        made = tenant_a.post("/ai/containment", _body(alert, sim))
+        assert made.status_code == 201, made.text
+        c = made.json()
+        assert (c["status"], c["in_effect"], c["external_effect"]) == ("proposed", False, "none")
+        assert tenant_a.post("/ai/containment", _body(alert, sim)).json()["id"] == c["id"]               # the same key and content: the same record
+        assert tenant_a.post("/ai/containment", _body(alert, sim, lease_minutes=60)).status_code == 409    # the same key, other content
+        assert tenant_a.post("/ai/containment", _body(alert, sim, key="c-2")).json()["error"]["code"] == "containment_open"
+        step = lambda v: {"expected_version": v}  # noqa: E731
+        url = f"/ai/containment/{c['id']}"
+        # Not before it is authorized, not by the proposer, not by a role without the permission.
+        assert tenant_a.post(url + "/apply", step(1)).status_code == 409
+        assert tenant_a.post(url + "/decision", {"decision": "approve", "expected_version": 1}, role="analyst").status_code == 403
+        with tenant_a.conn() as conn:
+            with pytest.raises(containment.ContainmentError) as own:
+                containment.decide(conn, tenant_a.id, tenant_a.users["analyst"], c["id"], "approve", None, 1)
+            assert own.value.code == "own_proposal"
+        assert _ask(tenant_a, "before-2")["outcome"] == "ALLOW"                                          # a proposal pauses nothing
+        ok = tenant_a.post(url + "/decision", {"decision": "approve", "comment": "ok", "expected_version": 1}, role="approver").json()
+        assert ok["status"] == "authorized" and _ask(tenant_a, "before-3")["outcome"] == "ALLOW"          # nor does an authorization
+        assert tenant_a.post(url + "/apply", step(1)).status_code == 409                                  # a stale version
+        done = tenant_a.post(url + "/apply", step(ok["version"])).json()
+        assert done["status"] == "applied" and done["in_effect"] is True
+        chk = done["applied_check"]
+        assert chk["effect_confirmed"] is True and chk["permitted"]["reason_now"] == containment.PAUSED
+        # While it is in effect every request of the agent is denied, with no demo effect and no budget used.
+        with tenant_a.conn() as conn:
+            used, effects, alerts = (scalar(conn, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'"),
+                                     scalar(conn, "SELECT count(*) FROM ai_fixture_effects"), scalar(conn, "SELECT count(*) FROM alerts"))
+        paused = _ask(tenant_a, "during-1")
+        assert (paused["outcome"], paused["reason_codes"], paused["local_effect"]) == ("DENY", [containment.PAUSED], None)
+        assert paused["policy_version"] == D.AI_POLICY_VERSION == "ai-authz-2026.12.3"
+        with tenant_a.conn() as conn:
+            assert used == scalar(conn, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'")
+            assert effects == scalar(conn, "SELECT count(*) FROM ai_fixture_effects") and alerts == scalar(conn, "SELECT count(*) FROM alerts")
+            agent = rows(conn, "SELECT status, approval_state FROM ai_agents WHERE external_id = :a", a=AGENT)[0]
+        assert agent == {"status": "active", "approval_state": "approved"}                                # the agent's own record is untouched
+        assert tenant_b.post("/ai/decisions", proposal("req-1", request_id="other-tenant")).json()["outcome"] == "ALLOW"   # another tenant's agent of the same name
+        assert tenant_a.post(url + "/verify", step(done["version"]), role="approver").status_code == 409  # not while it is applied
+        rel = tenant_a.post(url + "/release", step(done["version"])).json()
+        assert (rel["status"], rel["release_kind"], rel["in_effect"]) == ("released", "released", False)
+        assert _ask(tenant_a, "after-1")["outcome"] == "ALLOW"                                           # restored by the release itself
+        # Verification: not by the person who applied it; permitted work is possible again and the denied request stays denied.
+        assert tenant_a.post(url + "/verify", step(rel["version"]), role="analyst").status_code == 403
+        with tenant_a.conn() as conn:
+            with pytest.raises(containment.ContainmentError) as own:
+                containment.verify(conn, tenant_a.id, tenant_a.users["analyst"], c["id"], rel["version"])
+            assert own.value.code == "own_action"
+        ver = tenant_a.post(url + "/verify", step(rel["version"]), role="auditor").json()
+        v = ver["verification"]
+        assert ver["status"] == "verified" and v["verdict"] == "verified"
+        assert (v["permitted"]["evaluated_now"], v["prohibited"]["evaluated_now"], v["prohibited"]["request_id"]) == ("ALLOW", "DENY", "req-7")
+        assert "outside this application" in v["does_not_show"]
+    with tenant_a.conn() as conn:
+        assert scalar(conn, "SELECT count(*) FROM ai_decisions WHERE request_id LIKE 'req-7%'") == 1       # a probe records no decision
+        steps = [r["action"] for r in rows(conn, "SELECT action FROM audit_log WHERE object_type = 'ai_containment' ORDER BY seq")]
+        assert steps == ["ai.containment.propose", "ai.containment.authorize", "ai.containment.apply", "ai.containment.release", "ai.containment.verify"]
+        assert verify_chain(conn)["ok"] is True
+    # Another tenant sees none of it.
+    assert tenant_b.get("/ai/containment").json()["items"] == [] and tenant_b.get(f"/ai/containment/{c['id']}").status_code == 404
+    assert tenant_b.post(f"/ai/containment/{c['id']}/release", {"expected_version": 1}).status_code == 404
+    other_alert, other_sim = _evidence(tenant_b)
+    assert tenant_b.post("/ai/containment", _body(alert, other_sim)).status_code == 404                    # another tenant's alert
+    assert tenant_b.post("/ai/containment", _body(other_alert, sim)).status_code == 422                    # another tenant's what-if
+
+
+def test_a_proposal_needs_evidence_that_names_the_agent_and_a_what_if_of_this_pause(tenant_a):
+    seed(tenant_a)
+    alert, sim = _evidence(tenant_a)
+    other = tenant_a.post("/ai/simulations", {"scenario": {"kind": "revoked_delegation", "ref": "grant-01"}}).json()["id"]
+    assert tenant_a.post("/ai/containment", _body(alert, other)).json()["error"]["code"] == "simulation_does_not_match"
+    assert tenant_a.post("/ai/containment", _body(alert, sim, agent_ref="nobody")).status_code == 404
+    with tenant_a.conn() as c:                                                           # an alert that holds no denied request of the agent
+        unrelated = scalar(c, """INSERT INTO alerts (tenant_id, rule_id, rule_version, dedup_key, severity, title, window_start, window_end, asset_id)
+                                 SELECT :t, 'test-rule', '1', 'k-unrelated', 'low', 'unrelated', now(), now(), asset_id
+                                 FROM ai_agents WHERE external_id = :a RETURNING id""", t=tenant_a.id, a=AGENT)
+    assert tenant_a.post("/ai/containment", _body(str(unrelated), sim)).json()["error"]["code"] == "evidence_does_not_name_agent"
+    for bad in ({"lease_minutes": 241}, {"lease_minutes": 4}, {"action": "shutdown_host"}, {"reason": ""}, {"command": "x"}):
+        assert tenant_a.post("/ai/containment", _body(alert, sim, **bad)).status_code == 422, bad
+    assert tenant_a.post("/ai/containment", _body(alert, sim), role="viewer").status_code == 403
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM ai_containments") == 0
+    cat = tenant_a.get("/ai/containment/actions").json()
+    assert [a["id"] for a in cat["actions"] if a["implemented"]] == ["pause_agent"] and cat["can_apply_now"] is False
+    assert all("No handler" in a["reason"] for a in cat["actions"] if not a["implemented"])
+
+
+def test_a_lease_ends_by_itself_an_old_authorization_applies_nothing_and_the_budgets_hold(tenant_a, monkeypatch):
+    seed(tenant_a)
+    alert, sim = _evidence(tenant_a)
+    analyst, approver = tenant_a.users["analyst"], tenant_a.users["approver"]
+    t0 = datetime.now(UTC)
+
+    def make(key, conn, at):
+        c = containment.propose(conn, tenant_a.id, analyst, type("B", (), _body(alert, sim, key=key, lease_minutes=5, incident_id=None))())
+        return containment.decide(conn, tenant_a.id, approver, str(c["id"]), "approve", None, c["version"], now=at)
+
+    with tenant_a.conn() as conn:
+        a = make("k-1", conn, t0)
+        with pytest.raises(containment.ContainmentError) as e:                           # not in SHADOW
+            containment.apply(conn, tenant_a.id, analyst, str(a["id"]), a["version"], "SHADOW", now=t0)
+        assert e.value.code == "not_enforcing"
+        with pytest.raises(containment.ContainmentError) as e:                           # an authorization older than an hour
+            containment.apply(conn, tenant_a.id, analyst, str(a["id"]), a["version"], "LOCAL_ENFORCE", now=t0 + timedelta(minutes=61))
+        assert e.value.code == "authorization_expired"
+        assert containment.get(conn, str(a["id"]), now=t0 + timedelta(minutes=61))["state"] == "authorization_expired"
+        on = containment.apply(conn, tenant_a.id, analyst, str(a["id"]), a["version"], "LOCAL_ENFORCE", now=t0)
+        assert on["expires_at"] == t0 + timedelta(minutes=5)
+    with mode(tenant_a, "LOCAL_ENFORCE"), tenant_a.conn() as conn:
+        from packages.aigov import service
+        from packages.aigov.contracts import ProposalIn
+        ask = lambda rid, at: service.evaluate(conn, tenant_a.id, None, "LOCAL_ENFORCE", ProposalIn.model_validate(proposal("req-1", request_id=rid)), now=at)  # noqa: E731
+        assert ask("lease-1", t0 + timedelta(minutes=4))["reason_codes"] == [containment.PAUSED]
+        assert ask("lease-2", t0 + timedelta(minutes=5, seconds=1))["outcome"] == "ALLOW"                 # the lease ended: no job, no release
+        late = t0 + timedelta(minutes=6)
+        shown = containment.get(conn, str(a["id"]), now=late)
+        assert (shown["status"], shown["state"], shown["in_effect"]) == ("applied", "lease_ended", False)
+        with pytest.raises(containment.ContainmentError):                                 # still open until a person closes it
+            containment.propose(conn, tenant_a.id, analyst, type("B", (), _body(alert, sim, key="k-open", incident_id=None))())
+        closed = containment.release(conn, tenant_a.id, analyst, str(a["id"]), shown["version"], now=late)
+        assert closed["release_kind"] == "lease_ended" and closed["released_at"] == t0 + timedelta(minutes=5)
+        # Frequency budget: the fourth pause of one agent in 24 hours is refused.
+        for n in (2, 3):
+            x = make(f"k-{n}", conn, late)
+            x = containment.apply(conn, tenant_a.id, analyst, str(x["id"]), x["version"], "LOCAL_ENFORCE", now=late)
+            containment.release(conn, tenant_a.id, analyst, str(x["id"]), x["version"], now=late)
+        x = make("k-4", conn, late)
+        with pytest.raises(containment.ContainmentError) as e:
+            containment.apply(conn, tenant_a.id, analyst, str(x["id"]), x["version"], "LOCAL_ENFORCE", now=late)
+        assert e.value.code == "frequency_budget_reached"
+        gone = containment.withdraw(conn, tenant_a.id, analyst, str(x["id"]), x["version"])
+        assert gone["status"] == "withdrawn"
+        # Impact budget: with the limit at zero nothing more can be paused.
+        monkeypatch.setattr(containment, "MAX_APPLIED_PER_AGENT_PER_DAY", 99)
+        monkeypatch.setattr(containment, "MAX_IN_EFFECT_PER_TENANT", 0)
+        y = make("k-5", conn, late)
+        with pytest.raises(containment.ContainmentError) as e:
+            containment.apply(conn, tenant_a.id, analyst, str(y["id"]), y["version"], "LOCAL_ENFORCE", now=late)
+        assert e.value.code == "impact_budget_reached"
+
+
+def test_verification_without_an_earlier_allowed_request_is_insufficient_and_a_failed_one_says_why(tenant_a):
+    seed(tenant_a)
+    alert, sim = _evidence(tenant_a)
+    analyst, approver = tenant_a.users["analyst"], tenant_a.users["approver"]
+    now = datetime.now(UTC)
+    with tenant_a.conn() as conn:
+        c = containment.propose(conn, tenant_a.id, analyst, type("B", (), _body(alert, sim, incident_id=None))())
+        c = containment.decide(conn, tenant_a.id, approver, str(c["id"]), "approve", None, c["version"], now=now)
+        long_ago = now - timedelta(days=2)                                               # applied before any request of the agent was allowed
+        c = containment.apply(conn, tenant_a.id, analyst, str(c["id"]), c["version"], "LOCAL_ENFORCE", now=long_ago + timedelta(days=2))
+    admin = tenant_a.admin
+    with admin.begin() as o:
+        o.exec_driver_sql(f"SELECT set_config('app.tenant_id', '{tenant_a.id}', true)")
+        o.exec_driver_sql(f"UPDATE ai_containments SET applied_at = applied_at - interval '2 days', expires_at = expires_at - interval '2 days' WHERE id = '{c['id']}'")
+    with tenant_a.conn() as conn:
+        shown = containment.get(conn, str(c["id"]))
+        r = containment.release(conn, tenant_a.id, analyst, str(c["id"]), shown["version"])
+        v = containment.verify(conn, tenant_a.id, approver, str(c["id"]), r["version"])
+        assert (v["status"], v["verification"]["verdict"], v["verification"]["permitted"]) == ("released", "insufficient", None)
+    with admin.begin() as o:                                                             # back to its real time, then the grant is revoked
+        o.exec_driver_sql(f"SELECT set_config('app.tenant_id', '{tenant_a.id}', true)")
+        o.exec_driver_sql(f"UPDATE ai_containments SET applied_at = now() WHERE id = '{c['id']}'")
+        o.exec_driver_sql("UPDATE ai_delegations SET revoked_at = now() WHERE external_id = 'grant-01'")
+    with tenant_a.conn() as conn:
+        f = containment.verify(conn, tenant_a.id, approver, str(c["id"]), v["version"])
+        assert f["status"] == "verification_failed" and "delegation_revoked" in f["verification"]["why"]
+        assert containment.verify(conn, tenant_a.id, approver, str(c["id"]), f["version"])["status"] == "verification_failed"   # can be run again

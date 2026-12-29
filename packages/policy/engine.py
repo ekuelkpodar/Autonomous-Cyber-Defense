@@ -44,6 +44,11 @@ PERMISSIONS: dict[str, tuple[str, frozenset[str]]] = {
     "ai.inventory.write": ("R2", frozenset({"analyst", "tenant_admin"})),
     "ai.propose": ("R2", frozenset({"analyst", "tenant_admin"})),
     "ai.review": ("R2", frozenset({"approver", "tenant_admin"})),
+    # Local containment (directive of 2026-12-29): records inside this application. The proposer never authorizes, and
+    # the person who applied one never verifies it (checked in packages/aigov/containment.py, not by role alone).
+    "ai.containment.operate": ("R2", frozenset({"analyst", "tenant_admin"})),
+    "ai.containment.authorize": ("R2", frozenset({"approver", "tenant_admin"})),
+    "ai.containment.verify": ("R2", frozenset({"approver", "auditor", "tenant_admin"})),
     "connector.sync": ("R2", frozenset({"tenant_admin"})),
     "tenant.admin": ("R2", frozenset({"tenant_admin"})),
 }

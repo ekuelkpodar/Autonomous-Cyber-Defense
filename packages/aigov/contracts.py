@@ -142,6 +142,28 @@ class AiIntakeSettingsIn(Strict):
     expected_version: StrictInt = Field(ge=0)
 
 
+class ContainmentIn(Strict):
+    """A proposal to pause one agent locally. It names its evidence and the stored what-if; it applies nothing."""
+    action: Literal["pause_agent"]
+    agent_ref: Ref
+    alert_id: uuid.UUID
+    simulation_id: uuid.UUID
+    incident_id: uuid.UUID | None = None
+    reason: Annotated[str, StringConstraints(min_length=1, max_length=1000, strip_whitespace=True)]
+    lease_minutes: StrictInt = Field(ge=5, le=240)
+    idempotency_key: Ref
+
+
+class ContainmentDecision(Strict):
+    decision: Literal["approve", "reject"]
+    comment: Annotated[str, StringConstraints(max_length=1000)] | None = None
+    expected_version: StrictInt = Field(ge=1)
+
+
+class ContainmentStep(Strict):
+    expected_version: StrictInt = Field(ge=1)
+
+
 class AiExportIn(Strict):
     """How many days back the records with a time are taken from."""
     days: StrictInt = Field(default=30, ge=1, le=366)

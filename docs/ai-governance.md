@@ -404,8 +404,12 @@ All twelve are tabs of the AI activity page and can be linked directly (`#/ai/co
 | Response review | held requests and the second-person decision | response plans (Plans and approval page) |
 | Governance | documents, memory, components; specialists; sector profiles; exports of AI records with the history of stored exports | audit entries, purpose text, cloud listings and what-if runs in an export; a history that outlives the tenant's retention period (the audit entry does) |
 
+**Local containment (directive of 2026-12-29).** One reversible action, pausing an agent, with proposal, second-person
+authorization, lease, release and verification: see `docs/ai-defense/containment.md`. It constrains only requests sent
+to this service.
+
 **Exports of AI records (owner decision of 2026-12-29).** `POST /ai/exports` (`packages/aigov/export.py`, `ai-export-1.0`)
-makes a bundle like an incident bundle: 17 files of records, `scope.json`, a manifest of their hashes and an HMAC over
+makes a bundle like an incident bundle: 18 files of records, `scope.json`, a manifest of their hashes and an HMAC over
 the manifest, checked with `scripts/verify_export.py`. `GET /ai/exports` lists the exports that are stored: who made
 each, when, its window, its row counts, whether a file was cut and whether the file is still held. Both need the
 export permission (analyst, auditor, tenant administrator).

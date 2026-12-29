@@ -778,6 +778,127 @@
     "title": "ComponentIn",
     "type": "object"
    },
+   "ContainmentDecision": {
+    "additionalProperties": false,
+    "properties": {
+     "comment": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Comment"
+     },
+     "decision": {
+      "enum": [
+       "approve",
+       "reject"
+      ],
+      "title": "Decision",
+      "type": "string"
+     },
+     "expected_version": {
+      "minimum": 1.0,
+      "title": "Expected Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "decision",
+     "expected_version"
+    ],
+    "title": "ContainmentDecision",
+    "type": "object"
+   },
+   "ContainmentIn": {
+    "additionalProperties": false,
+    "description": "A proposal to pause one agent locally. It names its evidence and the stored what-if; it applies nothing.",
+    "properties": {
+     "action": {
+      "const": "pause_agent",
+      "title": "Action",
+      "type": "string"
+     },
+     "agent_ref": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Agent Ref",
+      "type": "string"
+     },
+     "alert_id": {
+      "format": "uuid",
+      "title": "Alert Id",
+      "type": "string"
+     },
+     "idempotency_key": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "Idempotency Key",
+      "type": "string"
+     },
+     "incident_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Incident Id"
+     },
+     "lease_minutes": {
+      "maximum": 240.0,
+      "minimum": 5.0,
+      "title": "Lease Minutes",
+      "type": "integer"
+     },
+     "reason": {
+      "maxLength": 1000,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+     },
+     "simulation_id": {
+      "format": "uuid",
+      "title": "Simulation Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "action",
+     "agent_ref",
+     "alert_id",
+     "simulation_id",
+     "reason",
+     "lease_minutes",
+     "idempotency_key"
+    ],
+    "title": "ContainmentIn",
+    "type": "object"
+   },
+   "ContainmentStep": {
+    "additionalProperties": false,
+    "properties": {
+     "expected_version": {
+      "minimum": 1.0,
+      "title": "Expected Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "expected_version"
+    ],
+    "title": "ContainmentStep",
+    "type": "object"
+   },
    "ControlAssets": {
     "additionalProperties": false,
     "properties": {
@@ -4134,6 +4255,377 @@
     "summary": "Cloud Resources",
     "tags": [
      "ai-data-security"
+    ]
+   }
+  },
+  "/api/v1/ai/containment": {
+   "get": {
+    "operationId": "list_containments_api_v1_ai_containment_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Containments",
+    "tags": [
+     "ai-containment"
+    ]
+   },
+   "post": {
+    "description": "Propose pausing one agent. Needs an alert that holds a denied request of the agent and a stored what-if of the pause.",
+    "operationId": "propose_containment_api_v1_ai_containment_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ContainmentIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Propose Containment",
+    "tags": [
+     "ai-containment"
+    ]
+   }
+  },
+  "/api/v1/ai/containment/actions": {
+   "get": {
+    "description": "The typed action catalog: what is implemented, with its preconditions, and what is only named.",
+    "operationId": "containment_actions_api_v1_ai_containment_actions_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Containment Actions",
+    "tags": [
+     "ai-containment"
+    ]
+   }
+  },
+  "/api/v1/ai/containment/{containment_id}": {
+   "get": {
+    "operationId": "get_containment_api_v1_ai_containment__containment_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "containment_id",
+      "required": true,
+      "schema": {
+       "title": "Containment Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Containment",
+    "tags": [
+     "ai-containment"
+    ]
+   }
+  },
+  "/api/v1/ai/containment/{containment_id}/apply": {
+   "post": {
+    "description": "Apply an authorized pause for its lease. Only in LOCAL_ENFORCE; the answer says whether the effect was confirmed.",
+    "operationId": "apply_containment_api_v1_ai_containment__containment_id__apply_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "containment_id",
+      "required": true,
+      "schema": {
+       "title": "Containment Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ContainmentStep"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Apply Containment",
+    "tags": [
+     "ai-containment"
+    ]
+   }
+  },
+  "/api/v1/ai/containment/{containment_id}/decision": {
+   "post": {
+    "description": "Authorize or reject a proposal. Never by the person who proposed it.",
+    "operationId": "decide_containment_api_v1_ai_containment__containment_id__decision_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "containment_id",
+      "required": true,
+      "schema": {
+       "title": "Containment Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ContainmentDecision"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Decide Containment",
+    "tags": [
+     "ai-containment"
+    ]
+   }
+  },
+  "/api/v1/ai/containment/{containment_id}/release": {
+   "post": {
+    "description": "End a pause before its lease does, or close one whose lease has ended.",
+    "operationId": "release_containment_api_v1_ai_containment__containment_id__release_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "containment_id",
+      "required": true,
+      "schema": {
+       "title": "Containment Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ContainmentStep"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Release Containment",
+    "tags": [
+     "ai-containment"
+    ]
+   }
+  },
+  "/api/v1/ai/containment/{containment_id}/verify": {
+   "post": {
+    "description": "Evaluate the stored probes again and record the verdict. Never by the person who applied the containment.",
+    "operationId": "verify_containment_api_v1_ai_containment__containment_id__verify_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "containment_id",
+      "required": true,
+      "schema": {
+       "title": "Containment Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ContainmentStep"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Verify Containment",
+    "tags": [
+     "ai-containment"
+    ]
+   }
+  },
+  "/api/v1/ai/containment/{containment_id}/withdraw": {
+   "post": {
+    "operationId": "withdraw_containment_api_v1_ai_containment__containment_id__withdraw_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "containment_id",
+      "required": true,
+      "schema": {
+       "title": "Containment Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ContainmentStep"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Withdraw Containment",
+    "tags": [
+     "ai-containment"
     ]
    }
   },

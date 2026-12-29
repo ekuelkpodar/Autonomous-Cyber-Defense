@@ -268,6 +268,10 @@ def resolve(conn: Connection, tenant_id: str, p: ProposalIn, now: datetime) -> t
            if p.resource_ref else None)
     dest = (one(conn, "SELECT external_id AS ref, status, max_classification FROM ai_destinations WHERE external_id = :e", e=p.destination_ref)
             if p.destination_ref else None)
+    # An authorized containment of this agent that is applied and whose lease has not ended (packages/aigov/containment.py).
+    # The lease is judged here, at the moment of the decision: no job has to end a pause.
+    paused = bool(agent) and bool(scalar(conn, """SELECT 1 FROM ai_containments WHERE agent_id = :a AND status = 'applied'
+                                                  AND expires_at > :now LIMIT 1""", a=agent["id"], now=now))
     digest = request_digest(tenant_id, p)
     review = one(conn, """SELECT id FROM ai_reviews WHERE request_digest = :d AND policy_version = :pv AND status = 'approved'
                           AND expires_at > :now AND consumed_at IS NULL ORDER BY reviewed_at DESC LIMIT 1""",
@@ -275,7 +279,8 @@ def resolve(conn: Connection, tenant_id: str, p: ProposalIn, now: datetime) -> t
     facts = D.Facts(now=now, action=p.action, task_ref=p.task_ref, agent=agent, reported_model_version=p.model_version,
                     tool=tool, tool_version_known=known, reported_manifest_sha256=p.manifest_sha256, grant=grant, grant_cycle=cycle,
                     resource=res, resource_requested=p.resource_ref is not None, destination=dest,
-                    destination_requested=p.destination_ref is not None, approved_review=review is not None)
+                    destination_requested=p.destination_ref is not None, approved_review=review is not None,
+                    agent_paused=paused)
     return facts, {"agent": agent, "digest": digest, "review_id": review["id"] if review else None, "grant_ids": link_ids}
 
 

@@ -1,0 +1,33 @@
+# AI defense expansion: implementation plan
+
+Tasks in dependency order. Status words are the directive's (section 36). "FIXTURE_TESTED" means automated tests on
+synthetic records pass; nothing below is VALIDATED or OPERATIONALLY_APPROVED. Existing capabilities are listed in
+`ai-defense-baseline.md` and are not repeated as tasks.
+
+| ID | Phase | Task | Depends on | Status | Tests | Acceptance | Next action |
+|---|---|---|---|---|---|---|---|
+| T0.1 | 0 | Baseline record | | IMPLEMENTED | n/a | Baseline document with commit, checks, state by section | none |
+| T0.2 | 0 | Tracking documents | | IMPLEMENTED | n/a | Plan, progress, decisions, test results, backlog exist and are current | keep current |
+| T6.1 | 6 | Local pause of an agent: propose, authorize, apply, release, verify | existing decisions, alerts, what-if | INTEGRATION_TESTED | `tests/test_ai_containment.py`, browser run | Steps 15 to 21 of the first slice; lease ends by itself; budgets; isolation; audit chain intact | incident link in the console |
+| T1.0 | 1 | First vertical slice as one automated walk (24 steps, section 39) | T6.1 | NOT_STARTED | | One test walks all 24 steps through the API; demonstration instructions | write `tests/test_ai_defense_slice.py` |
+| T1.1 | 1 | Domain registry: 20 domains, 80 categories with honest maturity per dimension | | NOT_STARTED | | Registry records validate; no category claims a capability without a named test | data file and loader |
+| T1.2 | 1 | Coverage engine and API: states per dimension, evidence for every promotion, denominators | T1.1 | NOT_STARTED | | Coverage read by domain, framework, dimension; no single percentage | |
+| T1.3 | 1 | Coverage view in the console | T1.2 | NOT_STARTED | | Shows denominators and what is missing | |
+| T1.4 | 1 | ATLAS as a versioned import: snapshots table, history, comparison, quarantine, rollback; mitigations | | NOT_STARTED | | Import of an operator-supplied official file; digest checked; diff between two versions | needs licence and format re-check at import time |
+| T1.5 | 1 | D3FEND tactics and techniques as a versioned import | T1.4 | NOT_STARTED | | Seven tactics browsable; mapping provenance kept | |
+| T1.6 | 1 | Mapping registry with provenance and review for category to framework record | T1.1, T1.4 | NOT_STARTED | | No mapping without a source and a reviewer state | |
+| T2.1 | 2 | Inventory kinds not yet held: datasets, pipelines, inference endpoints, business-service link for agents | | NOT_STARTED | | | |
+| T3.1 | 3 | Budgets beyond call counts: time and reported token or cost limits per delegation | | NOT_STARTED | | Deny when exhausted; reported usage worded as reported | |
+| T3.2 | 3 | Detectors for stale inventory, missing telemetry, unverified components as alerting rules | owner decision per rule | BLOCKED | | | owner decision (rules move from shadow only by decision) |
+| T4.1 | 4 | AI layers as a temporal multilayer snapshot; measures on them | | NOT_STARTED | | Exact, bounded, declared; not a score | |
+| T4.2 | 4 | Spectral and symmetry measures on bounded graphs with synthetic benchmarks | T4.1 | NOT_STARTED | | | |
+| T5.1 | 5 | AI risk dimensions kept separate, versioned | T1.2 | NOT_STARTED | | No single added score; missing inputs stated | |
+| T5.2 | 5 | What-if scenarios beyond the five existing kinds | | NOT_STARTED | | | |
+| T6.2 | 6 | Incident state machine of section 23 with dispositions; containment and verification shown on the incident | T6.1 | NOT_STARTED | | Invalid transition refused; no auto-close | |
+| T6.3 | 6 | Further local actions: suspend delegation, quarantine document, quarantine memory proposal | T6.1 | NOT_STARTED | | Each with handler, lease or reversal, verification, test | |
+| T6.4 | 6 | Autonomy policy A0 to A6 as an explicit, tested table | T6.1 | NOT_STARTED | | Higher uncertainty never grants more autonomy (property test) | |
+| T7.1 | 7 | Specialist registry extended towards the 40 roles; each unavailable until it has a handler and test | | NOT_STARTED | | | |
+| T8.1 | 8 | AEGIS-T2A contracts (ActionProposal and the seven others), mock adapter, contract tests | access to the repository for verification | BLOCKED (verification) | | Mock adapter can be built; interoperability stays unverified | build mock against the existing 0.2 export |
+| T9.1 | 9 | Property-based tests for the ten invariants | T6.1, T6.4 | NOT_STARTED | | | |
+| T9.2 | 9 | Benchmarks at 100 / 1,000 / 10,000 agents and 100,000 / 1,000,000 events | | NOT_STARTED | | Measured, with hardware and limits stated | |
+| T9.3 | 9 | `docs/ai-defense/*` for each capability as it lands | | IN_PROGRESS | | A document exists only for something that works | |

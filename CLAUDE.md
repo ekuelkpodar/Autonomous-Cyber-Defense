@@ -1,8 +1,11 @@
 # Working notes for Claude Code
 
 - Source of truth for scope: `docs/spec/`. Status of everything: `IMPLEMENTATION_STATUS.md`.
-- Hard boundary: defensive and read-only. No external-write connector, no execution states, no offensive
-  capability. R3/R4 actions exist in the registry only so denial can be tested.
+- Hard boundary: defensive and read-only towards everything outside the application. No external-write connector, no
+  execution state for anything external, no offensive capability. R3/R4 actions exist in the registry only so denial can
+  be tested. The one local action is the pause below.
+- AI defense expansion (directive of 2026-12-29): read `docs/evolution/ai-defense-progress.md` first, then the plan,
+  decisions and backlog next to it. Keep them current; a `docs/ai-defense/` page exists only for something that works.
 - Neo4j holds only the rebuildable graph projection. `packages/graph/store.py` is the only module that may
   talk to it; every Cypher template must bind `tenant_id: $t` on every node and relationship pattern (a test
   enforces this); shortest-path templates use `PATH_GUARD` in WHERE instead and belong in `PATH_QUERIES`. Never build Cypher from caller input. Local Neo4j: `make neo4j` (needs `dockerd` running).
@@ -230,6 +233,13 @@
   adapter validates a local document and stores nothing, never fetches, and the proposal export must stay inert (no
   token, endpoint or command field, not even an empty one, and nothing sent). In the export "reviewed" means a person's
   recorded review of the plan's current digest, never that the plan was simulated.
+- Containment (`packages/aigov/containment.py`, directive of 2026-12-29, decisions AD-1 to AD-7): a pause is a fact
+  `service.resolve` reads (applied and lease not ended), never a write to the agent's record, and its whole effect is this
+  service's own decisions. Keep the order (alert that holds a denied request of the agent, stored what-if of that pause, another
+  person's authorization, LOCAL_ENFORCE, lease, release, verification by someone who did not apply it), both budgets, no alert
+  for a pause denial, and probes that record nothing. A missing probe is `insufficient`, never verified. Never let a rule, score,
+  model or job propose, authorize, apply or extend one, never add an action to `ACTIONS` as implemented without a handler and a
+  test, and never word a pause as stopping an agent outside this service. `containment.py` may import `service`; not the reverse.
 - AI export (`packages/aigov/export.py`, owner decision of 2026-12-29): constant queries with named columns on the tenant
   connection, a window and `ROW_CAP` per file. Keep a cut file `complete: false` everywhere it is shown, keep `scope.json` naming
   what is left out, never add purpose text, a table or a column from a caller, and word a bundle as a copy at one moment, never

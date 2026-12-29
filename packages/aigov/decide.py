@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-AI_POLICY_VERSION = "ai-authz-2026.12.2"
+AI_POLICY_VERSION = "ai-authz-2026.12.3"   # .3: a request of an agent under an applied containment is denied
 MODES = ("OBSERVE", "SHADOW", "LOCAL_ENFORCE")
 CLASS_RANK = {"public": 0, "internal": 1, "restricted": 2}
 MAX_CHAIN = 5
@@ -64,6 +64,7 @@ class Facts:
     destination: dict[str, Any] | None           # ref, status, max_classification
     destination_requested: bool
     approved_review: bool = False                # a second person approved exactly this request, and it has not expired
+    agent_paused: bool = False                   # an authorized containment of this agent is applied and its lease has not ended
 
 
 @dataclass(frozen=True)
@@ -121,6 +122,8 @@ def decide(f: Facts) -> Outcome:   # noqa: C901, PLR0911, PLR0912 - one ordered 
         return _deny("agent_unregistered")
     if f.agent.get("status") != "active" or f.agent.get("approval_state") != "approved":
         return _deny("agent_not_active_or_approved")
+    if f.agent_paused:
+        return _deny("agent_paused_by_containment")
     if f.reported_model_version is None or f.agent.get("model_version") is None:
         return _deny("model_version_unknown")
     if f.reported_model_version != f.agent["model_version"]:
