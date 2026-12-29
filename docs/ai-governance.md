@@ -51,7 +51,7 @@ Example from the bundled scenario: the dispatch assistant proposes `message.send
    is `unapproved`, so the outcome is `DENY`, reason `restricted_data_to_unapproved_destination`.
    A request id names one request: the same id with different content is refused (409 `request_id_reused`) and
    nothing is decided.
-4. The decision is stored with policy version `ai-authz-2026.12.2`, the facts used and the request digest.
+4. The decision is stored with the policy version in force (`ai-authz-2026.12.6` now; `AI_POLICY_VERSION` in `packages/aigov/decide.py`), the facts used and the request digest.
    An audit entry is written.
 5. Because of the reason, an alert is raised on the asset the agent runs on (rule
    `ai-04-restricted-data-unapproved-destination`). The alert is built from the decision record, not from text.
