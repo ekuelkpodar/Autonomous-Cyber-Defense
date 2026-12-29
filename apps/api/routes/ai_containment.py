@@ -1,8 +1,8 @@
 """Local, reversible containment of an AI agent. Every step is a person's request; nothing outside the application changes."""
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from apps.api.deps import ApiError, Ctx, get_ctx
-from packages.aigov import containment
+from packages.aigov import containment, domains, frameworks
 from packages.aigov.contracts import ContainmentDecision, ContainmentIn, ContainmentStep
 from packages.core.db import plain
 
@@ -81,3 +81,14 @@ def verify_containment(containment_id: str, body: ContainmentStep, ctx: Ctx = De
     """Evaluate the stored probes again and record the verdict. Never by the person who applied the containment."""
     ctx.require("ai.containment.verify")
     return _run(containment.verify, ctx.conn, ctx.tenant_id, ctx.user_id, containment_id, body.expected_version)
+
+
+@router.get("/ai/coverage/domains")
+def domain_coverage(ctx: Ctx = Depends(get_ctx, scope="function"), domain: str | None = Query(default=None, pattern=r"^D(0[1-9]|1[0-9]|20)$"),
+                    dimension: str | None = Query(default=None), state: str | None = Query(default=None)):
+    """The 20 domains and 80 categories of the internal AI risk taxonomy, with the state of each dimension derived from
+    named, tested controls, the denominators, and which kinds of record this tenant has sent at all."""
+    ctx.require("tenant.read")
+    if (dimension is None) != (state is None) or (dimension and dimension not in domains.DIMENSIONS) or (state and state not in domains.STATES):
+        raise ApiError(422, "bad_filter", "Give dimension and state together, each from the lists this endpoint returns.")
+    return plain(domains.coverage(ctx.conn, frameworks.latest_reviews(ctx.conn), domain, dimension, state))

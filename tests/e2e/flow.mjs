@@ -510,6 +510,17 @@ try {
   await page.getByRole("tab", { name: "Sector profiles" }).click();
   await page.getByTestId("sector-healthcare").getByText("Exercised by a test").waitFor();
   await page.getByTestId("sector-dams").getByText("Exercised by a test").waitFor();
+  // Governance, Risk coverage: every dimension is shown against 80, and a category names its controls and limits.
+  await page.getByRole("tab", { name: "Risk coverage" }).click();
+  const cov = page.getByTestId("domain-coverage");
+  await cov.getByTestId("coverage-summary-operational_approval").getByText("Unknown: 80 of 80").waitFor();
+  await cov.getByTestId("coverage-summary-detection").getByText(/Tested on fixtures: \d+ of 80; Nothing: \d+ of 80/).waitFor();
+  await cov.locator("select").selectOption("D07");
+  await cov.getByText("Showing 4 of 80 categories.").waitFor();
+  await cov.getByRole("cell", { name: /27 Unauthorized tool usage/ }).click();
+  await page.getByTestId("coverage-detail").getByText("A4: pause locally, with a second person's authorization").waitFor();
+  await page.getByTestId("coverage-detail").getByText("tests/test_ai_containment.py").first().waitFor();
+  await shot("ai-risk-coverage");
   // Governance, Exports: an export of AI records is made, appears in the history with its window, and can be downloaded.
   await page.getByRole("tab", { name: "Exports", exact: true }).click();
   const aiExports = page.getByTestId("ai-exports");

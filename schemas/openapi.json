@@ -4648,6 +4648,87 @@
     ]
    }
   },
+  "/api/v1/ai/coverage/domains": {
+   "get": {
+    "description": "The 20 domains and 80 categories of the internal AI risk taxonomy, with the state of each dimension derived from\nnamed, tested controls, the denominators, and which kinds of record this tenant has sent at all.",
+    "operationId": "domain_coverage_api_v1_ai_coverage_domains_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "domain",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^D(0[1-9]|1[0-9]|20)$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Domain"
+      }
+     },
+     {
+      "in": "query",
+      "name": "dimension",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Dimension"
+      }
+     },
+     {
+      "in": "query",
+      "name": "state",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "State"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Domain Coverage",
+    "tags": [
+     "ai-containment"
+    ]
+   }
+  },
   "/api/v1/ai/decisions": {
    "get": {
     "operationId": "list_decisions_api_v1_ai_decisions_get",

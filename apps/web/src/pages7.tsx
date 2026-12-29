@@ -17,7 +17,7 @@ const VIEWS: [string, string, string][] = [
   ["incident", "Incident workspace", "Requests that raised an alert, with related records and counter-evidence."],
   ["twin", "Digital twin", "What-if on the declared inventory: before and after, with the assumptions and unknowns."],
   ["response", "Response review", "Held requests that wait for a second person, and local containment of an agent. An approval runs nothing by itself."],
-  ["governance", "Governance", "Documents, memory and components; specialists; sector profiles; exports of AI records."],
+  ["governance", "Governance", "Documents, memory and components; specialists; sector profiles; risk coverage; exports of AI records."],
 ];
 const KIND: Record<string, string> = { reported: "Reported", observed: "Observed", decided: "Decided here", local_effect: "Demo tool", reviewed: "Reviewed" };
 const refs = (d: any) => [d.action, d.tool_ref && `tool ${d.tool_ref}`, d.resource_ref && `record ${d.resource_ref}`, d.destination_ref && `to ${d.destination_ref}`].filter(Boolean).join(" · ");
@@ -80,7 +80,7 @@ export function AiActivity({ me, arg }: P) {
       {tab === "incident" && <Incident />}
       {tab === "twin" && <WhatIf me={me} part="twin" />}
       {tab === "response" && <><Sub id="response" items={[["reviews", "Held requests"], ["containment", "Containment"]]}>{(k) => k === "reviews" ? <Reviews me={me} /> : <Containment me={me} />}</Sub><p className="muted small">Response plans for incidents, their policy checks, simulation and second-person review are under <a href="#/plans">Plans and approval</a>.</p></>}
-      {tab === "governance" && <Sub id="governance" items={[["data", "Documents, memory, components"], ["specialists", "Specialists"], ["sectors", "Sector profiles"], ["exports", "Exports"]]}>{(k) => k === "data" ? <DataSecurity /> : k === "exports" ? <AiExports me={me} /> : <Reference me={me} part={k} />}</Sub>}
+      {tab === "governance" && <Sub id="governance" items={[["data", "Documents, memory, components"], ["specialists", "Specialists"], ["sectors", "Sector profiles"], ["coverage", "Risk coverage"], ["exports", "Exports"]]}>{(k) => k === "data" ? <DataSecurity /> : k === "coverage" ? <DomainCoverage /> : k === "exports" ? <AiExports me={me} /> : <Reference me={me} part={k} />}</Sub>}
     </Page>
   );
 }
@@ -849,6 +849,56 @@ function Inventory() {
 }
 
 /** Whether this tenant refuses unsigned AI event batches. Off unless the tenant administrator turns it on. */
+const COVERAGE_WORD: Record<string, string> = { UNKNOWN: "Unknown", UNMAPPED: "Nothing", MAPPED: "Listed", PLANNED: "Planned", IMPLEMENTED: "Can be received",
+  FIXTURE_TESTED: "Tested on fixtures", SHADOW_EVALUATED: "Shadow evaluated", INDEPENDENTLY_VALIDATED: "Independently validated",
+  OPERATIONALLY_APPROVED: "Approved for operation", NOT_APPLICABLE: "Not applicable", DEPRECATED: "Deprecated" };
+const COVERAGE_COLS: [string, string][] = [["telemetry", "Records"], ["detection", "Detection"], ["prevention", "Prevention"], ["containment", "Containment"],
+  ["recovery", "Recovery"], ["mapping", "Framework links"]];
+
+/** The internal AI risk taxonomy: 80 categories, each dimension derived from named, tested controls. No single figure. */
+function DomainCoverage() {
+  const [domain, setDomain] = useState("");
+  const q = useFetch(`/ai/coverage/domains${domain ? `?domain=${domain}` : ""}`);
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <section className="card" data-testid="domain-coverage">
+      <h3>AI risk categories and what the platform does about each</h3>
+      <Async q={q}>{(d) => (<>
+        <p className="muted small">{d.note}</p>
+        <Table caption={`Categories per state, each of ${d.categories_total}`} rows={d.dimensions.filter((x: string) => x !== "catalog").map((x: string) => ({ id: x, by: d.summary[x] }))} cols={[
+          { h: "Dimension", r: (r: any) => r.id.replaceAll("_", " ") },
+          { h: "Categories per state", r: (r: any) => <span data-testid={`coverage-summary-${r.id}`}>{Object.entries(r.by).map(([s, n]) => `${COVERAGE_WORD[s] ?? s}: ${n} of ${d.categories_total}`).join("; ")}</span> },
+        ]} />
+        <p><label>Domain{" "}<select value={domain} onChange={(e) => { setDomain(e.target.value); setOpen(null); }}>
+          <option value="">All 20 domains</option>
+          {d.domains.map((x: any) => <option key={x.id} value={x.id}>{x.id.slice(1)} {x.name}</option>)}
+        </select></label> Showing {d.shown} of {d.categories_total} categories. Select a row for its controls, evidence and limits.</p>
+        <Table caption="Categories" rows={d.categories} selected={open} onRow={(r: any) => setOpen(open === r.id ? null : r.id)} cols={[
+          { h: "Category", r: (r: any) => <><strong>{r.id.slice(4)} {r.name}</strong><br /><span className="muted small">{r.domain}</span></> },
+          ...COVERAGE_COLS.map(([k, h]) => ({ h, r: (r: any) => <span className={r.coverage[k].state === "UNMAPPED" ? "muted" : "tag"}>{COVERAGE_WORD[r.coverage[k].state] ?? r.coverage[k].state}</span> })),
+          { h: "This tenant", r: (r: any) => r.tenant?.records_missing?.length ? "No such records sent" : r.telemetry_required.length ? "Records present" : "Nothing receivable" },
+        ]} />
+        {d.categories.filter((c: any) => c.id === open).map((c: any) => (
+          <section className="card" key={c.id} data-testid="coverage-detail">
+            <h3>{c.id.slice(4)} {c.name}</h3>
+            <KV items={[["What it is", c.description], ["Applies to", c.applicable_assets], ["Lifecycle", c.lifecycle_stages], ["Known limits", c.known_limitations],
+              ["Most the platform may do by itself", `${c.permitted_autonomy}: ${d.autonomy_levels[c.permitted_autonomy]}`],
+              ["Owner", "Not recorded"], ["Residual risk", "Not assessed"], ["Approved for operation", "No approval is recorded"],
+              ["This tenant", c.tenant?.note ?? "Has sent records of every kind this category needs."]]} />
+            {c.controls.length === 0 ? <p className="muted">No control of this platform addresses this category. Listing it here detects and prevents nothing.</p> : <Table caption="Controls" rows={c.controls.map((x: any) => ({ ...x, id: x.key }))} cols={[
+              { h: "Dimension", r: (x: any) => x.dimension },
+              { h: "What it does", r: (x: any) => x.what },
+              { h: "State", r: (x: any) => `${COVERAGE_WORD[x.state] ?? x.state}${x.deployment ? ` (${x.deployment})` : ""}` },
+              { h: "Evidence", r: (x: any) => x.evidence.join(", ") },
+              { h: "Limit", r: (x: any) => x.limitation },
+            ]} />}
+            {c.framework_references.length > 0 && <p className="muted small">Framework links, through its rules: {c.framework_references.map((f: any) => `${f.item} (${f.framework}, rule ${f.rule}, ${f.status === "proposed" ? "proposed, not reviewed" : f.status})`).join("; ")}.</p>}
+          </section>))}
+      </>)}</Async>
+    </section>
+  );
+}
+
 /** Make a bundle of the tenant's AI records and list the ones that are stored. Counts come from each bundle's own manifest. */
 function AiExports({ me }: { me: Me }) {
   const allowed = ["analyst", "auditor", "tenant_admin"].includes(me.user.role);

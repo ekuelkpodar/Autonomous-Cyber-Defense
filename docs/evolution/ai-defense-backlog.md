@@ -2,7 +2,7 @@
 
 What is not built, so that nothing reads as done. Ordered as in the plan.
 
-- Sections 8 and 9: domain registry and coverage engine (T1.1 to T1.3).
+- Sections 8 and 9: the registry and coverage read exist. Not built: stored promotions with evidence per tenant, owner and residual risk per category, `NOT_APPLICABLE` with justification, coverage by asset, business service, control or time, the framework version comparison view.
 - Section 6: versioned framework imports with history, comparison, rollback (T1.4 to T1.6). ATLAS mitigations and case
   studies, D3FEND tactics and artifacts are not held.
 - Section 7: most listed entity types have no record kind (datasets, pipelines, endpoints, GPUs, sessions, goals).

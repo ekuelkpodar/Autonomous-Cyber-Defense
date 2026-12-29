@@ -7,8 +7,10 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
 - Current phase: first vertical slice (section 39). Steps 1 to 14 and 22 to 24 existed at the baseline as separate
   capabilities; steps 15 to 21 (containment proposal, simulation, authorization, pause, restore, verification) are
   built (T6.1).
-- Last completed task: T6.1, local pause of an agent.
-- Next incomplete task: T1.0, one automated walk of all 24 steps; then T1.1 to T1.3 (registry and coverage, step 23).
+- Last completed tasks: T6.1 (local pause), T1.0 (the 24-step walk as one test), T1.1 to T1.3 (domain registry, coverage
+  read, console view). The first vertical slice passes its acceptance test.
+- Next incomplete task: T1.4 (ATLAS as a versioned import with history and comparison), then T6.2 (incident state
+  machine) and T6.3 (further local actions). See the plan for order and the backlog for what is not built.
 
 ## T6.1 summary
 
@@ -20,6 +22,12 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
   release, verify). Permissions `ai.containment.operate`, `.authorize`, `.verify`.
 - Console: AI activity, Response review, Containment. AI export holds `containments.json`.
 - Tests: `tests/test_ai_containment.py`; browser run extended.
+
+## T1.0 to T1.3 summary
+
+- `packages/aigov/domains.py`: 80 categories, controls with evidence, coverage derived on read; `GET /ai/coverage/domains`.
+- Console: AI activity, Governance, Risk coverage. `tests/test_ai_domains.py`, `tests/test_ai_defense_slice.py`.
+- No migration: the registry is a versioned file; nothing per tenant is stored.
 
 ## Commands
 

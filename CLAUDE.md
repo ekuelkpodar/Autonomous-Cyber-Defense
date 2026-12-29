@@ -240,6 +240,11 @@
   for a pause denial, and probes that record nothing. A missing probe is `insufficient`, never verified. Never let a rule, score,
   model or job propose, authorize, apply or extend one, never add an action to `ACTIONS` as implemented without a handler and a
   test, and never word a pause as stopping an agent outside this service. `containment.py` may import `service`; not the reverse.
+- AI risk registry (`packages/aigov/domains.py`): the maintainers' own taxonomy; keep it labelled so and assign no published
+  identifier to a category (references come only through the rules among its controls). A state is derived from `CONTROLS`, never
+  typed per category; a control names an existing test file or rule (a test checks) and none may exceed `CEILING` without an
+  owner decision. Keep every dimension shown against its denominator, no single coverage figure, `operational_approval` UNKNOWN
+  until an approval record exists, and the per-tenant "no such records sent". A changed row or control needs a new `REGISTRY_VERSION`.
 - AI export (`packages/aigov/export.py`, owner decision of 2026-12-29): constant queries with named columns on the tenant
   connection, a window and `ROW_CAP` per file. Keep a cut file `complete: false` everywhere it is shown, keep `scope.json` naming
   what is left out, never add purpose text, a table or a column from a caller, and word a bundle as a copy at one moment, never

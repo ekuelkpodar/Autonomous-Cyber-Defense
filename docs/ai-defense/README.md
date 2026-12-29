@@ -7,6 +7,21 @@ Documents here describe AI defense capabilities that work and are tested. A topi
 | Document | Covers | Maturity |
 |---|---|---|
 | [containment.md](containment.md) | Local, reversible pause of an agent; release; verification | tested on fixtures and in integration; not independently validated |
+| [threat-taxonomy.md](threat-taxonomy.md) | 20 domains, 80 categories; coverage derived from tested controls | tested on fixtures |
 | [limitations.md](limitations.md) | What the platform does not do or show | |
 
 Everything is synthetic in tests and demonstrations. Nothing outside the application is changed by any of it.
+
+## The first slice, end to end
+
+`tests/test_ai_defense_slice.py` walks the 24 steps of the directive's first vertical slice through the API on synthetic
+records: framework snapshots, inventory, a denied request with its alert, the rule's framework links, an incident, the
+graph, a what-if, a pause with authorization, release, verification, exports, coverage, and another tenant seeing none
+of it.
+
+To see it in the console: start the stack in LOCAL_ENFORCE with the AI demo seeded (`make demo-ai`), then under
+AI activity: Incident workspace (the denied request), Response review, Containment (propose as analyst, authorize as
+approver, apply and release as analyst, verify as approver), Governance, Risk coverage and Exports.
+
+What the walk does not show: the framework files are bundled subsets with digests, not fetched; the relation to a
+framework record is the rule's proposed link, not an observation; the pause constrains only requests sent here.

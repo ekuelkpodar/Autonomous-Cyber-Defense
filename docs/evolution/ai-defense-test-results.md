@@ -4,5 +4,6 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
+| 2026-12-29 | T1.0 to T1.3 (slice walk, registry, coverage) | 538 passed, 0 failed | 117 passed (421 deselected) | passed | 4 new tests: `tests/test_ai_domains.py` (3), `tests/test_ai_defense_slice.py` (1) |
 | 2026-12-29 | T6.1 (local pause) | 534 passed, 0 failed, 0 skipped | 117 passed (417 deselected) | passed | 4 new tests in `tests/test_ai_containment.py`; browser run walks propose, authorize, apply, release, verify with two people |
 | 2026-12-29 | `54d79d5` (baseline) | 530 passed | 113 passed | passed | before any change under the directive |
