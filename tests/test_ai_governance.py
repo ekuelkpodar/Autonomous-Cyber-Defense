@@ -673,3 +673,30 @@ def test_collector_figures_are_bounded_per_source_and_say_when_the_window_is_rea
         assert a["state"] == "reporting" and cut["source_window"] == 3 and "newest 3 events" in cut["source_window_means"]
         assert [s["source_id"] for s in cut["sources"]] == sorted(s["source_id"] for s in cut["sources"])           # every source, in order
         assert {"window-a", "window-b", "demo-collector"} <= {s["source_id"] for s in cut["sources"]}
+
+
+def _unbounded_event_reads(sql: str) -> list[str]:
+    """Places where a statement reads ai_events with no condition: not followed by WHERE, a join, or ORDER BY ... LIMIT."""
+    import re
+    q, out = " ".join(sql.split()), []
+    for m in re.finditer(r"FROM ai_events(?: (?!WHERE|JOIN|ORDER|GROUP|LIMIT|ON|CROSS)\w+)?\s*(.*?)(?=FROM ai_events|$)", q):
+        if not re.match(r"(WHERE|JOIN|ORDER BY \w+(\.\w+)?,? ?[\w. ,]*LIMIT)", m.group(1)):
+            out.append(q[max(0, m.start() - 40):m.start() + 80])
+    return out
+
+
+def test_no_statement_in_the_packages_reads_every_ai_event_of_a_tenant():
+    """Measured at a million events: a GROUP BY over all of a tenant's AI events made three reads take one to two seconds."""
+    import ast
+    import pathlib
+    # The check itself sees the statements that were removed, and passes the bounded forms.
+    assert _unbounded_event_reads("SELECT source_id, count(*) FROM ai_events GROUP BY source_id")
+    assert _unbounded_event_reads("SELECT agent_ref, min(occurred_at) FROM ai_events e GROUP BY 1")
+    assert not _unbounded_event_reads("SELECT 1 FROM ai_events e WHERE e.source_id = :s ORDER BY e.occurred_at DESC LIMIT 1")
+    assert not _unbounded_event_reads("(SELECT source_id FROM ai_events ORDER BY source_id LIMIT 1)")
+    found = []
+    for p in sorted((pathlib.Path(__file__).resolve().parents[1] / "packages").rglob("*.py")):
+        for node in ast.walk(ast.parse(p.read_text())):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and "FROM ai_events" in " ".join(node.value.split()):
+                found += [f"{p.name}:{node.lineno}: {x}" for x in _unbounded_event_reads(node.value)]
+    assert found == []
