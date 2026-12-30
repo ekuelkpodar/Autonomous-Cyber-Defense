@@ -47,3 +47,29 @@ def test_the_check_finds_a_row_that_names_another_tenants_row_and_changes_nothin
         assert {t: scalar(c, f"SELECT count(*) FROM {t}") for t in counts} == counts  # noqa: S608
         execute(c, "DELETE FROM incident_timeline WHERE description = 'synthetic row for the reference check'")
     assert named(check(url)) == []
+
+
+# Unique indexes on a tenant table that do not include the tenant, each with the reason it cannot make one tenant collide
+# with a value of another. A new one fails the test below until it is scoped by tenant or named here with its reason.
+UNSCOPED_UNIQUE = {
+    "audit_log_seq_key": "the sequence number is drawn by the database, never sent by a caller",
+    "ai_decisions_machine_signature": "led by the machine credential, which belongs to one tenant",
+}
+
+
+def test_every_unique_index_on_a_tenant_table_is_scoped_by_tenant(engines):
+    """A unique index without the tenant would answer one tenant's write with a conflict on another tenant's value: that
+    tells it the value exists there, and lets it block the other from using a value."""
+    admin, _ = engines
+    with admin.connect() as c:
+        unscoped = rows(c, """
+            SELECT i.relname AS index, t.relname AS on_table
+            FROM pg_index ix JOIN pg_class t ON t.oid = ix.indrelid JOIN pg_class i ON i.oid = ix.indexrelid
+            WHERE t.relnamespace = 'public'::regnamespace AND ix.indisunique AND NOT ix.indisprimary
+              AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = t.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped)
+              AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = t.oid AND a.attname = 'tenant_id' AND a.attnum = ANY(ix.indkey))
+            ORDER BY 1""")
+        tenant_tables = rows(c, """SELECT count(DISTINCT attrelid) AS n FROM pg_attribute a JOIN pg_class t ON t.oid = a.attrelid
+                                   WHERE t.relnamespace = 'public'::regnamespace AND t.relkind = 'r' AND a.attname = 'tenant_id'""")[0]["n"]
+    assert tenant_tables >= 60                                   # the query looked at the tenant tables
+    assert {r["index"] for r in unscoped} == set(UNSCOPED_UNIQUE), unscoped
