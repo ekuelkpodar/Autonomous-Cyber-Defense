@@ -1,0 +1,234 @@
+"""Generated request bodies: no write route answers one with a server error.
+
+`tests/test_parameter_sweep.py` replaces one field of a smallest body with values from a fixed list, under a path that names
+no record, so many handlers stop at "not found" or at the contract. Here the path names a record the tenant holds, and the
+body is drawn from the route's own schema: mostly values the contract accepts (long text, extremes inside the stated bounds,
+the tenant's own ids and names, optional fields present or absent), sometimes one it does not. What is judged is only that
+the answer is the write or a refusal. Whether a refusal is the right one is the business of each route's own tests.
+"""
+import json
+import os
+import re
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+
+from apps.api.main import app
+from packages.core.db import rows
+from tests.test_ai_containment import _body
+from tests.test_ai_data import COMP, DOCS, MEM
+from tests.test_ai_governance import mode
+from tests.test_ai_mappings import M as MAPPING
+from tests.test_permission_sweep import _minimal_body, _parts
+from tests.test_reference_sweep import _records, _tables
+
+pytestmark = pytest.mark.security
+
+WRITES = ("post", "put", "patch", "delete")
+# Not drawn: the first ends the session the test itself uses, the second needs no session, the two machine routes take a
+# signature over the exact bytes (tests/test_ai_machine.py sends them hostile bodies).
+SKIP = {("post", "/auth/revoke-tokens"), ("post", "/auth/dev-login"), ("post", "/ai/events/signed-batches"), ("post", "/ai/decisions/signed")}
+ROLES_USED = ("tenant_admin", "analyst", "approver")
+NAMES = ("dispatch-assistant", "load-board", "broker-known", "grant-01", "run-42", "load-record-17", "synthetic", "x")
+TEXT = st.one_of(st.sampled_from(NAMES), st.text(max_size=40),
+                 st.text(alphabet=st.characters(codec="utf-8", categories=("L", "N", "P", "Z", "Cc", "Cf", "Mn")), max_size=300))
+WILD = st.one_of(st.none(), st.booleans(), st.integers(-2 ** 70, 2 ** 70), st.floats(allow_nan=False, allow_infinity=False), st.text(max_size=20),
+                 st.lists(st.none() | st.integers() | st.text(max_size=5), max_size=3), st.dictionaries(st.text(max_size=5), st.integers(), max_size=2))
+
+
+def _value(spec: dict, s: dict, pool: dict, depth: int = 0, name: str = ""):
+    """A strategy for values a body schema describes. ``pool`` holds the tenant's own record ids ("ids") and, by field name,
+    the names its own reads show, so that a field which names a record mostly names one that exists."""
+    return _typed(spec, s, pool, depth, name)
+
+
+def _typed(spec: dict, s: dict, pool: dict, depth: int, name: str):
+    ids = pool["ids"]
+    if "$ref" in s:
+        return _typed(spec, spec["components"]["schemas"][s["$ref"].rsplit("/", 1)[1]], pool, depth + 1, name)
+    for key in ("anyOf", "oneOf", "allOf"):
+        if key in s:
+            return st.one_of(*[_typed(spec, x, pool, depth + 1, name) for x in s[key]])
+    if "const" in s:
+        return st.just(s["const"])
+    if "enum" in s:
+        return st.sampled_from(s["enum"])
+    kind = s.get("type")
+    if kind == "null":
+        return st.none()
+    if kind == "boolean":
+        return st.booleans()
+    if kind == "integer":
+        low, high = s.get("minimum", s.get("exclusiveMinimum", -2 ** 63)), s.get("maximum", s.get("exclusiveMaximum", 2 ** 63))
+        low, high = int(low) + ("exclusiveMinimum" in s), int(high) - ("exclusiveMaximum" in s)
+        return st.one_of(st.sampled_from([low, high, *(n for n in (0, 1) if low <= n <= high)]), st.integers(low, high))
+    if kind == "number":
+        low, high = s.get("minimum", s.get("exclusiveMinimum", -1e300)), s.get("maximum", s.get("exclusiveMaximum", 1e300))
+        return st.one_of(st.sampled_from([low, high, *(n for n in (0, 0.5) if low <= n <= high)]), st.floats(float(low), float(high), allow_nan=False))
+    if kind == "string":
+        if s.get("format") == "uuid" or s.get("pattern", "").startswith("^[0-9a-fA-F]{8}-"):
+            # A field named for a kind of record mostly gets a record of that kind ("evidence_id": the tenant's evidence).
+            stem = name.removesuffix("_ids").removesuffix("_id").removeprefix("reviewed_").removeprefix("target_").removeprefix("supporting_")
+            fitting = sorted({i for table, got in pool["by_table"].items() if stem and stem in table for i in got})
+            return st.one_of(*[st.sampled_from(fitting)] * (3 if fitting else 0), st.sampled_from(ids), st.uuids().map(str))
+        if s.get("format") == "date-time":
+            # The contracts accept the years 1970 to 2200: mostly inside, at the edges, and sometimes outside.
+            inside = st.datetimes(datetime(1970, 1, 1), datetime(2199, 12, 31)).map(lambda d: d.isoformat() + "Z")
+            return st.one_of(inside, inside, inside, st.sampled_from(["1970-01-01T00:00:00Z", "2199-12-31T23:59:59Z", "0001-01-01T00:00:00Z",
+                                                                      "9999-12-31T23:59:59Z", "2026-12-30T10:00:00+14:00"]))
+        if s.get("format") == "date":
+            return st.dates().map(str)
+        limit = s.get("maxLength")
+        seen = [n for n in pool["names"].get(name, []) if len(n) <= (limit or 10 ** 6) and (not s.get("pattern") or re.fullmatch(s["pattern"], n))]
+        if seen:                                   # two times in three a name this tenant's reads show under the same field name
+            rest = _typed(spec, s, {**pool, "names": {}}, depth, name)
+            return st.one_of(st.sampled_from(seen), st.sampled_from(seen), rest)
+        if s.get("pattern"):
+            fits = st.from_regex(s["pattern"], fullmatch=True).filter(lambda t: len(t) <= (limit or 10 ** 6) and len(t) >= s.get("minLength", 0))
+            known = [n for n in NAMES if re.fullmatch(s["pattern"], n) and len(n) <= (limit or 10 ** 6)]
+            return st.one_of(st.sampled_from(known), fits) if known else fits
+        if s.get("minLength"):
+            return st.one_of(st.sampled_from(NAMES), TEXT.map(lambda t: (t + "x" * s["minLength"])[:limit]))
+        return TEXT if limit is None else st.one_of(TEXT.map(lambda t: t[:limit]), st.just("a" * limit), st.just("é" * limit))
+    if kind == "array":
+        return st.lists(_value(spec, s.get("items", {}), pool, depth + 1, name), min_size=s.get("minItems", 0), max_size=min(s.get("maxItems", 3), 3) or 1)
+    if kind == "object" and depth < 7:
+        props, required = s.get("properties", {}), set(s.get("required", []))
+        return st.fixed_dictionaries({k: _value(spec, v, pool, depth + 1, k) for k, v in props.items() if k in required},
+                                     optional={k: _value(spec, v, pool, depth + 1, k) for k, v in props.items() if k not in required})
+    return WILD
+
+
+def _routes(spec):
+    for path, v in sorted(spec["paths"].items()):
+        for verb in v:
+            short = path.removeprefix("/api/v1")
+            if verb in WRITES and (verb, short) not in SKIP:
+                yield verb, short, v[verb].get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema")
+
+
+SPEC = app.openapi()
+ROUTES = list(_routes(SPEC))
+_state: dict = {}
+
+
+def _prepare(t) -> dict:
+    """Once per test: records of many kinds, and for every route with a record in its path, the ids of this tenant under
+    which the route does not answer "not found" for a smallest body (so the drawn bodies reach the handler)."""
+    t.seed()
+    made = _records(t)
+    soon = (datetime.now(UTC) + timedelta(days=30)).isoformat()
+    with mode(t, "LOCAL_ENFORCE"):
+        more = [("/ai/documents", DOCS, "tenant_admin"), ("/ai/memory/proposals", MEM, "analyst"),
+                ("/ai/supply-chain/components", {"data_label": "synthetic", "components": [COMP]}, "tenant_admin"),
+                ("/ai/coverage/mappings", MAPPING, "analyst"),
+                (f"/controls/{made['control']}/exceptions", {"reason": "Synthetic: exercise postponed to next quarter.", "expires_at": soon}, "tenant_admin"),
+                (f"/controls/{made['control']}/evidence", {"evidence_id": made["evidence"], "result": "pass"}, "analyst"),
+                ("/ai/containment", _body(made["alert"], made["simulation"]), "analyst"),
+                ("/plans", {"incident_id": made["incident"], "action_type": "isolate_endpoint", "target_asset_ids": [made["asset"]],
+                            "rationale": "Synthetic plan for the generated sweep.", "expected_outcome": "Synthetic outcome.", "rollback_description": "Synthetic: nothing to undo.",
+                            "idempotency_key": f"gen-{uuid.uuid4()}"}, "analyst")]
+        refused = [(path, r.status_code, r.text[:200]) for path, body, role in more if (r := t.post(path, body, role=role)).status_code not in (200, 201)]
+    assert refused == [], refused
+    with t.conn() as c:
+        tables = [r["table_name"] for r in rows(c, """SELECT table_name FROM information_schema.columns WHERE column_name = 'id' AND data_type = 'uuid'
+                                                      AND table_schema = 'public' AND table_name = ANY(:t)""", t=_tables(t))]
+        callers = {t.users[r] for r in ROLES_USED}
+        by_table = {table: [str(r["id"]) for r in rows(c, f"SELECT id FROM {table} ORDER BY id LIMIT 2") if str(r["id"]) not in callers]  # noqa: S608
+                    for table in tables}
+    ids = sorted({i for got in by_table.values() for i in got})
+    names: dict = {}
+
+    def collect(x, key=""):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                collect(v, k)
+        elif isinstance(x, list):
+            for v in x[:40]:
+                collect(v, key)
+        elif isinstance(x, str) and 0 < len(x) <= 80 and key:
+            names.setdefault(key, set()).add(x)
+
+    for path, v in sorted(SPEC["paths"].items()):
+        if "get" in v and "{" not in path:
+            r = t.client.get(path, headers=t.h("tenant_admin"))
+            if r.status_code == 200 and r.headers.get("content-type", "").startswith("application/json"):
+                collect(r.json())
+    names = {k: sorted(v)[:60] for k, v in names.items()}
+    live: dict = {}
+    for verb, path, _schema in ROUTES:
+        if "{" not in path:
+            continue
+        found = []
+        placeholder = path[path.index("{") + 1:path.index("}")]
+        by_name = [n for k in (placeholder, placeholder.removesuffix("_id") + "_ref", "id", "external_id", "ref") for n in names.get(k, [])
+                   if "/" not in n and "-" in n and len(n) != 36]
+        for i in [*ids, *dict.fromkeys(by_name)]:
+            url = "/api/v1" + "".join(i if part.startswith("{") else part for part in _parts(path))
+            r = t.client.request(verb.upper(), url, headers=t.h("tenant_admin"), json=_minimal_body(SPEC, verb, path))
+            assert r.status_code < 500, (verb, path, r.status_code, r.text[:200])
+            if r.status_code != 404:
+                found.append(i)
+            if len(found) == 2:
+                break
+        live[(verb, path)] = found
+    return {"ids": ids, "by_table": by_table, "names": names, "live": live, "sent": 0, "by_class": {2: 0, 4: 0}, "reached": set(), "not_found": 0, "codes": {}, "per": {}}
+
+
+@pytest.fixture
+def prepared(tenant_a):
+    """Once for all the drawn examples of the test (a fixture of a generated test is set up once)."""
+    _state.clear()
+    _state.update(_prepare(tenant_a))
+
+
+# The suite draws the same 1,500 requests every time. ACIP_BODY_EXAMPLES=20000 draws that many at random instead (a hunt, not a check).
+HUNT = int(os.environ.get("ACIP_BODY_EXAMPLES", "0"))
+
+
+@settings(max_examples=HUNT or 1500, deadline=None, derandomize=not HUNT, suppress_health_check=list(HealthCheck), database=None)
+@given(st.data())
+def test_no_write_answers_a_body_drawn_from_its_own_schema_with_a_server_error(tenant_a, prepared, data):
+    verb, path, schema = data.draw(st.sampled_from(ROUTES), label="route")
+    ids = _state["ids"]
+    known = _state["live"].get((verb, path)) or ids
+    url = "/api/v1" + "".join(data.draw(st.sampled_from(known), label="path id") if part.startswith("{") else part for part in _parts(path))
+    body = data.draw(_value(SPEC, schema, {"ids": ids, "by_table": _state["by_table"], "names": _state["names"]}), label="body") if schema else None
+    if isinstance(body, dict) and body and data.draw(st.integers(0, 7), label="one field outside the contract") == 0:
+        body[data.draw(st.sampled_from(sorted(body)), label="field")] = data.draw(WILD, label="value")
+    role = data.draw(st.sampled_from(("tenant_admin", *ROLES_USED)), label="role")
+    if isinstance(body, dict) and "idempotency_key" in body and data.draw(st.booleans(), label="new key"):
+        body["idempotency_key"] = f"gen-{uuid.uuid4()}"
+    with mode(tenant_a, data.draw(st.sampled_from(["OBSERVE", "SHADOW", "LOCAL_ENFORCE"]), label="mode")):
+        r = tenant_a.client.request(verb.upper(), url, headers=tenant_a.h(role), json=body)
+    assert r.status_code < 500, (verb, path, role, r.status_code, r.text[:300])
+    assert r.status_code != 401, (verb, path)                  # the test stayed signed in
+    _state["sent"] += 1
+    _state["by_class"][r.status_code // 100] = _state["by_class"].get(r.status_code // 100, 0) + 1
+    _state["not_found"] += r.status_code == 404
+    _state["codes"][r.status_code] = _state["codes"].get(r.status_code, 0) + 1
+    per = _state["per"].setdefault((verb, path), {})
+    per[r.status_code] = per.get(r.status_code, 0) + 1
+    if r.status_code == 422:
+        try:
+            why = r.json()["error"]
+            why = str(why.get("details") or why.get("message"))[:160]
+        except Exception:  # noqa: BLE001
+            why = r.text[:160]
+        _state.setdefault("why", {}).setdefault(f"{verb} {path}", []).append(why)
+    if r.status_code not in (403, 404, 422):
+        _state["reached"].add((verb, path))
+
+
+def test_the_drawn_bodies_reached_the_handlers():
+    """Runs after the test above (same file, in order) and reads its tally: a sweep that only met refusals proves little."""
+    if not _state:
+        pytest.skip("the generated test did not run in this session")
+    if os.environ.get("TALLY"):
+        open(os.environ["TALLY"], "w").write(json.dumps({"codes": _state["codes"], "per": {f"{v} {p}": c for (v, p), c in sorted(_state["per"].items())}, "why": _state.get("why", {})}, indent=1))
+    assert _state["sent"] >= 1000
+    assert _state["by_class"][2] >= 100, _state["by_class"]
+    assert len(_state["reached"]) >= 50, (len(_state["reached"]), len(ROUTES))

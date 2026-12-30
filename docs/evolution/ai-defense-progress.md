@@ -70,5 +70,7 @@ schemas `.venv/bin/python scripts/export_schemas.py`.
 ## Limits to remember
 
 - A pause constrains only requests sent to this service.
-- Only `pause_agent` exists; the catalog names the rest as not implemented.
+- Four local actions exist (pause, suspend a delegation, block a tool for one agent, hold for review); the catalog names
+  the rest as not implemented.
+- The section 41 report is `ai-defense-report.md`; update its figures when a full run changes them.
 - Related repositories were not read (outside the session's access).
