@@ -4,6 +4,7 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
+| 2026-12-30 | Registry `ai-domains-2026.12.4` (two containment controls named); the decision reads an agent's applied containments in one statement instead of three | 585 passed, 0 failed | 139 passed (446 deselected) | not rerun (no console change) | figures unchanged |
 | 2026-12-30 | Generated test of the hold over stored requests (a fifth of the drawn requests would be allowed without it); the review list says why a request waits | 585 passed, 0 failed | 139 passed (446 deselected) | passed | `tests/test_ai_containment_properties.py` |
 | 2026-12-30 | Fourth containment action `route_to_manual_review` (example test of the whole order, generated decision test, browser step) | 584 passed, 0 failed | 139 passed (445 deselected) | passed | policy `ai-authz-2026.12.8`, migration 0051 |
 | 2026-12-30 | Generated tests of the what-if model (700 drawn inventories a run; about a third hold a usable delegation of the agent that names the tool); readiness lists the narrower actions | 583 passed, 0 failed | 138 passed (445 deselected) | passed | `tests/test_ai_whatif_properties.py` |

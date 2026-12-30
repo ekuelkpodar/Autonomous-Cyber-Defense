@@ -20,7 +20,8 @@ from sqlalchemy import Connection
 from packages.aigov import autonomy, frameworks, rules
 from packages.core.db import scalar
 
-REGISTRY_VERSION = "ai-domains-2026.12.3"   # .3: a delegation may state a rate
+# .3: a delegation may state a rate. .4: two more local containments as controls (one tool for one agent; a hold for review).
+REGISTRY_VERSION = "ai-domains-2026.12.4"
 REVIEWED = "2026-12-29"
 ROOT = Path(__file__).resolve().parents[2]
 STATES = ("UNKNOWN", "UNMAPPED", "MAPPED", "PLANNED", "IMPLEMENTED", "FIXTURE_TESTED", "SHADOW_EVALUATED", "INDEPENDENTLY_VALIDATED",
@@ -80,6 +81,10 @@ CONTROLS: dict[str, tuple[str, str, tuple[str, ...], str | None, str]] = {
                       ("tests/test_ai_containment.py",), "LOCAL_ENFORCE", "Constrains only requests sent to this service."),
     "contain.suspend": ("containment", "One delegation can be suspended locally for a lease; the agent's other delegations keep working.",
                         ("tests/test_ai_containment.py",), "LOCAL_ENFORCE", "Constrains only requests sent to this service."),
+    "contain.block_tool": ("containment", "One tool can be blocked for one agent locally for a lease; its other requests and other agents keep working.",
+                           ("tests/test_ai_containment.py",), "LOCAL_ENFORCE", "Constrains only requests sent to this service."),
+    "contain.hold": ("containment", "One agent's requests that would be allowed can be held for a second person's review for a lease.",
+                     ("tests/test_ai_containment.py",), "LOCAL_ENFORCE", "Constrains only requests sent to this service; a denial is never changed."),
     "recover.release": ("recovery", "A pause ends by release or lease; a person who did not apply it verifies with two re-evaluated requests.",
                         ("tests/test_ai_containment.py",), "LOCAL_ENFORCE", "Verifies decisions of this service, not the agent."),
     "whatif.pause": ("evaluation", "A what-if on the declared inventory shows which declared tasks would stop.", ("tests/test_ai_whatif.py",), None,
@@ -128,9 +133,11 @@ _ROWS: tuple[tuple[str, str, str, str, tuple[str, ...], tuple[str, ...], str], .
     ("Agent goal manipulation", "An agent's task changed by content or another party.", "agent", "inference", ("decisions",),
      ("decide.delegation", "rule.AI-02", *_PAUSE), "The goal is not observed; only requests outside the delegated task are."),
     ("Excessive agency", "An agent able to do more than its task needs.", "agent, delegation", "deployment, inference", ("decisions", "inventory"),
-     ("decide.delegation", "decide.prohibited", "decide.budget", "rule.AI-03", "contain.suspend", *_PAUSE), "Grants are compared with requests, not with need."),
+     ("decide.delegation", "decide.prohibited", "decide.budget", "rule.AI-03", "contain.suspend", "contain.hold", *_PAUSE),
+     "Grants are compared with requests, not with need."),
     ("Unauthorized tool usage", "An agent requesting a tool or action it was not granted.", "agent, tool", "inference", ("decisions", "events"),
-     ("decide.tool", "decide.delegation", "rule.AI-02", "rule.AI-10", *_PAUSE), "Only requests sent to this service, and results a source reports."),
+     ("decide.tool", "decide.delegation", "rule.AI-02", "rule.AI-10", "contain.block_tool", *_PAUSE),
+     "Only requests sent to this service, and results a source reports."),
     ("Agent identity misuse", "Acting under an agent identity that is not one's own.", "agent, identity", "inference", ("decisions", "inventory"),
      ("decide.identity", *_PAUSE), "A signed request shows the registered key signed it, not which agent asked."),
     ("Agent impersonation", "One agent presenting as another.", "agent", "inference", ("decisions",), ("decide.identity",),
@@ -153,7 +160,7 @@ _ROWS: tuple[tuple[str, str, str, str, tuple[str, ...], tuple[str, ...], str], .
     ("Unauthorized MCP services", "A tool server in use that was not registered.", "tool server", "deployment", ("decisions", "inventory"),
      ("decide.tool",), "Seen only when a request names it; no discovery."),
     ("Tool permission abuse", "A granted tool used beyond its purpose.", "agent, tool", "inference", ("decisions",),
-     ("decide.delegation", "decide.tool", "rule.AI-02", *_PAUSE), "Argument values are never received."),
+     ("decide.delegation", "decide.tool", "rule.AI-02", "contain.block_tool", *_PAUSE), "Argument values are never received."),
     ("Unauthorized tool changes", "A tool version in use that was not approved.", "tool", "deployment", ("decisions", "inventory"),
      ("decide.tool", "decide.manifest", "rule.AI-06"), "Relies on reported versions and digests."),
     ("Compromised model artifacts", "A model file changed or replaced in the supply chain.", "model, component", "acquisition, deployment", ("components",),

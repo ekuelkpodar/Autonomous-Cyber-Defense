@@ -274,19 +274,18 @@ def resolve(conn: Connection, tenant_id: str, p: ProposalIn, now: datetime, lock
             if p.destination_ref else None)
     # An authorized containment of this agent that is applied and whose lease has not ended (packages/aigov/containment.py).
     # The lease is judged here, at the moment of the decision: no job has to end a pause.
-    paused = bool(agent) and bool(scalar(conn, """SELECT 1 FROM ai_containments WHERE agent_id = :a AND action = 'pause_agent'
-                                                  AND status = 'applied' AND expires_at > :now LIMIT 1""", a=agent["id"], now=now))
-    # The same for a suspended delegation: the one the request names, or any grant it is derived from.
+    # One statement for the three kinds that name the agent (an agent has at most one open containment; the bound is a guard).
+    mine = rows(conn, """SELECT action, tool_ref FROM ai_containments WHERE agent_id = :a AND status = 'applied' AND expires_at > :now
+                         LIMIT 16""", a=agent["id"], now=now) if agent else []
+    paused = any(c["action"] == "pause_agent" for c in mine)
+    # For one tool of this agent: the tool the request names, in any version.
+    blocked = any(c["action"] == "block_agent_tool" and c["tool_ref"] == p.tool_ref for c in mine)
+    # The softer containment of the agent: its requests that would be allowed wait for a second person.
+    held = any(c["action"] == "route_to_manual_review" for c in mine)
+    # A suspended delegation: the one the request names, or any grant it is derived from (which may be another agent's).
     suspended = bool(link_ids) and bool(scalar(conn, """SELECT 1 FROM ai_containments WHERE delegation_id = ANY(CAST(:ids AS uuid[]))
                                                         AND action = 'suspend_delegation' AND status = 'applied' AND expires_at > :now
                                                         LIMIT 1""", ids=link_ids, now=now))
-    # And for one tool of this agent: the tool the request names, in any version.
-    blocked = bool(agent) and bool(scalar(conn, """SELECT 1 FROM ai_containments WHERE agent_id = :a AND tool_ref = :tl
-                                                   AND action = 'block_agent_tool' AND status = 'applied' AND expires_at > :now
-                                                   LIMIT 1""", a=agent["id"], tl=p.tool_ref, now=now))
-    # And the softer containment of the agent: its requests that would be allowed wait for a second person.
-    held = bool(agent) and bool(scalar(conn, """SELECT 1 FROM ai_containments WHERE agent_id = :a AND action = 'route_to_manual_review'
-                                                AND status = 'applied' AND expires_at > :now LIMIT 1""", a=agent["id"], now=now))
     # A rate, when the chain states one, is judged from this service's own allowed decisions of the last 60 seconds.
     recent = 0
     if grant is not None and not cycle and D.effective_grant(grant)["rate_per_minute"] is not None:

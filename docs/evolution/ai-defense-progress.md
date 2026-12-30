@@ -29,6 +29,7 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
   policy `ai-authz-2026.12.7`, autonomy `ai-autonomy-2026.12.2`, decision AD-11), with its own what-if kind
   `agent_tool_unavailable` (model `ai-whatif-1.2`). A fourth, `route_to_manual_review` (what would be allowed for one agent
   waits for a second person; migration 0051, the head; policy `ai-authz-2026.12.8`, autonomy `ai-autonomy-2026.12.3`, AD-12).
+  Both are named as controls in the risk registry (`ai-domains-2026.12.4`; no figure changed).
 - Also done: tenant statements per category (owner, residual risk, not applicable; migration 0046).
 - Also done: part of T2.1 (three component kinds; migration 0045, the head) and a guard test on reads of `ai_events`.
 - Next incomplete task: T4.x and T5.x wait for owner decisions (see the decisions file); the projection retries noted in

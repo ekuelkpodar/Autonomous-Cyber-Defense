@@ -1,6 +1,6 @@
 # AI risk taxonomy and coverage
 
-`packages/aigov/domains.py` (`ai-domains-2026.12.3`), `GET /ai/coverage/domains`, console: AI activity, Governance,
+`packages/aigov/domains.py` (`ai-domains-2026.12.4`), `GET /ai/coverage/domains`, console: AI activity, Governance,
 Risk coverage.
 
 ## What it is
@@ -27,7 +27,8 @@ evidence file exists, every rule exists, every control is used and no state exce
 
 ## Figures at this version
 
-Each against 80. There is deliberately no single percentage.
+Each against 80. There is deliberately no single percentage. Version `.4` added two controls (a tool blocked for one
+agent, an agent's requests held for review) to categories that already had a containment control, so no figure changed.
 
 | Dimension | Tested on fixtures | Nothing |
 |---|---|---|
