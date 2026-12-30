@@ -4,6 +4,7 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
+| 2026-12-30 | Third containment action `block_agent_tool` (example test of the whole order, generated test, browser step) | 579 passed, 0 failed | 138 passed (441 deselected) | passed | migration 0050, policy `ai-authz-2026.12.7` |
 | 2026-12-29 | Permission sweep sharpened: all 247 requests now reach the permission check (none stops at the body check) | 577 passed, 0 failed | 137 passed (440 deselected) | passed | `tests/test_permission_sweep.py` |
 | 2026-12-29 | Content-Security-Policy and two more browser headers on every answer except the API page | 577 passed, 0 failed | 137 passed (440 deselected) | passed | header test; browser run passes under the policy |
 | 2026-12-29 | No-token sweep (every route, four kinds of missing or wrong token: 401 and no row written) and hostile-value sweeps (every query parameter, path value and write body field: no server error in about 14,000 requests) | 576 passed, 0 failed | 136 passed (440 deselected) | passed | `tests/test_permission_sweep.py`, `tests/test_parameter_sweep.py`; the console now shows direction-control characters as code points (browser run) |

@@ -956,7 +956,8 @@
      "action": {
       "enum": [
        "pause_agent",
-       "suspend_delegation"
+       "suspend_delegation",
+       "block_agent_tool"
       ],
       "title": "Action",
       "type": "string"
@@ -1022,6 +1023,20 @@
       "format": "uuid",
       "title": "Simulation Id",
       "type": "string"
+     },
+     "tool_ref": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tool Ref"
      }
     },
     "required": [

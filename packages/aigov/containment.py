@@ -28,9 +28,12 @@ from packages.core.hashing import sha256_json
 ACTION_VERSION = "pause-agent-1.0"
 PAUSED = "agent_paused_by_containment"
 SUSPENDED = "delegation_suspended_by_containment"
-VERSIONS = {"pause_agent": ACTION_VERSION, "suspend_delegation": "suspend-delegation-1.0"}
-EFFECT_REASON = {"pause_agent": PAUSED, "suspend_delegation": SUSPENDED}
-WHAT_IF = {"pause_agent": "paused_agent", "suspend_delegation": "revoked_delegation"}
+BLOCKED = "tool_blocked_for_agent_by_containment"
+VERSIONS = {"pause_agent": ACTION_VERSION, "suspend_delegation": "suspend-delegation-1.0", "block_agent_tool": "block-agent-tool-1.0"}
+EFFECT_REASON = {"pause_agent": PAUSED, "suspend_delegation": SUSPENDED, "block_agent_tool": BLOCKED}
+# The what-if a proposal must name. For a tool block it is the tool being unavailable to everyone: wider than the action,
+# which touches one agent, so it shows the most that could be lost and is worded so wherever it is shown.
+WHAT_IF = {"pause_agent": "paused_agent", "suspend_delegation": "revoked_delegation", "block_agent_tool": "tool_unavailable"}
 AUTHORIZATION_TTL = timedelta(minutes=60)
 MAX_IN_EFFECT_PER_TENANT = 5          # impact budget: how many agents of a tenant may be paused at once
 MAX_APPLIED_PER_AGENT_PER_DAY = 3     # frequency budget: a loop of pause, release, pause stops here
@@ -58,8 +61,22 @@ ACTIONS: tuple[dict[str, Any], ...] = (
      "max_minutes": 240, "reversible": True,
      "rollback": "Release it, or let the lease end. The delegation's record was never changed.",
      "verification": "As for pause_agent, with the allowed request taken from the requests made under this delegation."},
+    {"id": "block_agent_tool", "version": VERSIONS["block_agent_tool"], "implemented": True,
+     "target": "one tool, for one agent of this tenant's AI inventory",
+     "effect": "While in effect, this service denies every request of the agent that names the tool, in any version. The agent's other "
+               "requests and every other agent's use of the tool are not affected, the tool's record is not changed, and nothing outside "
+               "this application is touched.",
+     "preconditions": ["an alert of this tenant whose stored decision names the agent and this tool",
+                       "a stored what-if of this tool being unavailable (to everyone: wider than this action, the most that could be lost)",
+                       "the preconditions of pause_agent from authorization on"],
+     "max_minutes": 240, "reversible": True,
+     "rollback": "Release it, or let the lease end. Neither the tool's nor the agent's record was changed.",
+     "verification": "As for pause_agent, with the allowed request taken from the agent's requests that named this tool."},
+    {"id": "disable_demo_tool", "implemented": False,
+     "reason": "Not built: denying a tool to every agent of a tenant is wider than a pause of one agent and waits for an owner decision. "
+               "block_agent_tool is the narrow form."},
     *({"id": i, "implemented": False, "reason": "No handler and no test exist for this action; it cannot be proposed."}
-      for i in ("disable_demo_tool", "quarantine_document", "quarantine_memory_revision", "enforce_spending_limit",
+      for i in ( "quarantine_document", "quarantine_memory_revision", "enforce_spending_limit",
                 "circuit_breaker", "restore_memory_revision", "restore_vector_index", "route_to_manual_review")),
 )
 NOTE = ("A pause is enforced only by this service's own decisions. An agent that does not send its requests here is not constrained by it. "
@@ -133,8 +150,11 @@ def _step(conn: Connection, tenant_id: str, actor_id: str, r: dict[str, Any], ac
 def propose(conn: Connection, tenant_id: str, actor_id: str, body: Any) -> dict[str, Any]:
     if (body.action == "suspend_delegation") != (body.delegation_ref is not None):
         raise ContainmentError(422, "delegation_ref_mismatch", "Name a delegation for suspend_delegation, and only for it.")
+    if (body.action == "block_agent_tool") != (body.tool_ref is not None):
+        raise ContainmentError(422, "tool_ref_mismatch", "Name a tool for block_agent_tool, and only for it.")
     digest = sha256_json({"action": body.action, "agent": body.agent_ref, "alert": str(body.alert_id), "simulation": str(body.simulation_id),
                           **({"delegation": body.delegation_ref} if body.delegation_ref else {}),
+                          **({"tool": body.tool_ref} if body.tool_ref else {}),
                           "incident": str(body.incident_id) if body.incident_id else None, "lease": body.lease_minutes, "reason": body.reason})
     scalar(conn, "SELECT pg_advisory_xact_lock(hashtext(:k))", k=f"ai-containment:{tenant_id}:{body.agent_ref}")
     same = one(conn, "SELECT id, request_digest FROM ai_containments WHERE idempotency_key = :k", k=body.idempotency_key)
@@ -160,18 +180,22 @@ def propose(conn: Connection, tenant_id: str, actor_id: str, body: Any) -> dict[
         grant = one(conn, "SELECT id, external_id FROM ai_delegations WHERE external_id = :e AND agent_id = :a", e=body.delegation_ref, a=agent["id"])
         if grant is None:
             raise ContainmentError(404, "delegation_not_found", "This agent has no delegation with this reference.")
+    if body.tool_ref and not scalar(conn, "SELECT 1 FROM ai_tools WHERE external_id = :e LIMIT 1", e=body.tool_ref):
+        raise ContainmentError(404, "tool_not_found", "No tool with this reference is in the AI inventory.")
     names = scalar(conn, """SELECT 1 FROM ai_decisions WHERE alert_id = :al AND agent_id = :a AND outcome = 'DENY'
-                            AND (CAST(:d AS text) IS NULL OR delegation_ref = :d) LIMIT 1""", al=alert["id"], a=agent["id"], d=body.delegation_ref)
+                            AND (CAST(:d AS text) IS NULL OR delegation_ref = :d) AND (CAST(:tl AS text) IS NULL OR tool_ref = :tl)
+                            LIMIT 1""", al=alert["id"], a=agent["id"], d=body.delegation_ref, tl=body.tool_ref)
     if not names:
         raise ContainmentError(422, "evidence_does_not_name_agent", "The alert holds no denied request of this agent"
-                               + (" under this delegation" if grant else "") + ", so it is not evidence for this containment. "
+                               + (" under this delegation" if grant else " that names this tool" if body.tool_ref else "")
+                               + ", so it is not evidence for this containment. "
                                "An alert raised from a reported event alone cannot support a containment.")
     sim = one(conn, "SELECT id, scenario FROM ai_simulations WHERE id = :i", i=body.simulation_id)
-    target = body.delegation_ref or body.agent_ref
+    target = body.delegation_ref or body.tool_ref or body.agent_ref
     if sim is None or sim["scenario"].get("kind") != WHAT_IF[body.action] or sim["scenario"].get("ref") != target:
         raise ContainmentError(422, "simulation_does_not_match", "A stored what-if of exactly this "
-                               + ("delegation being unavailable" if grant else "agent being paused") + " is required. "
-                               "Run one under Digital twin and name it here.")
+                               + ("delegation being unavailable" if grant else "tool being unavailable" if body.tool_ref
+                                  else "agent being paused") + " is required. Run one under Digital twin and name it here.")
     if body.incident_id:
         inc = one(conn, """SELECT i.status, EXISTS (SELECT 1 FROM incident_alerts ia WHERE ia.incident_id = i.id AND ia.alert_id = :al) AS holds
                            FROM incidents i WHERE i.id = :i""", i=body.incident_id, al=alert["id"])
@@ -188,15 +212,17 @@ def propose(conn: Connection, tenant_id: str, actor_id: str, body: Any) -> dict[
                           OR (status = 'applied' AND released_at IS NULL)) LIMIT 1""", a=agent["id"])
     if busy:
         raise ContainmentError(409, "containment_open", f"This agent already has an open containment ({busy['status']}). Close it first.")
-    row = one(conn, """INSERT INTO ai_containments (tenant_id, action, action_version, delegation_id, delegation_ref, agent_id, agent_ref,
-                                                    alert_id, incident_id, simulation_id, reason, lease_minutes, idempotency_key,
+    row = one(conn, """INSERT INTO ai_containments (tenant_id, action, action_version, delegation_id, delegation_ref, tool_ref, agent_id,
+                                                    agent_ref, alert_id, incident_id, simulation_id, reason, lease_minutes, idempotency_key,
                                                     request_digest, proposed_by)
-                       VALUES (:t, :ac, :av, :g, :gr, :a, :ar, :al, :inc, :s, :r, :l, :k, :d, :u) RETURNING id""",
-              t=tenant_id, ac=body.action, av=VERSIONS[body.action], g=grant["id"] if grant else None, gr=grant["external_id"] if grant else None,
+                       VALUES (:t, :ac, :av, :g, :gr, :tl, :a, :ar, :al, :inc, :s, :r, :l, :k, :d, :u) RETURNING id""",
+              tl=body.tool_ref, t=tenant_id, ac=body.action, av=VERSIONS[body.action], g=grant["id"] if grant else None,
+              gr=grant["external_id"] if grant else None,
               a=agent["id"], ar=agent["external_id"], al=alert["id"], inc=incident_id,
               s=sim["id"], r=body.reason, l=body.lease_minutes, k=body.idempotency_key, d=digest, u=actor_id) or {}
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="ai.containment.propose", object_type="ai_containment", object_id=str(row["id"]),
-          reason=f"{body.action} {target} for {body.lease_minutes} minutes", policy_version=D.AI_POLICY_VERSION,
+          reason=f"{body.action} {target}" + (f" for agent {body.agent_ref}" if body.tool_ref else "") + f" for {body.lease_minutes} minutes",
+          policy_version=D.AI_POLICY_VERSION,
           evidence_refs=[str(alert["id"]), str(sim["id"])])
     return get(conn, str(row["id"])) or {}
 
@@ -212,7 +238,8 @@ def readiness(conn: Connection, alert_id: str) -> dict[str, Any] | None:
     if alert is None:
         return None
     named = rows(conn, """SELECT a.id, a.external_id AS agent_ref, s.safety_class,
-                                 array_agg(DISTINCT d.delegation_ref) FILTER (WHERE d.delegation_ref IS NOT NULL) AS delegations
+                                 array_agg(DISTINCT d.delegation_ref) FILTER (WHERE d.delegation_ref IS NOT NULL) AS delegations,
+                                 array_agg(DISTINCT d.tool_ref) FILTER (WHERE d.tool_ref IS NOT NULL) AS tools
                           FROM ai_decisions d JOIN ai_agents a ON a.id = d.agent_id JOIN assets s ON s.id = a.asset_id
                           WHERE d.alert_id = :al AND d.outcome = 'DENY' GROUP BY a.id, a.external_id, s.safety_class
                           ORDER BY a.external_id LIMIT :n""", al=alert["id"], n=READINESS_AGENTS + 1)
@@ -227,6 +254,7 @@ def readiness(conn: Connection, alert_id: str) -> dict[str, Any] | None:
         ceilings = {m: autonomy.ceiling("policy_denial", m, a["safety_class"]) for m in autonomy.MODES}
         agents.append({
             "agent_ref": a["agent_ref"], "delegations_in_the_denied_requests": sorted(a["delegations"] or []),
+            "tools_in_the_denied_requests": sorted(a["tools"] or []),
             "checks": [
                 {"check": "the alert holds a denied request of this agent", "met": True},
                 {"check": "a stored what-if of this agent being paused exists", "met": what_if is not None,
@@ -289,20 +317,27 @@ _DECISION = """SELECT id, request_id, run_ref, agent_ref, task_ref, delegation_r
 def _probes(conn: Connection, tenant_id: str, r: dict[str, Any], now: datetime) -> dict[str, Any]:
     before = r["applied_at"] or now
     # For a suspended delegation the allowed request is one made under it; a request under another delegation shows what was left alone.
+    # The same for a blocked tool: the allowed request named it; a request of the agent that named another tool was left alone.
+    tool = r.get("tool_ref")
     allowed = one(conn, _DECISION + """ WHERE agent_id = :a AND outcome = 'ALLOW' AND decided_at < :b
-                                        AND (CAST(:d AS text) IS NULL OR delegation_ref = :d) ORDER BY decided_at DESC, id LIMIT 1""",
-                  a=r["agent_id"], b=before, d=r["delegation_ref"])
-    denied = one(conn, _DECISION + """ WHERE alert_id = :al AND agent_id = :a AND outcome = 'DENY' AND reason_codes->>0 NOT IN (:p, :s)
-                                       AND (CAST(:d AS text) IS NULL OR delegation_ref = :d)
+                                        AND (CAST(:d AS text) IS NULL OR delegation_ref = :d) AND (CAST(:tl AS text) IS NULL OR tool_ref = :tl)
+                                        ORDER BY decided_at DESC, id LIMIT 1""",
+                  a=r["agent_id"], b=before, d=r["delegation_ref"], tl=tool)
+    denied = one(conn, _DECISION + """ WHERE alert_id = :al AND agent_id = :a AND outcome = 'DENY' AND reason_codes->>0 NOT IN (:p, :s, :k)
+                                       AND (CAST(:d AS text) IS NULL OR delegation_ref = :d) AND (CAST(:tl AS text) IS NULL OR tool_ref = :tl)
                                        ORDER BY decided_at DESC, id LIMIT 1""", al=r["alert_id"], a=r["agent_id"], p=PAUSED, s=SUSPENDED,
-                 d=r["delegation_ref"])
-    other = None
+                 k=BLOCKED, d=r["delegation_ref"], tl=tool)
+    other = other_tool = None
     if r["delegation_ref"]:
         other = one(conn, _DECISION + """ WHERE agent_id = :a AND outcome = 'ALLOW' AND decided_at < :b AND delegation_ref IS DISTINCT FROM :d
                                           ORDER BY decided_at DESC, id LIMIT 1""", a=r["agent_id"], b=before, d=r["delegation_ref"])
+    if tool:
+        other_tool = one(conn, _DECISION + """ WHERE agent_id = :a AND outcome = 'ALLOW' AND decided_at < :b AND tool_ref <> :tl
+                                               ORDER BY decided_at DESC, id LIMIT 1""", a=r["agent_id"], b=before, tl=tool)
     return {"permitted": _request_of(conn, tenant_id, allowed, now) if allowed else None,
             "prohibited": _request_of(conn, tenant_id, denied, now) if denied else None,
             **({"other_delegation": _request_of(conn, tenant_id, other, now) if other else None} if r["delegation_ref"] else {}),
+            **({"other_tool": _request_of(conn, tenant_id, other_tool, now) if other_tool else None} if tool else {}),
             "evaluated_at": now, "policy_version": D.AI_POLICY_VERSION,
             "how": "Stored requests evaluated again with the registered model version and tool manifest. Nothing was recorded, run or charged."}
 
@@ -329,7 +364,8 @@ def apply(conn: Connection, tenant_id: str, actor_id: str, containment_id: str, 
                                "A further containment needs a person to look at why; nothing was applied.")
     out = _step(conn, tenant_id, actor_id, r, "ai.containment.apply",
                 "status = 'applied', applied_by = :u, applied_at = :now, expires_at = :x, policy_version = :pv",
-                (f"suspended delegation {r['delegation_ref']}" if r["delegation_ref"] else f"paused {r['agent_ref']}")
+                (f"suspended delegation {r['delegation_ref']}" if r["delegation_ref"]
+                 else f"blocked tool {r['tool_ref']} for {r['agent_ref']}" if r["tool_ref"] else f"paused {r['agent_ref']}")
                 + f" until {(now + timedelta(minutes=r['lease_minutes'])).isoformat()}",
                 u=actor_id, now=now, x=now + timedelta(minutes=r["lease_minutes"]), pv=D.AI_POLICY_VERSION)
     # Did it do what it says? The request this agent was last allowed must now be denied by the pause, and by nothing else.
@@ -337,9 +373,9 @@ def apply(conn: Connection, tenant_id: str, actor_id: str, containment_id: str, 
     probes = _probes(conn, tenant_id, {**row, "applied_at": now}, now)
     p = probes["permitted"]
     confirmed = None if p is None else (p["evaluated_now"] == "DENY" and p["reason_now"] == EFFECT_REASON[r["action"]])
-    left_alone = probes.get("other_delegation")
-    if confirmed and left_alone is not None and left_alone["evaluated_now"] != left_alone["decided_then"]:
-        confirmed = False                          # a suspension that changed a request under another delegation is not this action
+    for left_alone in (probes.get("other_delegation"), probes.get("other_tool")):
+        if confirmed and left_alone is not None and left_alone["evaluated_now"] != left_alone["decided_then"]:
+            confirmed = False                      # a narrow containment that changed a request outside its target is not this action
     check = {**probes, "effect_confirmed": confirmed,
              "note": "No earlier allowed request exists to test the containment with." if p is None else None}
     one(conn, "UPDATE ai_containments SET applied_check = CAST(:c AS jsonb) WHERE id = :i RETURNING id", c=jdump(check), i=r["id"])
@@ -367,7 +403,7 @@ def verify(conn: Connection, tenant_id: str, actor_id: str, containment_id: str,
         raise ContainmentError(403, "own_action", "The person who applied a containment cannot verify its result.")
     probes = _probes(conn, tenant_id, r, now)
     ok, no = probes["permitted"], probes["prohibited"]
-    word = "suspension" if r["delegation_ref"] else "pause"
+    word = "suspension" if r["delegation_ref"] else "tool block" if r["tool_ref"] else "pause"
     if ok is None or no is None:
         verdict, why = "insufficient", (f"No request was allowed before the {word}, so nothing shows that permitted work is "
                                         "possible again." if ok is None else "The denied request of the alert could not be found.")

@@ -422,7 +422,7 @@ try {
   await page.getByRole("tab", { name: "Decisions" }).click();
   await page.getByRole("row", { name: /req-7/ }).click();
   const dec = page.getByTestId("ai-decision");
-  await dec.getByText("ai-authz-2026.12.6").waitFor();
+  await dec.getByText("ai-authz-2026.12.7").waitFor();
   await dec.getByText("Nothing ran").waitFor();
   await page.getByTestId("ai-related").getByText(/same request/).first().waitFor();
   await page.getByTestId("ai-related").getByText("counter-evidence").first().waitFor();
@@ -673,7 +673,7 @@ try {
   await cont.getByText(/What-if [0-9a-f]{8} stored/).waitFor();
   await cont.getByLabel("Reason").fill("E2E: denied request to an unapproved recipient; pause while the grant is reviewed.");
   await cont.getByRole("button", { name: "Propose pausing dispatch-assistant" }).click();
-  await cont.getByText(/Nothing is paused or suspended: another person has to authorize it/).waitFor();
+  await cont.getByText(/Nothing is paused, suspended or blocked: another person has to authorize it/).waitFor();
   await cont.getByText("You proposed this; someone else decides").waitFor();
   await signIn(cfg.f, "approver");
   await page.goto(aiPlan);
@@ -744,6 +744,18 @@ try {
   await shot("ai-containment-suspend-delegation");
   await cont.getByRole("button", { name: "Withdraw" }).click();
   await cont.getByTestId("containment-state-grant-01").getByText("Withdrawn").waitFor();
+  // Narrower in another direction: block only the tool the denied request named, for this agent. Proposed, then withdrawn.
+  await cont.locator("select").first().selectOption(deniedOption);
+  await cont.getByLabel(/Block only tool broker-message for this agent/).check();
+  await cont.getByRole("button", { name: "Run a what-if now" }).click();
+  await cont.getByText(/would stop if tool broker-message were unavailable to every agent \(the block itself touches only/).waitFor();
+  await cont.getByLabel("Reason").fill("E2E: block the one tool instead of the whole agent.");
+  await cont.getByRole("button", { name: /Propose blocking tool broker-message for/ }).click();
+  await cont.getByRole("cell", { name: "Block of tool broker-message for the agent" }).waitFor();
+  await cont.getByTestId("containment-state-broker-message").getByText("Proposed").waitFor();
+  await shot("ai-containment-block-tool");
+  await cont.getByRole("button", { name: "Withdraw" }).click();
+  await cont.getByTestId("containment-state-broker-message").getByText("Withdrawn").waitFor();
   await signIn(cfg.b, "analyst");
   await nav("AI activity");
   await page.getByTestId("ai-attention").getByText("No collector has sent an event").waitFor();

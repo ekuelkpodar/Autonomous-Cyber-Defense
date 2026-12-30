@@ -67,8 +67,8 @@ outside the application changed.
 
 ## Not built
 
-The other actions of the catalog (suspend a delegation, quarantine a document or memory proposal, spending limit,
-circuit breaker, restore of memory or an index, manual-review routing). They are listed by
+The other actions of the catalog (disabling a tool for every agent, quarantine of a document or memory proposal,
+spending limit, circuit breaker, restore of memory or an index, manual-review routing). They are listed by
 `GET /ai/containment/actions` as not implemented and cannot be proposed.
 
 ## On the incident
@@ -121,8 +121,31 @@ The budgets count both actions together (five in effect per tenant, three per ag
 at most one open containment of either kind. In the console the form offers both once a denied request is chosen;
 the suspension is offered only when that request named a delegation.
 
-Still named and not implemented: disable demo tool, quarantine document, quarantine memory revision, enforce
-spending limit, circuit breaker, restore memory revision, restore vector index, route to manual review.
+## Blocking one tool for one agent
+
+Action `block_agent_tool` (`block-agent-tool-1.0`, migration 0050, policy `ai-authz-2026.12.7`). Narrower than a pause
+in another direction: while it is applied and its lease has not ended, this service denies the agent's requests that
+name that tool, in any version, with `tool_blocked_for_agent_by_containment`. The agent's requests with other tools
+are decided as before, every other agent keeps the tool, and neither the tool's nor the agent's record is changed.
+
+It follows the same order as a pause, with these differences:
+
+- the evidence is an alert whose denied request of the agent named that tool;
+- the stored what-if is the tool being unavailable (`tool_unavailable`). That what-if removes the tool for every agent,
+  so it is wider than the action: it shows the most that could be lost, and the console says so where it is chosen;
+- the check at apply time also evaluates a stored request of the agent that named another tool, when there is one,
+  and refuses the step if that request would be decided differently than before.
+
+The budgets count all three actions together, and an agent has at most one open containment of any kind. A denial by
+the block uses no budget, runs nothing and raises no alert. Tests: `tests/test_ai_containment.py` (the whole order with
+its refusals) and a generated test in `tests/test_ai_containment_properties.py` (drawn requests while a block is in
+effect, against a tenant without it).
+
+Denying a tool to every agent of a tenant (`disable_demo_tool` in the catalog) is not built: it is wider than a pause of
+one agent and waits for an owner decision.
+
+Still named and not implemented: disable demo tool (for every agent), quarantine document, quarantine memory revision,
+enforce spending limit, circuit breaker, restore memory revision, restore vector index, route to manual review.
 
 ## Guards in the table
 

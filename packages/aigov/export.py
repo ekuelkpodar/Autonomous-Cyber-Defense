@@ -62,7 +62,8 @@ _FILES: tuple[tuple[str, str, str, str | None, str], ...] = (
      "expires_at, review_id, alert_id, requested_by, machine_credential_id, request_signature_sha256", "decided_at", "decided_at DESC, id"),
     ("reviews.json", "ai_reviews", "id, decision_id, request_digest, policy_version, status, requested_by, reviewed_by, reviewed_at, comment, "
      "expires_at, consumed_at, created_at", "created_at", "created_at DESC, id"),
-    ("containments.json", "ai_containments", "id, action, action_version, agent_id, agent_ref, alert_id, incident_id, simulation_id, reason, "
+    ("containments.json", "ai_containments", "id, action, action_version, agent_id, agent_ref, delegation_ref, tool_ref, alert_id, "
+     "incident_id, simulation_id, reason, "
      "lease_minutes, status, proposed_by, decided_by, decided_at, decision_comment, authorization_expires_at, applied_by, applied_at, expires_at, "
      "policy_version, applied_check, released_by, released_at, release_kind, verification, verified_by, verified_at, created_at, version",
      "created_at", "created_at DESC, id"),

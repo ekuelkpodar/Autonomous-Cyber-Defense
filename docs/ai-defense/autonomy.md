@@ -1,6 +1,6 @@
 # Autonomy table
 
-`packages/aigov/autonomy.py` (`ai-autonomy-2026.12.1`), `GET /ai/autonomy`, `tests/test_ai_autonomy.py`.
+`packages/aigov/autonomy.py` (`ai-autonomy-2026.12.2`), `GET /ai/autonomy`, `tests/test_ai_autonomy.py`.
 
 How far this application may go by itself, as one table. A level limits the application's own behaviour; it is not a
 score and says nothing about an agent.
@@ -31,7 +31,7 @@ score and says nothing about an agent.
 
 Containment asks the table twice: when a containment is proposed (for the asset) and when it is applied (asset and
 mode, because the asset may have been reclassified in between). An agent on an OT or safety-critical asset cannot be
-paused or have a delegation suspended here: `409 autonomy_ceiling`. Denials at the decision point (A3) are not gated
+paused, have a delegation suspended or have a tool blocked here: `409 autonomy_ceiling`. Denials at the decision point (A3) are not gated
 by the table; a denial is always the safe direction for this service.
 
 ## Properties checked

@@ -280,6 +280,10 @@ def resolve(conn: Connection, tenant_id: str, p: ProposalIn, now: datetime, lock
     suspended = bool(link_ids) and bool(scalar(conn, """SELECT 1 FROM ai_containments WHERE delegation_id = ANY(CAST(:ids AS uuid[]))
                                                         AND action = 'suspend_delegation' AND status = 'applied' AND expires_at > :now
                                                         LIMIT 1""", ids=link_ids, now=now))
+    # And for one tool of this agent: the tool the request names, in any version.
+    blocked = bool(agent) and bool(scalar(conn, """SELECT 1 FROM ai_containments WHERE agent_id = :a AND tool_ref = :tl
+                                                   AND action = 'block_agent_tool' AND status = 'applied' AND expires_at > :now
+                                                   LIMIT 1""", a=agent["id"], tl=p.tool_ref, now=now))
     # A rate, when the chain states one, is judged from this service's own allowed decisions of the last 60 seconds.
     recent = 0
     if grant is not None and not cycle and D.effective_grant(grant)["rate_per_minute"] is not None:
@@ -299,7 +303,7 @@ def resolve(conn: Connection, tenant_id: str, p: ProposalIn, now: datetime, lock
                     tool=tool, tool_version_known=known, reported_manifest_sha256=p.manifest_sha256, grant=grant, grant_cycle=cycle,
                     resource=res, resource_requested=p.resource_ref is not None, destination=dest,
                     destination_requested=p.destination_ref is not None, approved_review=review is not None,
-                    agent_paused=paused, delegation_suspended=suspended, calls_last_minute=recent,
+                    agent_paused=paused, delegation_suspended=suspended, tool_blocked=blocked, calls_last_minute=recent,
                     already_performed=performed)
     return facts, {"agent": agent, "digest": digest, "review_id": review["id"] if review else None, "grant_ids": link_ids}
 

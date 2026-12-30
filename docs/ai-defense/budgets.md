@@ -1,6 +1,6 @@
 # Budgets on a delegation
 
-`packages/aigov/decide.py`, `packages/aigov/service.py`, migration 0041, policy `ai-authz-2026.12.6`.
+`packages/aigov/decide.py`, `packages/aigov/service.py`, migration 0041; the policy in force is `ai-authz-2026.12.7`.
 
 A delegation carries two limits, both decided by this service from its own records:
 

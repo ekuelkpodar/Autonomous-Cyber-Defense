@@ -16,6 +16,7 @@ own words; one marked **implementer** is a default the owner can change.
 
 ## Open for the owner
 
+- Denying a tool to every agent of a tenant (`disable_demo_tool`); see AD-11. The narrow form, one tool for one agent, is built.
 - Whether an AI-01 alert (raised from a reported event, with no decision) may support a pause. Today it may not.
 - Whether a pause should also be possible in SHADOW (it would then only change what "would" be decided).
 - The numbers in AD-3.
@@ -63,3 +64,16 @@ so that the owner can reverse any of them.
   says otherwise (up to 5,000), with totals. A caller that relied on the whole list in one answer must pass `limit`.
 - Open for the owner: with a million decisions in the window the baselines take about a second. A kept daily count per
   agent would remove that; it is a new stored aggregate and was not built.
+
+## AD-11: a third local containment, one tool for one agent (2026-12-30)
+
+Decided by the maintainers under AD-1 (the directive authorizes local, reversible containment). The directive names
+"disable demo tool". Of the two readings, the narrow one was built: `block_agent_tool` denies one agent's requests that
+name one tool. It is narrower than the pause AD-1 already allows, follows the same order (evidence, what-if, a second
+person, LOCAL_ENFORCE, lease, release, verification) and writes neither the tool's nor the agent's record.
+
+- The what-if it names is the existing `tool_unavailable`, which removes the tool for every agent. No agent-scoped
+  what-if exists; the wider one is used and worded as the most that could be lost.
+- Open for the owner: the wide reading (`disable_demo_tool`, a tool denied to every agent of the tenant). It affects
+  agents the evidence does not name, so its evidence rule, budget and verification are the owner's to set.
+- Open for the owner: whether the per-tenant and per-agent budgets should count the three actions separately.

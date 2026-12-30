@@ -264,6 +264,9 @@
   Autonomy (`packages/aigov/autonomy.py`): pure table; containment asks it at proposal and at apply. Keep each input able only to lower the
   level (property tests), A5 and A6 unavailable, an unknown input most restrictive, OT and safety-critical assets at A1, and every action in
   `ACTION_LEVEL` exactly when it is implemented. A changed row needs a new `AUTONOMY_VERSION`.
+  `block_agent_tool` is the same record with a tool: keep it to this agent's requests that name the tool (any version), keep the
+  apply check that a request with another tool is unchanged, never write the tool's record, and keep its what-if (`tool_unavailable`)
+  worded as wider than the action. Denying a tool to every agent (`disable_demo_tool`) needs an owner decision.
   `suspend_delegation` is the same record with a delegation: keep it narrower than a pause (only requests under that delegation or a
   grant derived from it; the apply check refuses if a request under another delegation would change), never revoke or edit the delegation.
   The response stage of an incident (`packages/aigov/response.py`) is derived on read and never stored; nothing closes an incident

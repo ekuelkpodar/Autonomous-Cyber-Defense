@@ -20,11 +20,13 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
 - Also done: generated tests of intake, decisions and requests during a pause, and isolation sweeps of every AI read
   and every AI route that names a record; defects found and fixed: a second review per repeat, a repeat denied for the
   budget's last call (policy `ai-authz-2026.12.6`), inventory compared against "the first 5,000" rows in rule
-  evaluation and the component view, reads cut without saying so (`docs/performance.md`). Migration 0049 is the head (decision time indexes, measured with a million decisions).
+  evaluation and the component view, reads cut without saying so (`docs/performance.md`). Migration 0049 added decision time indexes, measured with a million decisions.
 - Also done: sweeps over every route the application declares (`tests/test_permission_sweep.py`, `tests/test_parameter_sweep.py`):
   permission first, no answer without a valid token, no server error for fixed lists of hostile parameter, path and body
   values. They found no defect. Two browser safeguards added: the console shows direction-control characters in stored text
   as code points, and every answer but the API page carries a Content-Security-Policy.
+- Also done: more of T6.3: a third local containment, `block_agent_tool` (one tool for one agent; migration 0050, the head;
+  policy `ai-authz-2026.12.7`, autonomy `ai-autonomy-2026.12.2`, decision AD-11).
 - Also done: tenant statements per category (owner, residual risk, not applicable; migration 0046).
 - Also done: part of T2.1 (three component kinds; migration 0045, the head) and a guard test on reads of `ai_events`.
 - Next incomplete task: T4.x and T5.x wait for owner decisions (see the decisions file); the projection retries noted in

@@ -136,3 +136,58 @@ def test_a_suspension_denies_requests_under_that_delegation_and_decides_the_othe
         # which uses no budget, so a difference could only come from the budget of the enforcing tenant.
         if got["reason_codes"] != ["budget_exhausted"]:
             assert (got["outcome"], got["reason_codes"][0]) == (reference["outcome"], reference["reason_codes"][0]), (got, reference)
+
+
+# ---- one tool blocked for one agent ----------------------------------------------------------------------------
+_block = itertools.count()
+_seen: set = set()
+BLOCKED_TOOL = "broker-message"
+TOOLS = (None, BLOCKED_TOOL, "load-board", "draft-memory", "shell-runner")       # None: the tool the drawn request names
+
+
+@settings(max_examples=50, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(d=drawn, tool=st.sampled_from(TOOLS), version=st.sampled_from((None, "1.0", "1.1", "7")))
+@example(d=(3, []), tool=None, version=None)                # the review case: it names the blocked tool
+@example(d=(3, [("destination_ref", "broker-known")]), tool=None, version=None)     # the blocked tool in a request that is allowed without the block
+@example(d=(0, []), tool=None, version=None)                # another tool of the same agent
+@example(d=(0, []), tool=BLOCKED_TOOL, version="7")         # the blocked tool in a version nobody registered
+def test_a_tool_block_denies_the_agents_requests_with_that_tool_and_decides_the_others_as_before(tenant_a, tenant_b, d, tool, version):
+    n = next(_block)
+    if n == 0:
+        seed(tenant_a)
+        seed(tenant_b, gateway="OBSERVE")
+        with mode(tenant_a, "LOCAL_ENFORCE"):
+            alert, _ = _evidence(tenant_a)                  # req-7: a denied request of the agent that named the tool
+            sim = tenant_a.post("/ai/simulations", {"scenario": {"kind": "tool_unavailable", "ref": BLOCKED_TOOL}}).json()["id"]
+            c = tenant_a.post("/ai/containment", {"action": "block_agent_tool", "agent_ref": AGENT, "tool_ref": BLOCKED_TOOL, "alert_id": alert,
+                                                  "simulation_id": sim, "reason": "Block the tool the denied request named.",
+                                                  "lease_minutes": 30, "idempotency_key": "blk-1"}).json()
+            c = tenant_a.post(f"/ai/containment/{c['id']}/decision", {"decision": "approve", "expected_version": c["version"]}, role="approver").json()
+            c = tenant_a.post(f"/ai/containment/{c['id']}/apply", {"expected_version": c["version"]}).json()
+        assert c["status"] == "applied" and c["in_effect"] is True, c
+    base, changes = d
+    p = {**BASES[base], **dict(changes), "request_id": f"blk-{n}"}
+    if tool:
+        p["tool_ref"] = tool
+    if version:
+        p["tool_version"] = version
+    with mode(tenant_b, "SHADOW"):
+        reference = tenant_b.post("/ai/decisions", p).json()
+    before = _counts(tenant_a)
+    with mode(tenant_a, "LOCAL_ENFORCE"):
+        got = tenant_a.post("/ai/decisions", p).json()
+    after = _counts(tenant_a)
+    under = p["tool_ref"] == BLOCKED_TOOL and p["agent_ref"] == AGENT
+    event(f"{'the blocked tool' if under else 'elsewhere'}, without the block: {reference['outcome']}")
+    if under:
+        assert got["outcome"] == "DENY" and got["local_effect"] is None, got
+        assert (after["effects"], after["used"], after["reviews"]) == (before["effects"], before["used"], before["reviews"])
+        if reference["outcome"] != "DENY":
+            _seen.add(reference["outcome"])
+            assert got["reason_codes"] == [containment.BLOCKED] and got["alert_id"] is None and after["alerts"] == before["alerts"]
+        # The fixed examples come first: by the time generated cases run, both kinds of request the block alone denies were seen.
+        assert n < 4 or _seen >= {"ALLOW", "REQUIRE_REVIEW"}, _seen
+    elif got["reason_codes"] != ["budget_exhausted"]:
+        # Another tool, or another agent with this tool, is decided as in the tenant without the block (which is asked in
+        # SHADOW and so uses no budget: only the enforcing tenant's budget could differ).
+        assert (got["outcome"], got["reason_codes"][0]) == (reference["outcome"], reference["reason_codes"][0]), (got, reference)

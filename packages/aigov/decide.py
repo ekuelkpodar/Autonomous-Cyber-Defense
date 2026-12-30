@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-AI_POLICY_VERSION = "ai-authz-2026.12.6"   # .6: a repeat of a request that already ran is not denied for a used-up call budget
+AI_POLICY_VERSION = "ai-authz-2026.12.7"   # .6: a repeat of a request that already ran is not denied for a used-up call budget
 MODES = ("OBSERVE", "SHADOW", "LOCAL_ENFORCE")
 CLASS_RANK = {"public": 0, "internal": 1, "restricted": 2}
 MAX_CHAIN = 5
@@ -67,6 +67,7 @@ class Facts:
     approved_review: bool = False                # a second person approved exactly this request, and it has not expired
     agent_paused: bool = False                   # an authorized containment of this agent is applied and its lease has not ended
     delegation_suspended: bool = False           # the same, for the delegation the request names or one it is derived from
+    tool_blocked: bool = False                   # the same, for this agent and the tool the request names (any version of it)
     calls_last_minute: int = 0                   # requests this service allowed under the named delegation in the last 60 seconds
     already_performed: bool = False              # the demo tool already ran for this request (same id, same content)
 
@@ -130,6 +131,8 @@ def decide(f: Facts) -> Outcome:   # noqa: C901, PLR0911, PLR0912 - one ordered 
         return _deny("agent_not_active_or_approved")
     if f.agent_paused:
         return _deny("agent_paused_by_containment")
+    if f.tool_blocked:
+        return _deny("tool_blocked_for_agent_by_containment")
     if f.reported_model_version is None or f.agent.get("model_version") is None:
         return _deny("model_version_unknown")
     if f.reported_model_version != f.agent["model_version"]:

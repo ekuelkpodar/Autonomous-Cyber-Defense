@@ -24,8 +24,8 @@ What is not built, so that nothing reads as done. Section numbers are the direct
 - Section 21 (what-if): five scenario kinds on declared records; nothing beyond them.
 - Section 23 (incidents): the response stage is derived for incidents with a local containment. Not built: the wider
   state list for incidents in general (triaged, reopen), a response stage for anything else.
-- Section 24 (actions): two of the named actions exist (pause an agent, suspend a delegation). Not built: disable demo
-  tool, quarantine document, quarantine memory revision, spending limit, circuit breaker, restore memory revision,
+- Section 24 (actions): three actions exist (pause an agent, suspend a delegation, block one tool for one agent). Not built:
+  disable a tool for every agent (owner decision, AD-11), quarantine document, quarantine memory revision, spending limit, circuit breaker, restore memory revision,
   restore vector index, route to manual review. Quarantining a document or a memory revision needs an owner decision
   first: the autonomy table allows a containment only on a stored policy denial, and neither has one. A document can be
   revoked and a memory entry rolled back by a person today, outside the containment record.

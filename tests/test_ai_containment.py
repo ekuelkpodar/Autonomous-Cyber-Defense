@@ -69,7 +69,7 @@ def test_a_pause_is_proposed_authorized_applied_released_and_verified_and_change
                                      scalar(conn, "SELECT count(*) FROM ai_fixture_effects"), scalar(conn, "SELECT count(*) FROM alerts"))
         paused = _ask(tenant_a, "during-1")
         assert (paused["outcome"], paused["reason_codes"], paused["local_effect"]) == ("DENY", [containment.PAUSED], None)
-        assert paused["policy_version"] == D.AI_POLICY_VERSION == "ai-authz-2026.12.6"
+        assert paused["policy_version"] == D.AI_POLICY_VERSION == "ai-authz-2026.12.7"
         with tenant_a.conn() as conn:
             assert used == scalar(conn, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'")
             assert effects == scalar(conn, "SELECT count(*) FROM ai_fixture_effects") and alerts == scalar(conn, "SELECT count(*) FROM alerts")
@@ -127,8 +127,8 @@ def test_a_proposal_needs_evidence_that_names_the_agent_and_a_what_if_of_this_pa
     with tenant_a.conn() as c:
         assert scalar(c, "SELECT count(*) FROM ai_containments") == 0
     cat = tenant_a.get("/ai/containment/actions").json()
-    assert [a["id"] for a in cat["actions"] if a["implemented"]] == ["pause_agent", "suspend_delegation"] and cat["can_apply_now"] is False
-    assert all("No handler" in a["reason"] for a in cat["actions"] if not a["implemented"])
+    assert [a["id"] for a in cat["actions"] if a["implemented"]] == ["pause_agent", "suspend_delegation", "block_agent_tool"] and cat["can_apply_now"] is False
+    assert all("No handler" in a["reason"] or "owner decision" in a["reason"] for a in cat["actions"] if not a["implemented"])
 
 
 def test_a_lease_ends_by_itself_an_old_authorization_applies_nothing_and_the_budgets_hold(tenant_a, monkeypatch):
@@ -138,7 +138,7 @@ def test_a_lease_ends_by_itself_an_old_authorization_applies_nothing_and_the_bud
     t0 = datetime.now(UTC)
 
     def make(key, conn, at):
-        c = containment.propose(conn, tenant_a.id, analyst, type("B", (), _body(alert, sim, key=key, lease_minutes=5, incident_id=None, delegation_ref=None))())
+        c = containment.propose(conn, tenant_a.id, analyst, type("B", (), _body(alert, sim, key=key, lease_minutes=5, incident_id=None, delegation_ref=None, tool_ref=None))())
         return containment.decide(conn, tenant_a.id, approver, str(c["id"]), "approve", None, c["version"], now=at)
 
     with tenant_a.conn() as conn:
@@ -162,7 +162,7 @@ def test_a_lease_ends_by_itself_an_old_authorization_applies_nothing_and_the_bud
         shown = containment.get(conn, str(a["id"]), now=late)
         assert (shown["status"], shown["state"], shown["in_effect"]) == ("applied", "lease_ended", False)
         with pytest.raises(containment.ContainmentError):                                 # still open until a person closes it
-            containment.propose(conn, tenant_a.id, analyst, type("B", (), _body(alert, sim, key="k-open", incident_id=None, delegation_ref=None))())
+            containment.propose(conn, tenant_a.id, analyst, type("B", (), _body(alert, sim, key="k-open", incident_id=None, delegation_ref=None, tool_ref=None))())
         closed = containment.release(conn, tenant_a.id, analyst, str(a["id"]), shown["version"], now=late)
         assert closed["release_kind"] == "lease_ended" and closed["released_at"] == t0 + timedelta(minutes=5)
         # Frequency budget: the fourth pause of one agent in 24 hours is refused.
@@ -191,7 +191,7 @@ def test_verification_without_an_earlier_allowed_request_is_insufficient_and_a_f
     analyst, approver = tenant_a.users["analyst"], tenant_a.users["approver"]
     now = datetime.now(UTC)
     with tenant_a.conn() as conn:
-        c = containment.propose(conn, tenant_a.id, analyst, type("B", (), _body(alert, sim, incident_id=None, delegation_ref=None))())
+        c = containment.propose(conn, tenant_a.id, analyst, type("B", (), _body(alert, sim, incident_id=None, delegation_ref=None, tool_ref=None))())
         c = containment.decide(conn, tenant_a.id, approver, str(c["id"]), "approve", None, c["version"], now=now)
         long_ago = now - timedelta(days=2)                                               # applied before any request of the agent was allowed
         c = containment.apply(conn, tenant_a.id, analyst, str(c["id"]), c["version"], "LOCAL_ENFORCE", now=long_ago + timedelta(days=2))
@@ -354,3 +354,73 @@ def test_suspending_one_delegation_denies_only_requests_under_it_and_is_verified
     assert tenant_b.get(url).status_code == 404
     with tenant_a.conn() as conn:
         assert verify_chain(conn)["ok"] is True
+
+
+def test_blocking_one_tool_for_one_agent_denies_only_its_requests_with_that_tool(tenant_a, tenant_b):
+    seed(tenant_a)
+    TOOL = "broker-message"
+    with mode(tenant_a, "LOCAL_ENFORCE"):
+        with_tool = proposal("req-3", request_id="bt-with", destination_ref="broker-known", run_id="run-bt")
+        other_tool = proposal("req-1", request_id="bt-other", run_id="run-bt")
+        assert tenant_a.post("/ai/decisions", with_tool).json()["outcome"] == "ALLOW"          # the agent was allowed this tool before
+        assert tenant_a.post("/ai/decisions", other_tool).json()["outcome"] == "ALLOW"
+        alert, pause_sim = _evidence(tenant_a)                                               # req-7: denied, and it named broker-message
+        sim = tenant_a.post("/ai/simulations", {"scenario": {"kind": "tool_unavailable", "ref": TOOL}}).json()["id"]
+        body = {"action": "block_agent_tool", "agent_ref": AGENT, "tool_ref": TOOL, "alert_id": alert, "simulation_id": sim,
+                "reason": "Block the tool the denied request named, for this agent only.", "lease_minutes": 15, "idempotency_key": "bt-1"}
+        bad = lambda **over: tenant_a.post("/ai/containment", {**body, "idempotency_key": "bt-bad", **over}).json()["error"]["code"]   # noqa: E731
+        assert bad(tool_ref=None) == "tool_ref_mismatch" and bad(action="pause_agent") == "tool_ref_mismatch"
+        assert bad(tool_ref="tool-none") == "tool_not_found"
+        assert bad(tool_ref="load-board") == "evidence_does_not_name_agent"                  # the alert's denied request named another tool
+        assert bad(simulation_id=pause_sim) == "simulation_does_not_match"                    # a what-if of the pause is not one of this tool
+        load_sim = tenant_a.post("/ai/simulations", {"scenario": {"kind": "tool_unavailable", "ref": "load-board"}}).json()["id"]
+        assert bad(simulation_id=load_sim) == "simulation_does_not_match"                     # nor is a what-if of another tool
+        c = tenant_a.post("/ai/containment", body).json()
+        assert (c["action"], c["tool_ref"], c["delegation_ref"], c["action_version"], c["status"]) == \
+            ("block_agent_tool", TOOL, None, "block-agent-tool-1.0", "proposed")
+        url = f"/ai/containment/{c['id']}"
+        assert tenant_a.post(url + "/decision", {"decision": "approve", "expected_version": c["version"]}).status_code == 403   # the proposer
+        c = tenant_a.post(url + "/decision", {"decision": "approve", "expected_version": c["version"]}, role="approver").json()
+        assert tenant_a.post("/ai/decisions", {**with_tool, "request_id": "bt-before"}).json()["outcome"] == "ALLOW"            # authorized is not applied
+        c = tenant_a.post(url + "/apply", {"expected_version": c["version"]}).json()
+        chk = c["applied_check"]
+        assert chk["effect_confirmed"] is True and chk["permitted"]["reason_now"] == containment.BLOCKED
+        assert (chk["other_tool"]["tool_ref"], chk["other_tool"]["decided_then"], chk["other_tool"]["evaluated_now"]) == ("load-board", "ALLOW", "ALLOW")
+        with tenant_a.conn() as conn:
+            used = scalar(conn, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'")
+            alerts = scalar(conn, "SELECT count(*) FROM alerts")
+            tools = rows(conn, "SELECT external_id, tool_version, status, updated_at FROM ai_tools ORDER BY 1, 2")
+            agent = rows(conn, "SELECT status, approval_state, updated_at FROM ai_agents WHERE external_id = :a", a=AGENT)
+        # With the tool: denied, nothing runs, no budget, no alert, whatever the version named. With another tool: as before.
+        for i, version in enumerate(("1.0", "1.1", "9.9")):
+            got = tenant_a.post("/ai/decisions", {**with_tool, "request_id": f"bt-during-{i}", "tool_version": version}).json()
+            assert (got["outcome"], got["reason_codes"], got["local_effect"], got["alert_id"]) == ("DENY", [containment.BLOCKED], None, None), got
+        assert tenant_a.post("/ai/decisions", {**other_tool, "request_id": "bt-other-during"}).json()["outcome"] == "ALLOW"
+        with tenant_a.conn() as conn:
+            assert scalar(conn, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'") == used + 1   # only the other tool's call
+            assert scalar(conn, "SELECT count(*) FROM alerts") == alerts
+            # Neither the tool's nor the agent's record was written: the block is a fact the decision reads.
+            assert rows(conn, "SELECT external_id, tool_version, status, updated_at FROM ai_tools ORDER BY 1, 2") == tools
+            assert rows(conn, "SELECT status, approval_state, updated_at FROM ai_agents WHERE external_id = :a", a=AGENT) == agent
+        # Another tenant with the same names is not touched (the gateway mode of this block holds for the whole application).
+        seed(tenant_b)
+        assert tenant_b.post("/ai/decisions", {**with_tool, "request_id": "bt-b"}).json()["outcome"] == "ALLOW"
+        # The list names the tool; release and verification work as for a pause.
+        listed = next(x for x in tenant_a.get("/ai/containment").json()["items"] if x["id"] == c["id"])
+        assert listed["in_effect"] is True and listed["tool_ref"] == TOOL
+        rel = tenant_a.post(url + "/release", {"expected_version": c["version"]}).json()
+        assert tenant_a.post("/ai/decisions", {**with_tool, "request_id": "bt-after"}).json()["outcome"] == "ALLOW"
+        assert tenant_a.post(url + "/verify", {"expected_version": rel["version"]}, role="analyst").status_code == 403      # the person who applied it
+        ver = tenant_a.post(url + "/verify", {"expected_version": rel["version"]}, role="auditor").json()
+        v = ver["verification"]
+        assert ver["status"] == "verified" and "tool block" in v["why"]
+        assert (v["permitted"]["tool_ref"], v["permitted"]["evaluated_now"], v["prohibited"]["evaluated_now"]) == (TOOL, "ALLOW", "DENY")
+    with tenant_a.conn() as conn:
+        assert scalar(conn, "SELECT count(*) FROM ai_decisions WHERE request_id LIKE 'bt-with%' OR request_id LIKE 'req-7%'") == 2   # probes record nothing
+        said = rows(conn, "SELECT reason FROM audit_log WHERE object_type = 'ai_containment' AND action = 'ai.containment.apply'")
+        assert said[-1]["reason"].startswith(f"blocked tool {TOOL} for {AGENT} until ")
+        assert verify_chain(conn)["ok"] is True
+    # The catalog and the autonomy table name it; the tenant-wide form stays unbuilt, with the reason.
+    actions = {a["id"]: a for a in tenant_a.get("/ai/containment/actions").json()["actions"]}
+    assert actions["block_agent_tool"]["implemented"] is True and actions["disable_demo_tool"]["implemented"] is False
+    assert "owner decision" in actions["disable_demo_tool"]["reason"]
