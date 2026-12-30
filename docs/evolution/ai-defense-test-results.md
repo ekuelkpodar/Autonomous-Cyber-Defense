@@ -4,6 +4,7 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
+| 2026-12-29 | Permission sweep: every route handler starts with a permission check (8 named exceptions); 247 write requests by roles without the permission with a body built from the route's schema, 221 refused by the check and 26 by the body check before it, no row changed in any tenant table but the audit log | 572 passed, 0 failed | 132 passed (440 deselected) | passed | `tests/test_permission_sweep.py` |
 | 2026-12-29 | Generated test of requests during a delegation suspension; guard test for decision groupings | 570 passed, 0 failed | 130 passed (440 deselected) | passed | 50 drawn requests plus three fixed examples |
 | 2026-12-29 | Decision time indexes (migration 0049), first decisions by index | 568 passed, 0 failed | 130 passed (438 deselected) | passed | measured with 1,000,000 decisions in the scratch database |
 | 2026-12-29 | Table constraint: the verifier of a containment did not apply it (migration 0048) | 568 passed, 0 failed | 130 passed (438 deselected) | passed | extended `tests/test_ai_containment.py` |
