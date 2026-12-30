@@ -4,6 +4,14 @@ export class ApiErr extends Error {
   }
 }
 
+// Characters that change the order in which text is drawn, or that draw nothing (direction overrides, embeddings and
+// isolates; other control characters except tab and line breaks). A stored name or reason can hold them, and a reviewer
+// would then read something other than what is stored. The console shows each as its code point instead; the API
+// returns the text as stored.
+const HIDDEN = /[\u202A-\u202E\u2066-\u2069\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
+export const showHidden = (s: string) => s.replace(HIDDEN, c => `[U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);
+const visible = (_k: string, v: unknown) => (typeof v === "string" ? showHidden(v) : v);
+
 const KEY = "acip.token";
 export const getToken = () => sessionStorage.getItem(KEY);
 export const setToken = (t: string | null) => (t ? sessionStorage.setItem(KEY, t) : sessionStorage.removeItem(KEY));
@@ -28,7 +36,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   }
   const text = await res.text();
   let data: any = null;
-  try { data = text ? JSON.parse(text) : null; } catch { /* non-JSON body */ }
+  try { data = text ? JSON.parse(text, visible) : null; } catch { /* non-JSON body */ }
   if (res.status === 401 && token) {
     setToken(null);
     window.dispatchEvent(new Event("acip:signed-out"));

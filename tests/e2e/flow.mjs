@@ -566,6 +566,19 @@ try {
   await page.reload();
   await page.getByRole("tab", { name: "AI inventory" }).and(page.locator('[aria-selected="true"]')).waitFor();
   await page.getByTestId("inv-approval").waitFor();
+  // A stored name can hold a character that reverses the order in which text is drawn. The console shows the code point
+  // instead, so that what a reviewer reads is what is stored.
+  const hiddenStored = await page.evaluate(async () => {
+    const h = { Authorization: `Bearer ${sessionStorage.getItem("acip.token")}`, "Content-Type": "application/json" };
+    const first = (await (await fetch("/api/v1/ai/assets?limit=1", { headers: h })).json()).items[0];
+    const agent = { external_id: "agent-hidden-char", name: "Report \u202Efdp.exe (synthetic)", asset_external_id: first.asset_external_id };
+    const r = await fetch("/api/v1/ai/inventory", { method: "POST", headers: h,
+      body: JSON.stringify({ data_label: "synthetic", agents: [agent], tools: [], resources: [], destinations: [], delegations: [] }) });
+    return r.status;
+  });
+  if (hiddenStored !== 201) throw new Error(`agent with a hidden character was not stored: ${hiddenStored}`);
+  await page.reload();
+  await page.getByText("Report [U+202E]fdp.exe (synthetic)").first().waitFor();
   // The filters are answered by the server for every record: a status no agent has says so instead of showing an empty table.
   await page.getByTestId("more-agents").getByText(/agents shown; no more match/).waitFor();
   await page.getByTestId("inv-status").selectOption("retired");

@@ -147,3 +147,27 @@ def _fill(spec: dict, s: dict, depth: int):
             return "a" * max(64, s.get("minLength", 64))
         return "x" * max(3, s.get("minLength", 3))
     return {}
+
+
+# Routes that answer without a token: nothing of a tenant is behind them.
+OPEN = {("post", "/auth/dev-login"), ("get", "/health/live"), ("get", "/health/ready")}
+
+
+def test_no_route_answers_without_a_valid_token(tenant_a):
+    seed(tenant_a)
+    had = _rows(tenant_a)
+    spec, asked = app.openapi(), 0
+    token = tenant_a.h("tenant_admin")["Authorization"]
+    forged = token[:-6] + ("aaaaaa" if not token.endswith("aaaaaa") else "bbbbbb")          # a real token with another signature
+    for verb, path, _ in _handlers():
+        if (verb, path) in OPEN:
+            continue
+        url = "/api/v1" + "".join(str(uuid.uuid4()) if part.startswith("{") else part for part in _parts(path))
+        body = None if verb == "get" else _minimal_body(spec, verb, path)
+        for headers in ({}, {"Authorization": "Bearer not-a-token"}, {"Authorization": forged}, {"Authorization": token.removeprefix("Bearer ")}):
+            r = tenant_a.client.request(verb.upper(), url, headers=headers, json=body)
+            assert r.status_code == 401, (verb, path, headers, r.status_code, r.text[:200])
+            assert tenant_a.slug not in r.text and tenant_a.id not in r.text
+            asked += 1
+    assert asked > 800
+    assert _rows(tenant_a) == had                                            # not even an audit entry: nobody was identified
