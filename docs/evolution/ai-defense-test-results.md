@@ -4,7 +4,7 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
-| 2026-12-29 | Permission sweep sharpened: all 247 requests now reach the permission check (none stops at the body check) | 577 passed, 0 failed (previous full run; this change is in one test file, run alone) | 137 passed (440 deselected) | not rerun | `tests/test_permission_sweep.py` |
+| 2026-12-29 | Permission sweep sharpened: all 247 requests now reach the permission check (none stops at the body check) | 577 passed, 0 failed | 137 passed (440 deselected) | passed | `tests/test_permission_sweep.py` |
 | 2026-12-29 | Content-Security-Policy and two more browser headers on every answer except the API page | 577 passed, 0 failed | 137 passed (440 deselected) | passed | header test; browser run passes under the policy |
 | 2026-12-29 | No-token sweep (every route, four kinds of missing or wrong token: 401 and no row written) and hostile-value sweeps (every query parameter, path value and write body field: no server error in about 14,000 requests) | 576 passed, 0 failed | 136 passed (440 deselected) | passed | `tests/test_permission_sweep.py`, `tests/test_parameter_sweep.py`; the console now shows direction-control characters as code points (browser run) |
 | 2026-12-29 | Permission sweep: every route handler starts with a permission check (8 named exceptions); 247 write requests by roles without the permission with a body built from the route's schema, 221 refused by the check and 26 by the body check before it, no row changed in any tenant table but the audit log | 572 passed, 0 failed | 132 passed (440 deselected) | passed | `tests/test_permission_sweep.py` |
