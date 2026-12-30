@@ -18,7 +18,7 @@ from tests.test_ai_isolation_sweep import _fingerprint
 pytestmark = pytest.mark.security
 
 ROUTES = pathlib.Path(__file__).resolve().parents[1] / "apps" / "api" / "routes"
-FLOOR = 200
+ALLOWED_BODY_STOPS = 0          # requests that may stop at the body check instead of reaching the permission check
 VERBS = ("get", "post", "put", "patch", "delete")
 # Routes that do not start with a permission check, each with the reason. Anything else fails the first test.
 NO_PERMISSION_FIRST = {
@@ -72,14 +72,14 @@ def test_a_role_without_the_permission_gets_a_refusal_and_changes_nothing(tenant
         for role in ROLES:
             if authorize(role, perm).allow:
                 continue
-            # The body is checked before the handler runs: where the body built from the schema does not pass, the answer is 422.
-            r = tenant_a.client.request(verb.upper(), url, headers=tenant_a.h(role), json=_minimal_body(spec, verb, path))
+            required = {q["name"]: "x" for q in spec["paths"]["/api/v1" + path][verb].get("parameters", []) if q["in"] == "query" and q.get("required")}
+            r = tenant_a.client.request(verb.upper(), url, headers=tenant_a.h(role), json=_minimal_body(spec, verb, path), params=required)
             assert r.status_code in (403, 422), (verb, path, role, r.status_code, r.text[:200])
             asked += 1
             refused_by_permission += r.status_code == 403
-    # Where the built body did not pass the body check (422) the permission check was not reached; for those routes the
-    # first test is what shows that the handler starts with it.
-    assert asked > 200 and refused_by_permission > FLOOR, (asked, refused_by_permission)
+    # Every request reached the permission check: none stopped at the body check before it. A new route whose body the
+    # builder below cannot fill fails here, until the builder learns its pattern.
+    assert asked > 200 and refused_by_permission >= asked - ALLOWED_BODY_STOPS, (asked, refused_by_permission)
     assert _fingerprint(tenant_a) == before
     now = _rows(tenant_a)
     assert {t: n for t, n in now.items() if t != "audit_log"} == {t: n for t, n in had.items() if t != "audit_log"}
@@ -143,7 +143,14 @@ def _fill(spec: dict, s: dict, depth: int):
             return str(uuid.uuid4())
         if s.get("format") == "date-time":
             return "2026-01-01T00:00:00Z"
-        if "[0-9a-f" in s.get("pattern", ""):
+        pattern = s.get("pattern", "")
+        if pattern.startswith("^[0-9a-fA-F]{8}-"):
+            return str(uuid.uuid4())
+        if pattern.startswith("^AIS-"):
+            return "AIS-01"
+        if pattern.startswith("^D3-"):
+            return "D3-X"
+        if "[0-9a-f" in pattern:
             return "a" * max(64, s.get("minLength", 64))
         return "x" * max(3, s.get("minLength", 3))
     return {}
