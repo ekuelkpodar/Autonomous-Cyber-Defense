@@ -84,6 +84,8 @@
   the tenant connection before it is stored in a column (`tests/test_reference_sweep.py` sends another tenant's ids to every write and
   read). `scripts/check_tenant_references.py` reports such rows and must stay read-only: never make it repair or delete.
   A unique index on a tenant table includes `tenant_id`, or is named with its reason in `UNSCOPED_UNIQUE` (a test enforces this).
+  The same file checks from the catalog that every tenant table has row-level security forced with the one policy; `users` and `outbox`
+  are enabled, not forced, by design (`NOT_FORCED`).
 - Every foreign-key column needs an index that starts with it (a test enforces this). After a change that
   touches known assets, queue work with `enqueue_for_assets`, not a whole-tenant message.
 - Every graph source query returns an `owner` column: an asset id, the id of the incident, plan, control,

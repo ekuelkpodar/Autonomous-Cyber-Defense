@@ -73,3 +73,37 @@ def test_every_unique_index_on_a_tenant_table_is_scoped_by_tenant(engines):
                                    WHERE t.relnamespace = 'public'::regnamespace AND t.relkind = 'r' AND a.attname = 'tenant_id'""")[0]["n"]
     assert tenant_tables >= 60                                   # the query looked at the tenant tables
     assert {r["index"] for r in unscoped} == set(UNSCOPED_UNIQUE), unscoped
+
+
+# Tenant tables whose row-level security binds the application role but is not forced on the owner, by design: the narrow
+# owner functions (sign-in, the worker's queue) must read them before a tenant is known (migration 0001).
+NOT_FORCED = {"users", "outbox"}
+
+
+def test_every_tenant_table_is_under_row_level_security_with_the_one_policy(engines):
+    """Read from the catalog, so a new tenant table is covered the day its migration adds it: row-level security is on and
+    forced, and the single policy lets a session see and write only rows of the tenant it is set to."""
+    admin, _ = engines
+    with admin.connect() as c:
+        tables = rows(c, """SELECT t.relname AS name, t.relrowsecurity AS enabled, t.relforcerowsecurity AS forced
+                            FROM pg_class t WHERE t.relnamespace = 'public'::regnamespace AND t.relkind = 'r'
+                              AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = t.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped)
+                            ORDER BY 1""")
+        policies = rows(c, "SELECT tablename, cmd, permissive, qual, with_check FROM pg_policies WHERE schemaname = 'public'")
+        app = rows(c, "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = 'acip_app'")[0]
+        owned = rows(c, "SELECT count(*) AS n FROM pg_tables WHERE schemaname = 'public' AND tableowner = 'acip_app'")[0]["n"]
+        may_truncate = rows(c, """SELECT count(*) AS n FROM pg_class t WHERE t.relnamespace = 'public'::regnamespace AND t.relkind = 'r'
+                                  AND has_table_privilege('acip_app', t.oid, 'TRUNCATE')""")[0]["n"]
+    assert len(tables) >= 70
+    assert [t["name"] for t in tables if not t["enabled"]] == []
+    assert {t["name"] for t in tables if not t["forced"]} == NOT_FORCED
+    by_table: dict = {}
+    for p in policies:
+        by_table.setdefault(p["tablename"], []).append(p)
+    rule = "(tenant_id = app_current_tenant())"
+    for t in tables:
+        got = by_table.get(t["name"], [])
+        assert len(got) == 1, (t["name"], got)                      # one policy: a second permissive one would widen the first
+        assert (got[0]["cmd"], got[0]["permissive"], got[0]["qual"], got[0]["with_check"]) == ("ALL", "PERMISSIVE", rule, rule), (t["name"], got[0])
+    # The role the application connects as can neither step around the policy nor empty a table.
+    assert (app["rolsuper"], app["rolbypassrls"], owned, may_truncate) == (False, False, 0, 0)
