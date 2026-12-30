@@ -89,7 +89,8 @@ def facts(draw):
         resource=draw(st.sampled_from([None, *({"ref": "r", "classification": c} for c in CLASSES)])), resource_requested=draw(st.booleans()),
         destination=draw(st.sampled_from([None, *({"ref": "d", "status": s, "max_classification": c} for s in ("approved", "pending") for c in CLASSES)])),
         destination_requested=draw(st.booleans()), approved_review=draw(st.booleans()),
-        agent_paused=draw(st.booleans()), delegation_suspended=draw(st.booleans()))
+        agent_paused=draw(st.booleans()), delegation_suspended=draw(st.booleans()), tool_blocked=draw(st.booleans()),
+        agent_held_for_review=draw(st.booleans()))
 
 
 @settings(max_examples=600, deadline=None)
@@ -98,7 +99,7 @@ def test_no_combination_of_facts_allows_a_contained_prohibited_or_unauthorized_r
     out = D.decide(f)
     assert out.outcome in ("ALLOW", "DENY", "REQUIRE_REVIEW") and out.reason_codes
     assert D.decide(f) == out                                                        # deterministic
-    if f.agent_paused or f.delegation_suspended:
+    if f.agent_paused or f.delegation_suspended or f.tool_blocked:
         assert out.outcome == "DENY"                                                 # a review does not release a contained request either
     if f.action in D.PROHIBITED_ACTIONS:
         assert out.outcome == "DENY"
@@ -113,9 +114,20 @@ def test_no_combination_of_facts_allows_a_contained_prohibited_or_unauthorized_r
 @settings(max_examples=300, deadline=None)
 @given(f=facts())
 def test_containing_can_only_turn_an_outcome_into_a_denial(f):
-    free = D.decide(dataclasses.replace(f, agent_paused=False, delegation_suspended=False))
-    for change in ({"agent_paused": True}, {"delegation_suspended": True}):
-        held = D.decide(dataclasses.replace(f, **{"agent_paused": False, "delegation_suspended": False, **change}))
+    none = {"agent_paused": False, "delegation_suspended": False, "tool_blocked": False, "agent_held_for_review": False}
+    free = D.decide(dataclasses.replace(f, **none))
+    # The softer one: an allowed request waits for a second person unless one already approved it; everything else is as before.
+    soft = D.decide(dataclasses.replace(f, **{**none, "agent_held_for_review": True}))
+    if free.outcome == "ALLOW" and not f.approved_review:
+        assert (soft.outcome, soft.reason_codes, soft.effective) == ("REQUIRE_REVIEW", ("held_for_review_by_containment",), free.effective)
+    elif free.outcome == "ALLOW":
+        assert soft.outcome == "ALLOW" and soft.reason_codes == ("approved_after_review",)
+    else:
+        assert soft == free
+    # With a harder containment as well, the request is denied: the hold never softens one.
+    assert D.decide(dataclasses.replace(f, **{**none, "agent_held_for_review": True, "agent_paused": True})).outcome == "DENY"
+    for change in ({"agent_paused": True}, {"delegation_suspended": True}, {"tool_blocked": True}):
+        held = D.decide(dataclasses.replace(f, **{**none, **change}))
         assert held.outcome == "DENY" or held == free                                # never a new allow, never a new review
 
 

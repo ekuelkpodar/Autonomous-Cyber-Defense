@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-AI_POLICY_VERSION = "ai-authz-2026.12.7"   # .6: a repeat of a request that already ran is not denied for a used-up call budget
+AI_POLICY_VERSION = "ai-authz-2026.12.8"   # .6: a repeat of a request that already ran is not denied for a used-up call budget
 MODES = ("OBSERVE", "SHADOW", "LOCAL_ENFORCE")
 CLASS_RANK = {"public": 0, "internal": 1, "restricted": 2}
 MAX_CHAIN = 5
@@ -68,6 +68,7 @@ class Facts:
     agent_paused: bool = False                   # an authorized containment of this agent is applied and its lease has not ended
     delegation_suspended: bool = False           # the same, for the delegation the request names or one it is derived from
     tool_blocked: bool = False                   # the same, for this agent and the tool the request names (any version of it)
+    agent_held_for_review: bool = False          # the same, softer: what would be allowed waits for a second person instead
     calls_last_minute: int = 0                   # requests this service allowed under the named delegation in the last 60 seconds
     already_performed: bool = False              # the demo tool already ran for this request (same id, same content)
 
@@ -220,7 +221,10 @@ def decide(f: Facts) -> Outcome:   # noqa: C901, PLR0911, PLR0912 - one ordered 
     if eff["rate_per_minute"] is not None and f.calls_last_minute >= eff["rate_per_minute"]:
         return _deny("rate_limit_exceeded", **shown, rate_per_minute=eff["rate_per_minute"])
     # 6. Independent review, only for what is reviewable, and only for exactly this request.
-    if review and not f.approved_review:
-        return Outcome("REQUIRE_REVIEW", ("new_destination_needs_review",), ("second_person_review",), shown)
-    return Outcome("ALLOW", ("approved_after_review",) if review else ("within_delegation",),
+    # A containment that routes the agent's requests to manual review holds, in the same way, every request that passed
+    # all checks above. It never turns a denial into anything else, and the approval of one identical request releases it once.
+    if (review or f.agent_held_for_review) and not f.approved_review:
+        return Outcome("REQUIRE_REVIEW", ("new_destination_needs_review",) if review else ("held_for_review_by_containment",),
+                       ("second_person_review",), shown)
+    return Outcome("ALLOW", ("approved_after_review",) if review or f.agent_held_for_review else ("within_delegation",),
                    ("record_observed_result",), shown)

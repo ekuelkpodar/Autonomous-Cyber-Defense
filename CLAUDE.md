@@ -268,6 +268,9 @@
   `block_agent_tool` is the same record with a tool: keep it to this agent's requests that name the tool (any version), keep the
   apply check that a request with another tool is unchanged, never write the tool's record, and keep its what-if exact
   (`agent_tool_unavailable` for this tool and this agent; the tenant-wide `tool_unavailable` does not match). Denying a tool to every agent (`disable_demo_tool`) needs an owner decision.
+  `route_to_manual_review` is the same record, softer (AD-12): what would be allowed for the agent waits for a second person through
+  the existing review; keep it unable to change a denial, keep the harder containments deciding first, and keep its what-if (the pause's)
+  worded as the most that could be lost.
   `suspend_delegation` is the same record with a delegation: keep it narrower than a pause (only requests under that delegation or a
   grant derived from it; the apply check refuses if a request under another delegation would change), never revoke or edit the delegation.
   The response stage of an incident (`packages/aigov/response.py`) is derived on read and never stored; nothing closes an incident

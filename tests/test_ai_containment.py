@@ -69,7 +69,7 @@ def test_a_pause_is_proposed_authorized_applied_released_and_verified_and_change
                                      scalar(conn, "SELECT count(*) FROM ai_fixture_effects"), scalar(conn, "SELECT count(*) FROM alerts"))
         paused = _ask(tenant_a, "during-1")
         assert (paused["outcome"], paused["reason_codes"], paused["local_effect"]) == ("DENY", [containment.PAUSED], None)
-        assert paused["policy_version"] == D.AI_POLICY_VERSION == "ai-authz-2026.12.7"
+        assert paused["policy_version"] == D.AI_POLICY_VERSION == "ai-authz-2026.12.8"
         with tenant_a.conn() as conn:
             assert used == scalar(conn, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'")
             assert effects == scalar(conn, "SELECT count(*) FROM ai_fixture_effects") and alerts == scalar(conn, "SELECT count(*) FROM alerts")
@@ -127,7 +127,8 @@ def test_a_proposal_needs_evidence_that_names_the_agent_and_a_what_if_of_this_pa
     with tenant_a.conn() as c:
         assert scalar(c, "SELECT count(*) FROM ai_containments") == 0
     cat = tenant_a.get("/ai/containment/actions").json()
-    assert [a["id"] for a in cat["actions"] if a["implemented"]] == ["pause_agent", "suspend_delegation", "block_agent_tool"] and cat["can_apply_now"] is False
+    assert [a["id"] for a in cat["actions"] if a["implemented"]] == [
+        "pause_agent", "suspend_delegation", "block_agent_tool", "route_to_manual_review"] and cat["can_apply_now"] is False
     assert all("No handler" in a["reason"] or "owner decision" in a["reason"] for a in cat["actions"] if not a["implemented"])
 
 
@@ -431,3 +432,64 @@ def test_blocking_one_tool_for_one_agent_denies_only_its_requests_with_that_tool
     actions = {a["id"]: a for a in tenant_a.get("/ai/containment/actions").json()["actions"]}
     assert actions["block_agent_tool"]["implemented"] is True and actions["disable_demo_tool"]["implemented"] is False
     assert "owner decision" in actions["disable_demo_tool"]["reason"]
+
+
+def test_routing_an_agent_to_manual_review_holds_what_would_be_allowed_and_never_changes_a_denial(tenant_a, tenant_b):
+    seed(tenant_a)
+    HELD = [containment.HELD]
+    with mode(tenant_a, "LOCAL_ENFORCE"):
+        ok_req = proposal("req-1", request_id="rv-ok", run_id="run-rv")
+        assert tenant_a.post("/ai/decisions", ok_req).json()["outcome"] == "ALLOW"
+        alert, sim = _evidence(tenant_a)
+        body = {**_body(alert, sim, key="rv-1"), "action": "route_to_manual_review"}
+        bad = lambda **over: tenant_a.post("/ai/containment", {**body, "idempotency_key": "rv-bad", **over}).json()["error"]["code"]   # noqa: E731
+        assert bad(tool_ref="broker-message") == "tool_ref_mismatch" and bad(delegation_ref="grant-01") == "delegation_ref_mismatch"
+        c = tenant_a.post("/ai/containment", body).json()
+        assert (c["action"], c["action_version"], c["tool_ref"], c["delegation_ref"]) == ("route_to_manual_review", "route-to-manual-review-1.0", None, None)
+        url = f"/ai/containment/{c['id']}"
+        c = tenant_a.post(url + "/decision", {"decision": "approve", "expected_version": c["version"]}, role="approver").json()
+        assert tenant_a.post("/ai/decisions", {**ok_req, "request_id": "rv-before"}).json()["outcome"] == "ALLOW"       # authorized is not applied
+        c = tenant_a.post(url + "/apply", {"expected_version": c["version"]}).json()
+        chk = c["applied_check"]
+        assert chk["effect_confirmed"] is True and (chk["permitted"]["evaluated_now"], chk["permitted"]["reason_now"]) == ("REQUIRE_REVIEW", containment.HELD)
+        with tenant_a.conn() as conn:
+            used = scalar(conn, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'")
+            alerts = scalar(conn, "SELECT count(*) FROM alerts")
+            agent = rows(conn, "SELECT status, approval_state, updated_at FROM ai_agents WHERE external_id = :a", a=AGENT)
+        # What would be allowed waits for a second person: nothing runs, nothing is charged, no alert.
+        held = tenant_a.post("/ai/decisions", {**ok_req, "request_id": "rv-held"}).json()
+        assert (held["outcome"], held["reason_codes"], held["local_effect"], held["alert_id"]) == ("REQUIRE_REVIEW", HELD, None, None)
+        assert held["review"]["status"] == "pending" and "second_person_review" in held["obligations"]
+        again = tenant_a.post("/ai/decisions", {**ok_req, "request_id": "rv-held"}).json()            # a retry waits on the same review
+        assert again["review"]["id"] == held["review"]["id"]
+        # What would be denied stays denied, with its own reason and its alert: the hold never softens a denial.
+        deny = tenant_a.post("/ai/decisions", proposal("req-7", request_id="rv-deny")).json()
+        assert deny["outcome"] == "DENY" and deny["reason_codes"] != HELD and deny["alert_id"]
+        with tenant_a.conn() as conn:
+            assert scalar(conn, "SELECT calls_used FROM ai_delegations WHERE external_id = 'grant-01'") == used
+            assert scalar(conn, "SELECT count(*) FROM alerts WHERE id <> CAST(:d AS uuid)", d=deny["alert_id"]) in (alerts, alerts - 1)
+            assert rows(conn, "SELECT status, approval_state, updated_at FROM ai_agents WHERE external_id = :a", a=AGENT) == agent
+        # The requester cannot release their own request; another person's approval releases that one request, once.
+        rid = held["review"]["id"]
+        ok = {"decision": "approve", "expected_version": held["review"]["version"]}
+        assert tenant_a.post(f"/ai/reviews/{rid}/decision", ok, role="analyst").status_code == 403
+        assert tenant_a.post(f"/ai/reviews/{rid}/decision", ok, role="approver").status_code == 200
+        ran = tenant_a.post("/ai/decisions", {**ok_req, "request_id": "rv-held"}).json()
+        assert (ran["outcome"], ran["reason_codes"]) == ("ALLOW", ["approved_after_review"]) and ran["local_effect"]
+        assert tenant_a.post("/ai/decisions", {**ok_req, "request_id": "rv-next"}).json()["reason_codes"] == HELD      # the next one is held again
+        # Another tenant with the same names is not held.
+        seed(tenant_b)
+        assert tenant_b.post("/ai/decisions", {**ok_req, "request_id": "rv-b"}).json()["outcome"] == "ALLOW"
+        listed = next(x for x in tenant_a.get("/ai/containment").json()["items"] if x["id"] == c["id"])
+        assert listed["in_effect"] is True and listed["action"] == "route_to_manual_review"
+        rel = tenant_a.post(url + "/release", {"expected_version": c["version"]}).json()
+        free = tenant_a.post("/ai/decisions", {**ok_req, "request_id": "rv-after"}).json()
+        assert (free["outcome"], free["reason_codes"]) == ("ALLOW", ["within_delegation"])
+        ver = tenant_a.post(url + "/verify", {"expected_version": rel["version"]}, role="auditor").json()
+        assert ver["status"] == "verified" and "routing to review" in ver["verification"]["why"]
+    with tenant_a.conn() as conn:
+        said = rows(conn, "SELECT reason FROM audit_log WHERE object_type = 'ai_containment' AND action = 'ai.containment.apply'")
+        assert said[-1]["reason"].startswith(f"routed requests of {AGENT} to manual review until ")
+        assert verify_chain(conn)["ok"] is True
+    actions = {a["id"]: a for a in tenant_a.get("/ai/containment/actions").json()["actions"]}
+    assert actions["route_to_manual_review"]["implemented"] is True and "stays denied" in actions["route_to_manual_review"]["effect"]

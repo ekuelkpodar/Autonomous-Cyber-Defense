@@ -145,7 +145,7 @@ class AiIntakeSettingsIn(Strict):
 
 class ContainmentIn(Strict):
     """A proposal to pause one agent locally. It names its evidence and the stored what-if; it applies nothing."""
-    action: Literal["pause_agent", "suspend_delegation", "block_agent_tool"]
+    action: Literal["pause_agent", "suspend_delegation", "block_agent_tool", "route_to_manual_review"]
     agent_ref: Ref
     delegation_ref: Ref | None = None          # required for suspend_delegation, refused otherwise
     tool_ref: Ref | None = None                # required for block_agent_tool, refused otherwise

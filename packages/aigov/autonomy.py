@@ -9,7 +9,7 @@ A level is a limit on this application's own behaviour. It is not a score, and i
 """
 from typing import Any
 
-AUTONOMY_VERSION = "ai-autonomy-2026.12.2"
+AUTONOMY_VERSION = "ai-autonomy-2026.12.3"
 LEVELS: dict[str, dict[str, Any]] = {
     "A0": {"name": "observe only", "may": "Store what is sent. Nothing is evaluated.", "available": True},
     "A1": {"name": "analyse stored records", "may": "Evaluate read-only rules, baselines and specialists on stored records.", "available": True},
@@ -36,7 +36,7 @@ MODES = {"LOCAL_ENFORCE": ("A4", None), "SHADOW": ("A2", "In SHADOW a decision i
 SAFETY = {"standard": ("A4", None),
           "ot": ("A1", "The agent runs on an OT asset: observation only, and no approval can override this."),
           "safety_critical": ("A1", "The agent runs on a safety-critical asset: observation only, and no approval can override this.")}
-ACTION_LEVEL = {"pause_agent": "A4", "suspend_delegation": "A4", "block_agent_tool": "A4"}
+ACTION_LEVEL = {"pause_agent": "A4", "suspend_delegation": "A4", "block_agent_tool": "A4", "route_to_manual_review": "A4"}
 
 
 def _min(*levels: str) -> str:

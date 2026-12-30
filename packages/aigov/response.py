@@ -38,7 +38,8 @@ def _containments(conn: Connection, incident_id: str, now: datetime) -> list[dic
                         FROM ai_containments c JOIN ai_simulations s ON s.id = c.simulation_id
                         WHERE c.incident_id = CAST(:i AS uuid) ORDER BY c.created_at, c.id LIMIT 50""", i=incident_id)
     for c in got:
-        c["word"] = {"suspend_delegation": "suspension", "block_agent_tool": "tool block"}.get(c["action"], "pause")
+        c["word"] = {"suspend_delegation": "suspension", "block_agent_tool": "tool block",
+                     "route_to_manual_review": "routing to review"}.get(c["action"], "pause")
         c["state"] = ("lease_ended" if c["status"] == "applied" and c["expires_at"] <= now
                       else "authorization_expired" if c["status"] == "authorized" and c["authorization_expires_at"] <= now else c["status"])
     return got

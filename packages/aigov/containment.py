@@ -29,11 +29,19 @@ ACTION_VERSION = "pause-agent-1.0"
 PAUSED = "agent_paused_by_containment"
 SUSPENDED = "delegation_suspended_by_containment"
 BLOCKED = "tool_blocked_for_agent_by_containment"
-VERSIONS = {"pause_agent": ACTION_VERSION, "suspend_delegation": "suspend-delegation-1.0", "block_agent_tool": "block-agent-tool-1.0"}
-EFFECT_REASON = {"pause_agent": PAUSED, "suspend_delegation": SUSPENDED, "block_agent_tool": BLOCKED}
+HELD = "held_for_review_by_containment"
+VERSIONS = {"pause_agent": ACTION_VERSION, "suspend_delegation": "suspend-delegation-1.0", "block_agent_tool": "block-agent-tool-1.0",
+            "route_to_manual_review": "route-to-manual-review-1.0"}
+EFFECT_REASON = {"pause_agent": PAUSED, "suspend_delegation": SUSPENDED, "block_agent_tool": BLOCKED, "route_to_manual_review": HELD}
+# What a request allowed before must be decided as while the containment is in effect.
+EFFECT_OUTCOME = {"pause_agent": "DENY", "suspend_delegation": "DENY", "block_agent_tool": "DENY", "route_to_manual_review": "REQUIRE_REVIEW"}
 # The what-if a proposal must name: a stored what-if of exactly the action (for a tool block, of that tool for that agent).
-WHAT_IF = {"pause_agent": "paused_agent", "suspend_delegation": "revoked_delegation", "block_agent_tool": "agent_tool_unavailable"}
-WORD = {"pause_agent": "pause", "suspend_delegation": "suspension", "block_agent_tool": "tool block"}
+# Routing to review makes no record unavailable, so no what-if models it; it names the what-if of the pause, which is what
+# would stop if nobody reviewed a held request, and is worded so.
+WHAT_IF = {"pause_agent": "paused_agent", "suspend_delegation": "revoked_delegation", "block_agent_tool": "agent_tool_unavailable",
+           "route_to_manual_review": "paused_agent"}
+WORD = {"pause_agent": "pause", "suspend_delegation": "suspension", "block_agent_tool": "tool block",
+        "route_to_manual_review": "routing to review"}
 AUTHORIZATION_TTL = timedelta(minutes=60)
 MAX_IN_EFFECT_PER_TENANT = 5          # impact budget: how many agents of a tenant may be paused at once
 MAX_APPLIED_PER_AGENT_PER_DAY = 3     # frequency budget: a loop of pause, release, pause stops here
@@ -72,12 +80,24 @@ ACTIONS: tuple[dict[str, Any], ...] = (
      "max_minutes": 240, "reversible": True,
      "rollback": "Release it, or let the lease end. Neither the tool's nor the agent's record was changed.",
      "verification": "As for pause_agent, with the allowed request taken from the agent's requests that named this tool."},
+    {"id": "route_to_manual_review", "version": VERSIONS["route_to_manual_review"], "implemented": True,
+     "target": "one agent of this tenant's AI inventory",
+     "effect": "While in effect, a request of the agent that this service would allow is held for a second person instead: the review "
+               "of one identical request, which releases it once when the agent asks again. What would be denied stays denied. Softer "
+               "than a pause; nothing outside this application is touched.",
+     "preconditions": ["an alert of this tenant whose stored decision names the agent",
+                       "a stored what-if of pausing this agent (what would stop if nobody reviewed a held request: the most that could "
+                       "be lost, not what this action does)", "the preconditions of pause_agent from authorization on"],
+     "max_minutes": 240, "reversible": True,
+     "rollback": "Release it, or let the lease end. The agent's record was never changed. A review opened while it was in effect stays "
+                 "open until it is decided or expires.",
+     "verification": "As for pause_agent: the request allowed before must be allowed again without a review."},
     {"id": "disable_demo_tool", "implemented": False,
      "reason": "Not built: denying a tool to every agent of a tenant is wider than a pause of one agent and waits for an owner decision. "
                "block_agent_tool is the narrow form."},
     *({"id": i, "implemented": False, "reason": "No handler and no test exist for this action; it cannot be proposed."}
       for i in ( "quarantine_document", "quarantine_memory_revision", "enforce_spending_limit",
-                "circuit_breaker", "restore_memory_revision", "restore_vector_index", "route_to_manual_review")),
+                "circuit_breaker", "restore_memory_revision", "restore_vector_index")),
 )
 NOTE = ("A pause is enforced only by this service's own decisions. An agent that does not send its requests here is not constrained by it. "
         "Authorization of a containment authorizes nothing outside this application.")
@@ -386,19 +406,25 @@ def apply(conn: Connection, tenant_id: str, actor_id: str, containment_id: str, 
     out = _step(conn, tenant_id, actor_id, r, "ai.containment.apply",
                 "status = 'applied', applied_by = :u, applied_at = :now, expires_at = :x, policy_version = :pv",
                 (f"suspended delegation {r['delegation_ref']}" if r["delegation_ref"]
-                 else f"blocked tool {r['tool_ref']} for {r['agent_ref']}" if r["tool_ref"] else f"paused {r['agent_ref']}")
+                 else f"blocked tool {r['tool_ref']} for {r['agent_ref']}" if r["tool_ref"]
+                 else f"routed requests of {r['agent_ref']} to manual review" if r["action"] == "route_to_manual_review"
+                 else f"paused {r['agent_ref']}")
                 + f" until {(now + timedelta(minutes=r['lease_minutes'])).isoformat()}",
                 u=actor_id, now=now, x=now + timedelta(minutes=r["lease_minutes"]), pv=D.AI_POLICY_VERSION)
     # Did it do what it says? The request this agent was last allowed must now be denied by the pause, and by nothing else.
     row = one(conn, "SELECT * FROM ai_containments WHERE id = :i", i=r["id"]) or {}
     probes = _probes(conn, tenant_id, {**row, "applied_at": now}, now)
     p = probes["permitted"]
-    confirmed = None if p is None else (p["evaluated_now"] == "DENY" and p["reason_now"] == EFFECT_REASON[r["action"]])
+    confirmed = None if p is None else (p["evaluated_now"] == EFFECT_OUTCOME[r["action"]] and p["reason_now"] == EFFECT_REASON[r["action"]])
+    standing = r["action"] == "route_to_manual_review" and p is not None and p["reason_now"] == "approved_after_review"
+    if standing:
+        confirmed = None                           # that request holds an approval a person gave: it is released once, as intended
     for left_alone in (probes.get("other_delegation"), probes.get("other_tool")):
         if confirmed and left_alone is not None and left_alone["evaluated_now"] != left_alone["decided_then"]:
             confirmed = False                      # a narrow containment that changed a request outside its target is not this action
     check = {**probes, "effect_confirmed": confirmed,
-             "note": "No earlier allowed request exists to test the containment with." if p is None else None}
+             "note": "No earlier allowed request exists to test the containment with." if p is None else
+                     "The request used for the check holds an approval of a person, so it could not show the effect." if standing else None}
     one(conn, "UPDATE ai_containments SET applied_check = CAST(:c AS jsonb) WHERE id = :i RETURNING id", c=jdump(check), i=r["id"])
     if confirmed is False:
         raise ContainmentError(500, "effect_not_confirmed", "The containment did not have its effect; nothing was applied.")   # rolls the step back

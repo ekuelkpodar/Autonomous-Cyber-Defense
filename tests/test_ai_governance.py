@@ -359,7 +359,7 @@ def test_a_repeat_of_the_request_that_used_the_last_call_is_not_denied_for_the_b
         with tenant_a.conn() as c:
             alerts = scalar(c, "SELECT count(*) FROM alerts")
         first = tenant_a.post("/ai/decisions", ask("one-1")).json()
-        assert first["outcome"] == "ALLOW" and first["local_effect"] is not None and first["policy_version"] == "ai-authz-2026.12.7"
+        assert first["outcome"] == "ALLOW" and first["local_effect"] is not None and first["policy_version"] == "ai-authz-2026.12.8"
         again = tenant_a.post("/ai/decisions", ask("one-1")).json()
         assert (again["outcome"], again["alert_id"]) == ("ALLOW", None) and "already_performed" in again["reason_codes"]
         with tenant_a.conn() as c:

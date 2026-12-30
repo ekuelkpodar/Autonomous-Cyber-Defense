@@ -422,7 +422,7 @@ try {
   await page.getByRole("tab", { name: "Decisions" }).click();
   await page.getByRole("row", { name: /req-7/ }).click();
   const dec = page.getByTestId("ai-decision");
-  await dec.getByText("ai-authz-2026.12.7").waitFor();
+  await dec.getByText("ai-authz-2026.12.8").waitFor();
   await dec.getByText("Nothing ran").waitFor();
   await page.getByTestId("ai-related").getByText(/same request/).first().waitFor();
   await page.getByTestId("ai-related").getByText("counter-evidence").first().waitFor();
@@ -680,7 +680,7 @@ try {
   await cont.getByText(/What-if [0-9a-f]{8} stored/).waitFor();
   await cont.getByLabel("Reason").fill("E2E: denied request to an unapproved recipient; pause while the grant is reviewed.");
   await cont.getByRole("button", { name: "Propose pausing dispatch-assistant" }).click();
-  await cont.getByText(/Nothing is paused, suspended or blocked: another person has to authorize it/).waitFor();
+  await cont.getByText(/Nothing is paused, suspended, blocked or held: another person has to authorize it/).waitFor();
   await cont.getByText("You proposed this; someone else decides").waitFor();
   await signIn(cfg.f, "approver");
   await page.goto(aiPlan);
@@ -763,6 +763,18 @@ try {
   await shot("ai-containment-block-tool");
   await cont.getByRole("button", { name: "Withdraw" }).click();
   await cont.getByTestId("containment-state-broker-message").getByText("Withdrawn").waitFor();
+  // Softer than a pause: hold what would be allowed for a second person's review. The view says which what-if it names and why.
+  await cont.locator("select").first().selectOption(deniedOption);
+  await cont.getByLabel(/Hold the requests of dispatch-assistant for review/).check();
+  await cont.getByText(/No what-if models a hold/).waitFor();
+  await cont.getByRole("button", { name: "Run a what-if now" }).click();
+  await cont.getByText(/would stop if dispatch-assistant were paused/).waitFor();
+  await cont.getByLabel("Reason").fill("E2E: have a second person look at this agent's requests for a while.");
+  await cont.getByRole("button", { name: "Propose holding requests of dispatch-assistant for review" }).click();
+  await cont.getByTestId("containment-state-review-dispatch-assistant").getByText("Proposed").waitFor();
+  await shot("ai-containment-hold-for-review");
+  await cont.getByRole("button", { name: "Withdraw" }).click();
+  await cont.getByTestId("containment-state-review-dispatch-assistant").getByText("Withdrawn").waitFor();
   await signIn(cfg.b, "analyst");
   await nav("AI activity");
   await page.getByTestId("ai-attention").getByText("No collector has sent an event").waitFor();

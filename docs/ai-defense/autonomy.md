@@ -1,6 +1,6 @@
 # Autonomy table
 
-`packages/aigov/autonomy.py` (`ai-autonomy-2026.12.2`), `GET /ai/autonomy`, `tests/test_ai_autonomy.py`.
+`packages/aigov/autonomy.py` (`ai-autonomy-2026.12.3`), `GET /ai/autonomy`, `tests/test_ai_autonomy.py`.
 
 How far this application may go by itself, as one table. A level limits the application's own behaviour; it is not a
 score and says nothing about an agent.
@@ -31,7 +31,7 @@ score and says nothing about an agent.
 
 Containment asks the table twice: when a containment is proposed (for the asset) and when it is applied (asset and
 mode, because the asset may have been reclassified in between). An agent on an OT or safety-critical asset cannot be
-paused, have a delegation suspended or have a tool blocked here: `409 autonomy_ceiling`. Denials at the decision point (A3) are not gated
+paused, have a delegation suspended, have a tool blocked or have its requests held for review here: `409 autonomy_ceiling`. Denials at the decision point (A3) are not gated
 by the table; a denial is always the safe direction for this service.
 
 ## Properties checked
@@ -42,7 +42,7 @@ by the table; a denial is always the safe direction for this service.
 - weaker evidence, a less enforcing mode, or a protected asset never gives a higher level;
 - no implemented action is allowed on a protected asset in any combination;
 - every implemented containment action has a level, and nothing else does;
-- over generated decision facts (600 cases a run): a paused agent or a suspended delegation is never allowed, a
+- over generated decision facts (600 cases a run): a paused agent, a suspended delegation or a blocked tool is never allowed, a
   prohibited action is never allowed, an allow always rests on an active approved agent, an approved tool and a
   grant in force for that agent and action, and applying a containment can only turn an outcome into a denial.
 

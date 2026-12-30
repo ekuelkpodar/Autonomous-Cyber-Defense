@@ -957,7 +957,8 @@
       "enum": [
        "pause_agent",
        "suspend_delegation",
-       "block_agent_tool"
+       "block_agent_tool",
+       "route_to_manual_review"
       ],
       "title": "Action",
       "type": "string"

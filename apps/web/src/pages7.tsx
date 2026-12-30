@@ -660,7 +660,7 @@ function Containment({ me }: { me: Me }) {
   const [reason, setReason] = useState("");
   const [lease, setLease] = useState(30);
   const [open, setOpen] = useState<string | null>(null);
-  const [kind, setKind] = useState<"pause_agent" | "suspend_delegation" | "block_agent_tool">("pause_agent");
+  const [kind, setKind] = useState<"pause_agent" | "suspend_delegation" | "block_agent_tool" | "route_to_manual_review">("pause_agent");
   const withAlert = (denied.data?.items ?? []).filter((d: any) => d.alert_id && !["agent_paused_by_containment", "delegation_suspended_by_containment", "tool_blocked_for_agent_by_containment"].includes(d.reason_codes?.[0]));
   const chosen = withAlert.find((d: any) => d.id === pick);
   const limit = useFetch(chosen ? `/ai/autonomy?agent_ref=${encodeURIComponent(chosen.agent_ref)}` : null);
@@ -668,6 +668,8 @@ function Containment({ me }: { me: Me }) {
   const narrow = kind === "suspend_delegation" && !!chosen?.delegation_ref;
   // A tool block denies only this agent's requests that name the tool; its what-if is that tool being unavailable to this agent.
   const tool = kind === "block_agent_tool" && !!chosen?.tool_ref;
+  // Routing to review makes nothing unavailable; it names the what-if of the pause: the most that could stop, if nobody reviewed.
+  const route = kind === "route_to_manual_review";
   const scenario = chosen ? (narrow ? { kind: "revoked_delegation", ref: chosen.delegation_ref } : tool ? { kind: "agent_tool_unavailable", ref: chosen.tool_ref, agent_ref: chosen.agent_ref }
     : { kind: "paused_agent", ref: chosen.agent_ref }) : null;
   const target = chosen ? (narrow ? `delegation ${chosen.delegation_ref}` : tool ? `tool ${chosen.tool_ref}` : chosen.agent_ref) : "";
@@ -683,11 +685,11 @@ function Containment({ me }: { me: Me }) {
     return `What-if ${short(s.id)} stored: what the declared records say would stop if ${narrow ? `${target} were unavailable` : tool ? `${target} were unavailable to ${chosen.agent_ref}` : `${target} were paused`}. It is not a prediction.`;
   });
   const propose = () => act.run(async () => {
-    await api("/ai/containment", { method: "POST", body: { action: narrow ? "suspend_delegation" : tool ? "block_agent_tool" : "pause_agent", agent_ref: chosen.agent_ref,
+    await api("/ai/containment", { method: "POST", body: { action: narrow ? "suspend_delegation" : tool ? "block_agent_tool" : route ? "route_to_manual_review" : "pause_agent", agent_ref: chosen.agent_ref,
       ...(narrow ? { delegation_ref: chosen.delegation_ref } : {}), ...(tool ? { tool_ref: chosen.tool_ref } : {}), alert_id: chosen.alert_id, simulation_id: sim,
       reason, lease_minutes: lease, idempotency_key: `ui-${chosen.id.slice(0, 8)}-${Date.now()}` } });
     q.reload(); setReason(""); setPick(""); setSim("");
-    return "Proposed. Nothing is paused, suspended or blocked: another person has to authorize it, and then it has to be applied.";
+    return "Proposed. Nothing is paused, suspended, blocked or held: another person has to authorize it, and then it has to be applied.";
   });
   const probe = (p: any, label: string) => p ? <li>{label}: <code>{p.action}</code> on <code>{p.resource_ref ?? "no record"}</code> (request <code>{p.request_id}</code>),
     {" "}decided {p.decided_then} then, evaluated <strong>{p.evaluated_now}</strong> now{p.reason_now ? ` (${p.reason_now})` : ""}.</li> : <li>{label}: no stored request to evaluate.</li>;
@@ -695,7 +697,7 @@ function Containment({ me }: { me: Me }) {
     <div data-testid="containment">
       <Async q={cat}>{(c) => (<div className="banner" role="note">
         <strong>Local containment.</strong> {c.note} Gateway mode: {c.gateway_mode}. {c.can_apply_now ? "A pause can be applied." : "A pause can be proposed and authorized, but applied only in LOCAL_ENFORCE."}
-        {" "}Implemented actions: pause one agent, suspend one of its delegations, or block one tool for it, for at most 240 minutes. Named but not implemented: {c.actions.filter((a: any) => !a.implemented).map((a: any) => a.id.replaceAll("_", " ")).join(", ")}.
+        {" "}Implemented actions: pause one agent, suspend one of its delegations, block one tool for it, or hold its requests for a second person's review, for at most 240 minutes. Named but not implemented: {c.actions.filter((a: any) => !a.implemented).map((a: any) => a.id.replaceAll("_", " ")).join(", ")}.
       </div>)}</Async>
       {act.status}
       {operate && <section className="card">
@@ -714,8 +716,10 @@ function Containment({ me }: { me: Me }) {
           <fieldset><legend>What to contain</legend>
             <label><input type="radio" name="containment-kind" checked={kind === "pause_agent"} onChange={() => { setKind("pause_agent"); setSim(""); }} /> Pause the agent {chosen.agent_ref}: every request it sends here is denied</label><br />
             <label><input type="radio" name="containment-kind" disabled={!chosen.delegation_ref} checked={kind === "suspend_delegation"} onChange={() => { setKind("suspend_delegation"); setSim(""); }} /> Suspend only {chosen.delegation_ref ? `delegation ${chosen.delegation_ref}` : "its delegation (this request named none)"}: the agent's other delegations keep working</label><br />
-            <label><input type="radio" name="containment-kind" disabled={!chosen.tool_ref} checked={kind === "block_agent_tool"} onChange={() => { setKind("block_agent_tool"); setSim(""); }} /> Block only tool {chosen.tool_ref} for this agent: its other requests, and other agents' use of the tool, are not affected</label>
+            <label><input type="radio" name="containment-kind" disabled={!chosen.tool_ref} checked={kind === "block_agent_tool"} onChange={() => { setKind("block_agent_tool"); setSim(""); }} /> Block only tool {chosen.tool_ref} for this agent: its other requests, and other agents' use of the tool, are not affected</label><br />
+            <label><input type="radio" name="containment-kind" checked={route} onChange={() => { setKind("route_to_manual_review"); setSim(""); }} /> Hold the requests of {chosen.agent_ref} for review: what this service would allow waits for a second person; what it would deny stays denied</label>
           </fieldset>
+          {route && <p className="muted small">No what-if models a hold. The what-if named here is the pause of {chosen.agent_ref}: what would stop if nobody reviewed a held request, the most that could be lost and not what the hold does.</p>}
           <p><label>What-if of {narrow ? `${target} being unavailable` : tool ? `${target} being unavailable to ${chosen.agent_ref}` : `pausing ${chosen.agent_ref}`}{" "}
             <select value={sim} onChange={(e) => setSim(e.target.value)}>
               <option value="">{fitting.length ? "Choose a stored what-if" : "None stored yet"}</option>
@@ -723,7 +727,7 @@ function Containment({ me }: { me: Me }) {
             </select></label>{" "}<button disabled={act.busy} onClick={whatIf}>Run a what-if now</button></p>
           <p><label>Reason <input value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} style={{ minWidth: "28rem" }} /></label></p>
           <p><label>Lease{" "}<select value={lease} onChange={(e) => setLease(Number(e.target.value))}>{[15, 30, 60, 120, 240].map((m) => <option key={m} value={m}>{m} minutes</option>)}</select></label>
-            {" "}<button className="primary" disabled={act.busy || !sim || !reason.trim() || (limit.data?.agent && limit.data.agent.inputs.safety_class !== "standard")} onClick={propose}>{narrow ? `Propose suspending ${target}` : tool ? `Propose blocking ${target} for ${chosen.agent_ref}` : `Propose pausing ${chosen.agent_ref}`}</button></p>
+            {" "}<button className="primary" disabled={act.busy || !sim || !reason.trim() || (limit.data?.agent && limit.data.agent.inputs.safety_class !== "standard")} onClick={propose}>{narrow ? `Propose suspending ${target}` : tool ? `Propose blocking ${target} for ${chosen.agent_ref}` : route ? `Propose holding requests of ${chosen.agent_ref} for review` : `Propose pausing ${chosen.agent_ref}`}</button></p>
         </>}
       </section>}
       <Async q={q}>{(d) => d.items.length === 0 ? <p className="muted">No containment has been proposed.</p> : (<>
@@ -731,16 +735,16 @@ function Containment({ me }: { me: Me }) {
         <Table caption="Containments" rows={d.items} selected={open} onRow={(r: any) => setOpen(open === r.id ? null : r.id)} cols={[
           { h: "Proposed", r: (r: any) => when(r.created_at) },
           { h: "Agent", r: (r: any) => r.agent_ref },
-          { h: "What", r: (r: any) => r.delegation_ref ? `Suspension of delegation ${r.delegation_ref}` : r.tool_ref ? `Block of tool ${r.tool_ref} for the agent` : "Pause of the agent" },
-          { h: "State", r: (r: any) => <span className="tag" data-testid={`containment-state-${r.delegation_ref ?? r.tool_ref ?? r.agent_ref}`}>{CONTAINMENT_STATE[r.state] ?? r.state}</span> },
+          { h: "What", r: (r: any) => r.delegation_ref ? `Suspension of delegation ${r.delegation_ref}` : r.tool_ref ? `Block of tool ${r.tool_ref} for the agent` : r.action === "route_to_manual_review" ? "Requests held for review" : "Pause of the agent" },
+          { h: "State", r: (r: any) => <span className="tag" data-testid={`containment-state-${r.delegation_ref ?? r.tool_ref ?? (r.action === "route_to_manual_review" ? `review-${r.agent_ref}` : r.agent_ref)}`}>{CONTAINMENT_STATE[r.state] ?? r.state}</span> },
           { h: "Lease", r: (r: any) => r.applied_at ? `${when(r.applied_at)} to ${when(r.expires_at)}` : `${r.lease_minutes} minutes, not started` },
           { h: "By", r: (r: any) => [r.proposed_by_email && `proposed ${r.proposed_by_email}`, r.decided_by_email && `decided ${r.decided_by_email}`, r.verified_by_email && `verified ${r.verified_by_email}`].filter(Boolean).join("; ") },
           { h: "", r: (r: any) => <span onClick={(e) => e.stopPropagation()}>
             {r.state === "proposed" && (authorize && r.proposed_by !== me.user.id ? <>
-              <button disabled={act.busy} onClick={() => step(r, "decision", { decision: "approve" }, r.delegation_ref ? "Authorized. Nothing is suspended until it is applied." : r.tool_ref ? "Authorized. Nothing is blocked until it is applied." : "Authorized. Nothing is paused until it is applied.")}>Authorize</button>{" "}
+              <button disabled={act.busy} onClick={() => step(r, "decision", { decision: "approve" }, r.delegation_ref ? "Authorized. Nothing is suspended until it is applied." : r.tool_ref ? "Authorized. Nothing is blocked until it is applied." : r.action === "route_to_manual_review" ? "Authorized. Nothing is held until it is applied." : "Authorized. Nothing is paused until it is applied.")}>Authorize</button>{" "}
               <button disabled={act.busy} onClick={() => step(r, "decision", { decision: "reject" }, "Rejected.")}>Reject</button></>
               : <span className="muted">{r.proposed_by === me.user.id ? "You proposed this; someone else decides" : "Needs an approver"}</span>)}
-            {r.state === "authorized" && operate && <button disabled={act.busy} onClick={() => step(r, "apply", {}, `Applied. Requests of ${r.agent_ref}${r.delegation_ref ? ` under delegation ${r.delegation_ref}` : r.tool_ref ? ` that name tool ${r.tool_ref}` : ""} sent to this service are denied until the lease ends or it is released.`)}>{r.delegation_ref ? "Apply the suspension" : r.tool_ref ? "Apply the tool block" : "Apply the pause"}</button>}
+            {r.state === "authorized" && operate && <button disabled={act.busy} onClick={() => step(r, "apply", {}, r.action === "route_to_manual_review" ? `Applied. Requests of ${r.agent_ref} that this service would allow wait for a second person's review until the lease ends or it is released.` : `Applied. Requests of ${r.agent_ref}${r.delegation_ref ? ` under delegation ${r.delegation_ref}` : r.tool_ref ? ` that name tool ${r.tool_ref}` : ""} sent to this service are denied until the lease ends or it is released.`)}>{r.delegation_ref ? "Apply the suspension" : r.tool_ref ? "Apply the tool block" : r.action === "route_to_manual_review" ? "Apply the hold" : "Apply the pause"}</button>}
             {(r.state === "applied" || r.state === "lease_ended") && operate && <button disabled={act.busy} onClick={() => step(r, "release", {}, "Released. The stored records decide again; verify the result.")}>{r.state === "applied" ? "Release now" : "Close"}</button>}
             {(r.state === "released" || r.state === "verification_failed") && (verifyRole && r.applied_by !== me.user.id
               ? <button disabled={act.busy} onClick={() => step(r, "verify", {}, "Verification recorded.")}>Verify</button>
@@ -750,13 +754,13 @@ function Containment({ me }: { me: Me }) {
         ]} />
         {d.items.filter((r: any) => r.id === open).map((r: any) => (
           <section className="card" key={r.id} data-testid="containment-detail">
-            <h3>{r.delegation_ref ? `Suspension of delegation ${r.delegation_ref} (agent ${r.agent_ref})` : r.tool_ref ? `Block of tool ${r.tool_ref} for ${r.agent_ref}` : `Pause of ${r.agent_ref}`}: {CONTAINMENT_STATE[r.state] ?? r.state}</h3>
+            <h3>{r.delegation_ref ? `Suspension of delegation ${r.delegation_ref} (agent ${r.agent_ref})` : r.tool_ref ? `Block of tool ${r.tool_ref} for ${r.agent_ref}` : r.action === "route_to_manual_review" ? `Requests of ${r.agent_ref} held for review` : `Pause of ${r.agent_ref}`}: {CONTAINMENT_STATE[r.state] ?? r.state}</h3>
             <KV items={[["Reason given", r.reason], ["Evidence", `alert "${r.alert_title}" (${r.alert_rule})`], ["What-if", short(r.simulation_id)],
               ["Next", r.next ?? "Nothing further."], ["Outside this application", "Nothing was changed"]]} />
             {r.applied_check && <><h4>Check when it was applied</h4><ul>{probe(r.applied_check.permitted, "A request allowed before")}{r.delegation_ref && probe(r.applied_check.other_delegation, "A request under another delegation, which must be left alone")}{r.tool_ref && probe(r.applied_check.other_tool, "A request of the agent with another tool, which must be left alone")}</ul>
-              <p className="muted small">{r.applied_check.effect_confirmed === true ? (r.delegation_ref ? "The suspension had its effect on that request and changed nothing under another delegation." : r.tool_ref ? "The block had its effect on that request and changed nothing for another tool." : "The pause had its effect on that request.") : r.applied_check.note}</p></>}
+              <p className="muted small">{r.applied_check.effect_confirmed === true ? (r.delegation_ref ? "The suspension had its effect on that request and changed nothing under another delegation." : r.tool_ref ? "The block had its effect on that request and changed nothing for another tool." : r.action === "route_to_manual_review" ? "The hold had its effect on that request: it would wait for a review." : "The pause had its effect on that request.") : r.applied_check.note}</p></>}
             {r.verification && <><h4>Verification: {r.verification.verdict}</h4><p>{r.verification.why}</p>
-              <ul>{probe(r.verification.permitted, r.delegation_ref ? "Permitted before the suspension" : r.tool_ref ? "Permitted before the tool block" : "Permitted before the pause")}{probe(r.verification.prohibited, "The denied request of the alert")}</ul>
+              <ul>{probe(r.verification.permitted, r.delegation_ref ? "Permitted before the suspension" : r.tool_ref ? "Permitted before the tool block" : r.action === "route_to_manual_review" ? "Permitted before the hold" : "Permitted before the pause")}{probe(r.verification.prohibited, "The denied request of the alert")}</ul>
               <p className="muted small">{r.verification.how} Does not show: {r.verification.does_not_show}</p></>}
           </section>))}
       </>)}</Async>

@@ -123,7 +123,7 @@ the suspension is offered only when that request named a delegation.
 
 ## Blocking one tool for one agent
 
-Action `block_agent_tool` (`block-agent-tool-1.0`, migration 0050, policy `ai-authz-2026.12.7`). Narrower than a pause
+Action `block_agent_tool` (`block-agent-tool-1.0`, migration 0050, policy `ai-authz-2026.12.7` at the time). Narrower than a pause
 in another direction: while it is applied and its lease has not ended, this service denies the agent's requests that
 name that tool, in any version, with `tool_blocked_for_agent_by_containment`. The agent's requests with other tools
 are decided as before, every other agent keeps the tool, and neither the tool's nor the agent's record is changed.
@@ -136,7 +136,7 @@ It follows the same order as a pause, with these differences:
 - the check at apply time also evaluates a stored request of the agent that named another tool, when there is one,
   and refuses the step if that request would be decided differently than before.
 
-The budgets count all three actions together, and an agent has at most one open containment of any kind. A denial by
+The budgets count all actions together, and an agent has at most one open containment of any kind. A denial by
 the block uses no budget, runs nothing and raises no alert. Tests: `tests/test_ai_containment.py` (the whole order with
 its refusals) and a generated test in `tests/test_ai_containment_properties.py` (drawn requests while a block is in
 effect, against a tenant without it).
@@ -150,6 +150,34 @@ one agent and waits for an owner decision.
 
 Still named and not implemented: disable demo tool (for every agent), quarantine document, quarantine memory revision,
 enforce spending limit, circuit breaker, restore memory revision, restore vector index, route to manual review.
+
+## Holding one agent's requests for review
+
+Action `route_to_manual_review` (`route-to-manual-review-1.0`, migration 0051, policy `ai-authz-2026.12.8`, decision AD-12).
+Softer than a pause. While it is applied and its lease has not ended:
+
+- a request of the agent that this service would allow is answered `REQUIRE_REVIEW` with the reason
+  `held_for_review_by_containment`. Nothing runs, no budget is charged and no alert is raised;
+- the review is the existing one: a second person approves or rejects that one identical request, the requester cannot,
+  and an approval releases it once when the agent asks again (`approved_after_review`). The next request is held again;
+- a request that would be denied stays denied, with its own reason and its alert. The hold never softens a denial, and
+  with a pause, suspension or tool block in effect as well, the harder one decides.
+
+It follows the same order as a pause (evidence, what-if, another person's authorization, LOCAL_ENFORCE, lease, release,
+verification by someone who did not apply it), and the agent's record is never written.
+
+Its what-if: no scenario models a hold, because a hold makes no record unavailable. The proposal names the stored what-if
+of pausing the agent, which is what would stop if nobody reviewed a held request: the most that could be lost, not what
+the action does. The console says so where it is chosen.
+
+Limits: a review that was opened during the hold stays open after release until it is decided or expires (the agent's
+next request is then allowed without it). If the request used for the check at apply time already holds a person's
+approval, the check cannot show the effect and says so (`effect_confirmed: null`). Like every containment here it
+constrains only requests sent to this service.
+
+Tests: `tests/test_ai_containment.py` (the whole order; held, retried, denied, approved once, held again, released,
+verified; another tenant untouched) and the generated decision test in `tests/test_ai_autonomy.py` (a hold turns an
+allowed request into a held one unless a person approved it, and changes nothing else).
 
 ## Guards in the table
 

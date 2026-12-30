@@ -17,6 +17,7 @@ own words; one marked **implementer** is a default the owner can change.
 ## Open for the owner
 
 - Denying a tool to every agent of a tenant (`disable_demo_tool`); see AD-11. The narrow form, one tool for one agent, is built.
+- Whether a hold for review needs a what-if, and whether it may rest on weaker evidence than a pause; see AD-12.
 - Whether an AI-01 alert (raised from a reported event, with no decision) may support a pause. Today it may not.
 - Whether a pause should also be possible in SHADOW (it would then only change what "would" be decided).
 - The numbers in AD-3.
@@ -76,4 +77,16 @@ person, LOCAL_ENFORCE, lease, release, verification) and writes neither the tool
   only. The first version of the action used the tenant-wide `tool_unavailable`; the exact scenario replaced it the same day.
 - Open for the owner: the wide reading (`disable_demo_tool`, a tool denied to every agent of the tenant). It affects
   agents the evidence does not name, so its evidence rule, budget and verification are the owner's to set.
-- Open for the owner: whether the per-tenant and per-agent budgets should count the three actions separately.
+- Open for the owner: whether the per-tenant and per-agent budgets should count the actions separately.
+
+## AD-12: a fourth local containment, holding one agent's requests for review (2026-12-30)
+
+Decided by the maintainers under AD-1. The directive names "route to manual review" among the local actions.
+`route_to_manual_review` is softer than the pause AD-1 already allows: what this service would allow for the agent waits
+for a second person (the existing review of one identical request), and what it would deny stays denied. Same order as a
+pause, same budgets, autonomy level A4, no write to the agent's record. Policy `ai-authz-2026.12.8`, migration 0051.
+
+- No what-if models a hold. The proposal names the what-if of pausing the agent (the most that could be lost) and every
+  view words it so. Open for the owner: whether a hold should need a what-if at all.
+- Open for the owner: whether a hold may be proposed on weaker evidence than a pause (today: the same, an alert that
+  holds a denied request of the agent).
