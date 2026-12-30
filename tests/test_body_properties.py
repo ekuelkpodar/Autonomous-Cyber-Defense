@@ -30,7 +30,7 @@ from tests.test_ai_governance import mode
 from tests.test_ai_mappings import M as MAPPING
 from tests.test_machine_credentials import public
 from tests.test_permission_sweep import _minimal_body, _parts
-from tests.test_reference_sweep import _holds, _records, _tables
+from tests.test_reference_sweep import FIND_ID, _holds, _records, _tables
 
 pytestmark = pytest.mark.security
 
@@ -249,7 +249,9 @@ def prepared(tenant_a, tenant_b):
     tenant_b.seed()
     _records(tenant_b)
     foreign = _ids_by_table(tenant_b)
-    _state.update(_prepare(tenant_a), foreign=foreign, foreign_ids=sorted({i for got in foreign.values() for i in got}))
+    _state.update(_prepare(tenant_a), foreign=foreign, foreign_ids=sorted({i for got in foreign.values() for i in got}), other_tenant=tenant_b.id)
+    with tenant_b.conn() as c:                    # every id tenant B holds, not only the ones drawn
+        _state["foreign_set"] = {str(r["id"]) for table in foreign for r in rows(c, f"SELECT id FROM {table} LIMIT 5000")}  # noqa: S608
     yield
     _state["holds"] = _holds(tenant_a, _tables(tenant_a), _state["foreign_ids"])
 
@@ -283,6 +285,10 @@ def test_no_write_answers_a_body_drawn_from_its_own_schema_with_a_server_error(t
         r = tenant_a.client.request(verb.upper(), url, headers=tenant_a.h(role), json=body)
     assert r.status_code < 500, (verb, path, role, r.status_code, r.text[:300])
     assert r.status_code != 401, (verb, path)                  # the test stayed signed in
+    # No answer shows an id of the other tenant, except one the request itself sent (an error may repeat what was asked).
+    shown = (set(FIND_ID.findall(r.text)) & _state["foreign_set"]) - set(FIND_ID.findall(json.dumps(body, default=str) + url))
+    assert not shown, (verb, path, sorted(shown)[:3], r.text[:300])
+    assert _state["other_tenant"] not in r.text, (verb, path)
     _state["sent"] += 1
     _state["by_class"][r.status_code // 100] = _state["by_class"].get(r.status_code // 100, 0) + 1
     _state["not_found"] += r.status_code == 404

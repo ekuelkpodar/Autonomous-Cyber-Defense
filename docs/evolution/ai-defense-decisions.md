@@ -27,6 +27,12 @@ own words; one marked **implementer** is a default the owner can change.
 - The list of disposition codes for closing an incident, and that closing is allowed after a failed verification.
 - A proposal is linked to an incident automatically when exactly one open incident holds its alert.
 - The lease and proposal budgets are shared between all four local actions.
+- Foreign keys that include the tenant. Twice on 2026-12-30 a route stored an id it had not looked up (`POST /plans`,
+  `POST /agent-runs`), and PostgreSQL accepted it because a foreign key is checked without row-level security. Both are
+  fixed and swept for, but the check lives in each handler. Making the 61 foreign keys between tenant tables composite
+  (`tenant_id, id`) would let the database refuse such a row whatever the handler does. Cost: a unique index on
+  `(tenant_id, id)` per referenced table, every such constraint rebuilt in a migration (slow on the large tables), and
+  `ON DELETE SET NULL` constraints need care. Not built: it changes the schema's conventions and is the owner's call.
 - A plan that names an incident outside the tenant is still stored, as invalid, with the id it was asked for kept in its
   provenance (changed 2026-12-30 from storing the id in the plan's incident column). Refusing such a request outright
   would be the alternative.
