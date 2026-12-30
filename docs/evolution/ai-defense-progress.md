@@ -25,6 +25,9 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
   permission first, no answer without a valid token, no server error for fixed lists of hostile parameter, path and body
   values. They found no defect. Two browser safeguards added: the console shows direction-control characters in stored text
   as code points, and every answer but the API page carries a Content-Security-Policy.
+- Also done: a sweep of every write with another tenant's record ids in its body and path (`tests/test_reference_sweep.py`).
+  It found one defect outside the AI code, fixed: `POST /plans` stored another tenant's incident id (a foreign key is checked
+  without row-level security) and answered an unknown one with a server error.
 - Also done: more of T6.3: a third local containment, `block_agent_tool` (one tool for one agent; migration 0050;
   policy `ai-authz-2026.12.7`, autonomy `ai-autonomy-2026.12.2`, decision AD-11), with its own what-if kind
   `agent_tool_unavailable` (model `ai-whatif-1.2`). A fourth, `route_to_manual_review` (what would be allowed for one agent

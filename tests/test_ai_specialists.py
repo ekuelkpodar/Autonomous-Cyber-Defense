@@ -124,7 +124,7 @@ def test_containment_readiness_lists_what_a_proposal_would_find_and_proposes_not
     assert agent["narrower_actions"] == [
         {"action": "suspend_delegation", "target": "grant-01", "delegation_of_this_agent": True, "what_if_stored": None},
         {"action": "block_agent_tool", "target": "broker-message", "what_if_stored": None}] and agent["narrower_actions_complete"] is True
-    assert "does not suggest" in out["narrower_actions_note"]
+    assert "does not suggest" in out["narrower_actions_note"] and "same facts as a pause" in out["hold_for_review_note"]
     # A what-if of the tool for every agent, or of another tool for this agent, is not the one a tool block needs.
     for sc in ({"kind": "tool_unavailable", "ref": "broker-message"}, {"kind": "agent_tool_unavailable", "ref": "load-board", "agent_ref": agent_ref}):
         assert tenant_a.post("/ai/simulations", {"scenario": sc}).status_code == 201

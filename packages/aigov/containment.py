@@ -268,10 +268,19 @@ def readiness(conn: Connection, alert_id: str) -> dict[str, Any] | None:
                           ORDER BY a.external_id LIMIT :n""", al=alert["id"], n=READINESS_AGENTS + 1)
     incidents = rows(conn, """SELECT i.id, i.status FROM incidents i JOIN incident_alerts ia ON ia.incident_id = i.id
                               WHERE ia.alert_id = :al AND i.status <> 'closed' ORDER BY i.id LIMIT 5""", al=alert["id"])
+    # The stored what-ifs that could fit, read once for every agent, delegation and tool listed: the newest of each scenario.
+    listed = named[:READINESS_AGENTS]
+    refs = sorted({a["agent_ref"] for a in listed} | {g for a in listed for g in sorted(a["delegations"] or [])[:READINESS_TARGETS]}
+                  | {t for a in listed for t in sorted(a["tools"] or [])[:READINESS_TARGETS]})
+    stored = {(r["kind"], r["ref"], r["agent_ref"]): r["id"] for r in rows(conn, """
+        SELECT DISTINCT ON (scenario->>'kind', scenario->>'ref', scenario->>'agent_ref')
+               id, scenario->>'kind' AS kind, scenario->>'ref' AS ref, scenario->>'agent_ref' AS agent_ref
+        FROM ai_simulations WHERE scenario->>'kind' = ANY(:k) AND scenario->>'ref' = ANY(:r)
+        ORDER BY scenario->>'kind', scenario->>'ref', scenario->>'agent_ref', evaluated_at DESC""",
+        k=sorted(set(WHAT_IF.values())), r=refs)} if refs else {}
     agents = []
-    for a in named[:READINESS_AGENTS]:
-        what_if = scalar(conn, """SELECT id FROM ai_simulations WHERE scenario->>'kind' = :k AND scenario->>'ref' = :r
-                                  ORDER BY evaluated_at DESC LIMIT 1""", k=WHAT_IF["pause_agent"], r=a["agent_ref"])
+    for a in listed:
+        what_if = stored.get((WHAT_IF["pause_agent"], a["agent_ref"], None))
         busy = one(conn, """SELECT id, status FROM ai_containments WHERE agent_id = :a AND (status IN ('proposed','authorized')
                               OR (status = 'applied' AND released_at IS NULL)) LIMIT 1""", a=a["id"])
         ceilings = {m: autonomy.ceiling("policy_denial", m, a["safety_class"]) for m in autonomy.MODES}
@@ -280,13 +289,10 @@ def readiness(conn: Connection, alert_id: str) -> dict[str, Any] | None:
         known = {r["external_id"] for r in rows(conn, "SELECT external_id FROM ai_delegations WHERE agent_id = :a AND external_id = ANY(:r)",
                                                 a=a["id"], r=grants[:READINESS_TARGETS])}
         narrower = [{"action": "suspend_delegation", "target": g, "delegation_of_this_agent": g in known,
-                     "what_if_stored": scalar(conn, """SELECT id FROM ai_simulations WHERE scenario->>'kind' = :k AND scenario->>'ref' = :r
-                                                       ORDER BY evaluated_at DESC LIMIT 1""", k=WHAT_IF["suspend_delegation"], r=g)}
+                     "what_if_stored": stored.get((WHAT_IF["suspend_delegation"], g, None))}
                     for g in grants[:READINESS_TARGETS]]
         narrower += [{"action": "block_agent_tool", "target": t,
-                      "what_if_stored": scalar(conn, """SELECT id FROM ai_simulations WHERE scenario->>'kind' = :k AND scenario->>'ref' = :r
-                                                        AND scenario->>'agent_ref' = :a ORDER BY evaluated_at DESC LIMIT 1""",
-                                               k=WHAT_IF["block_agent_tool"], r=t, a=a["agent_ref"])}
+                      "what_if_stored": stored.get((WHAT_IF["block_agent_tool"], t, a["agent_ref"]))}
                      for t in tools[:READINESS_TARGETS]]
         agents.append({
             "agent_ref": a["agent_ref"], "delegations_in_the_denied_requests": sorted(a["delegations"] or []),
@@ -310,6 +316,8 @@ def readiness(conn: Connection, alert_id: str) -> dict[str, Any] | None:
             "narrower_actions_note": "For each delegation and tool the denied requests named: whether the what-if a narrower containment "
                                      "needs is stored. The other checks listed for the agent apply to them as well. Listing an action "
                                      "here does not suggest it.",
+            "hold_for_review_note": "Holding the agent's requests for review is checked against the same facts as a pause of the agent, "
+                                    "including the what-if of the pause.",
             "note": "Read-only facts the proposal check would read. This is not a proposal and not advice to contain: an alert with a "
                     "denied request shows that this service refused something, not that the agent is compromised. An alert with no "
                     "denied request (for example one raised from a reported event) lists no agent and cannot support a containment."}

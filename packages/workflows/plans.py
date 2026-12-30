@@ -114,6 +114,11 @@ def create_plan(conn: Connection, tenant_id: str, actor_id: str, role: str, body
         return existing, False
     action = ACTIONS.get(body.action_type)
     target_ids = sorted(set(body.target_asset_ids))
+    # The incident is looked up on the tenant connection before anything is stored. The foreign key cannot do it: it is
+    # checked without row-level security, so an incident of another tenant would be accepted in the column (and get a
+    # timeline row), and an id that exists nowhere would fail the statement. Both are stored as asked in the provenance
+    # only, and the plan is invalid, with the same answer for either.
+    incident_known = body.incident_id is None or bool(scalar(conn, "SELECT 1 FROM incidents WHERE id = CAST(:i AS uuid)", i=body.incident_id))
     row = one(conn, """
         INSERT INTO action_plans (tenant_id, incident_id, action_type, registry_version, target_asset_ids,
            rationale, supporting_evidence_ids, preconditions, expected_outcome, scope_hash, policy_version,
@@ -122,18 +127,20 @@ def create_plan(conn: Connection, tenant_id: str, actor_id: str, role: str, body
         VALUES (:t, :inc, :at, :rv, CAST(:tg AS jsonb), :ra, CAST(:ev AS jsonb), CAST(:pre AS jsonb), :eo, :sh, :pv,
            :rb, '{}'::jsonb, :exp, :ik, :rd, 'DRAFT', CAST(:prov AS jsonb), CAST(:sims AS jsonb))
         ON CONFLICT (tenant_id, idempotency_key) DO NOTHING RETURNING *""",
-              t=tenant_id, inc=body.incident_id, at=body.action_type, rv=REGISTRY_VERSION, tg=jdump(target_ids),
+              t=tenant_id, inc=body.incident_id if incident_known else None, at=body.action_type, rv=REGISTRY_VERSION, tg=jdump(target_ids),
               ra=body.rationale, ev=jdump(sorted(set(body.supporting_evidence_ids))),
               pre=jdump(list(action.preconditions) if action else []), eo=body.expected_outcome,
               sh=scope_hash(tenant_id, body.action_type, target_ids), pv=POLICY_VERSION, rb=actor_id,
               exp=datetime.now(UTC) + timedelta(minutes=body.expires_in_minutes), ik=body.idempotency_key,
-              rd=body.rollback_description, prov=jdump({"request_hash": request_hash, "mode": "simulation-only"}),
+              rd=body.rollback_description,
+              prov=jdump({"request_hash": request_hash, "mode": "simulation-only",
+                          **({} if incident_known else {"incident_asked_for_not_in_tenant": str(body.incident_id)})}),
               sims=jdump(cited))
     if row is None:  # concurrent duplicate submission
         return one(conn, "SELECT * FROM action_plans WHERE idempotency_key = :k", k=body.idempotency_key) or {}, False
     audit(conn, tenant_id=tenant_id, actor_id=actor_id, action="plan.draft", object_type="action_plan",
           object_id=str(row["id"]), reason="plan drafted", policy_version=POLICY_VERSION, after={"state": "DRAFT"})
-    if body.incident_id and not scalar(conn, "SELECT 1 FROM incidents WHERE id = CAST(:i AS uuid)", i=body.incident_id):
+    if not incident_known:
         return _transition(conn, tenant_id, row, "INVALID", actor_id, "incident not found in tenant", "deny"), True
     ev_count = scalar(conn, "SELECT count(*) FROM evidence WHERE id = ANY(CAST(:i AS uuid[]))",
                       i=row["supporting_evidence_ids"])

@@ -403,3 +403,27 @@ def test_the_export_check_script_exits_two_without_a_key_and_treats_an_empty_key
                               capture_output=True, text=True, check=False).returncode
     assert run() == 2 and run("--key", "") == 2 and run(ACIP_EXPORT_SIGNING_KEY="") == 2
     assert run("--key", "some-key") == 1 and run(ACIP_EXPORT_SIGNING_KEY="some-key") == 1
+
+
+def test_a_plan_that_names_an_incident_outside_the_tenant_is_invalid_and_keeps_no_link_to_it(tenant_a, tenant_b):
+    # Found by the reference sweep: the foreign key accepted another tenant's incident (it is checked without row-level
+    # security) and failed the request for an id that exists nowhere. Both now get the same answer.
+    tenant_a.seed()
+    tenant_b.seed()
+    alert = tenant_b.get("/alerts?limit=1").json()["items"]
+    foreign = tenant_b.post("/incidents", {"title": "Synthetic: other tenant", "severity": "low", "alert_ids": [a["id"] for a in alert]}).json()["id"]
+    answers = []
+    for n, bad in enumerate((foreign, "00000000-0000-0000-0000-000000000000")):
+        r = tenant_a.post("/plans", body(tenant_a, key=f"plan-bad-incident-{n}", incident_id=bad))
+        assert r.status_code == 201, r.text
+        p = r.json()
+        assert p["state"] == "INVALID" and p["incident_id"] is None and p["provenance"]["incident_asked_for_not_in_tenant"] == bad
+        answers.append({k: v for k, v in p.items() if k in ("state", "incident_id", "policy_decision")})
+    assert answers[0] == answers[1]                                  # nothing tells an existing id from one that exists nowhere
+    with tenant_b.conn() as c:
+        from packages.core.db import scalar
+        assert scalar(c, "SELECT count(*) FROM incident_timeline WHERE incident_id = CAST(:i AS uuid) AND kind = 'plan'", i=foreign) == 0
+    with tenant_a.conn() as c:
+        assert scalar(c, "SELECT count(*) FROM incident_timeline WHERE kind = 'plan'") == 0
+        said = scalar(c, "SELECT reason FROM audit_log WHERE action = 'plan.invalid' ORDER BY seq DESC LIMIT 1")
+    assert said == "incident not found in tenant"
