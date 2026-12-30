@@ -20,5 +20,5 @@
   tests had not, and passing them does not show that none remain.
 - Isolation between tenants is swept over every route the application declares, with another tenant's ids in bodies,
   paths and id parameters (`tests/test_reference_sweep.py`, `tests/test_ai_isolation_sweep.py`). The sweeps look for ids,
-  not for other text of a record, and they use fixed setups: one defect was found this way, and passing them does not show
-  that none remain.
+  not for other text of a record, and they use fixed setups: one defect was found this way, and a second of the same kind
+  only by generated request bodies in a random round (`make hunt-bodies`). Passing them does not show that none remain.

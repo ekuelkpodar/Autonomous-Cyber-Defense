@@ -99,9 +99,11 @@ Every answer carries a Content-Security-Policy (`apps/api/main.py`). The console
 - **References between tenants**: `make check-tenant-references` (with `ACIP_BACKUP_DATABASE_URL`, the same role as the
   restore drill) reads every single-column foreign key between two tenant tables and reports rows whose two tenants
   differ. It only reads and repairs nothing; exit code 1 means it found a row. Run it once after upgrading past
-  2026-12-30: until then `POST /plans` stored an incident id of another tenant when one was sent (the id is not
-  guessable, so a finding is unlikely). A reported row was visible only to the tenant that holds it. What to do with it
-  is a person's decision: for a plan, the plan is already invalid and the link can be cleared by the database owner.
+  2026-12-30: until then `POST /plans`, and `POST /agent-runs` for an alert triage that also named an incident, stored
+  an incident id of another tenant when one was sent (the id is not guessable, so a finding is unlikely). A reported row
+  (in `action_plans`, `agent_runs` or `incident_timeline`) was visible only to the tenant that holds it, and showed that
+  tenant nothing of the other's incident. What to do with it is a person's decision: the link can be cleared by the
+  database owner.
   Not looked at: ids inside JSON columns.
 - **Database backup / restore**: `pg_dump -Fc` / `pg_restore` of the `acip` database plus a copy of
   `ACIP_ARTIFACTS_DIR`. Tenant tables use FORCE ROW LEVEL SECURITY, so **the plain owner role cannot take

@@ -219,6 +219,10 @@ def test_a_foreign_id_next_to_the_tenants_own_valid_records_is_still_not_found(t
         ("/ai/containment", contain(incident_id=a["incident"]), "analyst"),
         ("/agent-runs", {"task_type": "alert_triage", "alert_id": a["alert"]}, "analyst"),
         ("/agent-runs", {"task_type": "incident_summary", "incident_id": a["incident"]}, "analyst"),
+        # A triage of the tenant's own alert that also names an incident: the incident is looked up too (it was not until
+        # 2026-12-30; a generated body found it). An id that exists nowhere gets the same answer.
+        ("/agent-runs", {"task_type": "alert_triage", "alert_id": b["alert"], "incident_id": a["incident"]}, "analyst"),
+        ("/agent-runs", {"task_type": "alert_triage", "alert_id": b["alert"], "incident_id": str(uuid.uuid4())}, "analyst"),
         ("/evidence", {**text, "incident_id": a["incident"]}, "analyst"),
         ("/exports", {"incident_id": a["incident"]}, "analyst"),
         (f"/controls/{b['control']}/assets", {"asset_ids": [a["asset"]]}, "analyst"),

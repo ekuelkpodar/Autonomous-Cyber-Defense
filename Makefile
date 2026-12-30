@@ -4,7 +4,7 @@
 PY ?= .venv/bin/python
 COMPOSE ?= docker compose -f infra/docker-compose.yml
 
-.PHONY: bootstrap up down migrate seed-demo reset-demo demo demo-ai api worker web-build test test-security test-e2e lint catalog perf perf-ai perf-ai-intake restore-drill check-tenant-references neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages retention demo-test load-test ontology-validate ontology-export
+.PHONY: bootstrap up down migrate seed-demo reset-demo demo demo-ai api worker web-build test test-security test-e2e lint catalog perf perf-ai perf-ai-intake restore-drill hunt-bodies check-tenant-references neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages retention demo-test load-test ontology-validate ontology-export
 
 bootstrap:            ## Create venv, install locked Python deps, install and build the web app
 	python3 -m venv .venv
@@ -72,6 +72,9 @@ perf:                 ## Performance baseline. Point ACIP_DATABASE_URL / ACIP_DA
 
 restore-drill:        ## Backup -> restore into a scratch database -> verify. Needs ACIP_BACKUP_DATABASE_URL
 	$(PY) scripts/restore_drill.py
+
+hunt-bodies:          ## Draw 20,000 request bodies at random against every write route (a hunt for server errors, not a check)
+	ACIP_BODY_EXAMPLES=20000 $(PY) -m pytest tests/test_body_properties.py -p no:cacheprovider -q
 
 check-tenant-references: ## Read-only: rows of one tenant that reference another tenant's row. Needs ACIP_BACKUP_DATABASE_URL
 	$(PY) scripts/check_tenant_references.py

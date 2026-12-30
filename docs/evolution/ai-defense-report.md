@@ -56,7 +56,7 @@ containment is a fact `service.resolve` reads, and `containment.py` may import `
 55, listed by `git diff --name-status 54d79d5 HEAD`. Code: `apps/api/routes/ai_containment.py`;
 `packages/aigov/{autonomy,containment,domains,fwversions,mappings,response}.py`;
 `scripts/{ai_scale_perf,check_tenant_references,framework_import}.py`; migrations 0037 to 0051; 15 test files
-(plus `tests/test_body_properties.py` in this commit); `docs/ai-defense/` (9 pages) and six tracking files here.
+(and `tests/test_body_properties.py`); `docs/ai-defense/` (9 pages) and six tracking files here.
 
 ## 6. Files modified
 
@@ -137,7 +137,8 @@ At the full run for the commit that added this file: `make test` 596 passed, 0 f
 console; lint clean. Every run is listed in `ai-defense-test-results.md`. Defects the new tests found, all fixed:
 a second review opened by a repeated request; a repeat denied for the budget's last call; rule evaluation and the
 component view comparing against the first 5,000 rows only; reads cut at a cap without saying so; `POST /plans`
-storing another tenant's incident id and failing on an unknown one. Sweeps of permissions, parameters, tenant
+storing another tenant's incident id and failing on an unknown one; `POST /agent-runs` doing the same for an alert
+triage that also named an incident (found by a random round of generated bodies). Sweeps of permissions, parameters, tenant
 references and reads found nothing further, which does not show that nothing remains.
 
 ## 19. Actual benchmark results

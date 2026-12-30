@@ -6,27 +6,35 @@ body is drawn from the route's own schema: mostly values the contract accepts (l
 the tenant's own ids and names, optional fields present or absent), sometimes one it does not. What is judged is only that
 the answer is the write or a refusal. Whether a refusal is the right one is the business of each route's own tests.
 """
+import copy
 import json
 import os
+import pathlib
 import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from apps.api.main import app
+from packages.aigov import demo
+from packages.connectors.feeds import get_connector, sync_feed
 from packages.core.db import rows
+from tests.test_ai_cloud import AWS
 from tests.test_ai_containment import _body
 from tests.test_ai_data import COMP, DOCS, MEM
 from tests.test_ai_governance import mode
 from tests.test_ai_mappings import M as MAPPING
+from tests.test_machine_credentials import public
 from tests.test_permission_sweep import _minimal_body, _parts
-from tests.test_reference_sweep import _records, _tables
+from tests.test_reference_sweep import _holds, _records, _tables
 
 pytestmark = pytest.mark.security
 
+FIXTURES = pathlib.Path(__file__).parent.parent / "fixtures/synthetic"
 WRITES = ("post", "put", "patch", "delete")
 # Not drawn: the first ends the session the test itself uses, the second needs no session, the two machine routes take a
 # signature over the exact bytes (tests/test_ai_machine.py sends them hostile bodies).
@@ -73,7 +81,9 @@ def _typed(spec: dict, s: dict, pool: dict, depth: int, name: str):
             # A field named for a kind of record mostly gets a record of that kind ("evidence_id": the tenant's evidence).
             stem = name.removesuffix("_ids").removesuffix("_id").removeprefix("reviewed_").removeprefix("target_").removeprefix("supporting_")
             fitting = sorted({i for table, got in pool["by_table"].items() if stem and stem in table for i in got})
-            return st.one_of(*[st.sampled_from(fitting)] * (3 if fitting else 0), st.sampled_from(ids), st.uuids().map(str))
+            # One draw in six or so is the same kind of record of another tenant: it must be answered like an id nobody holds.
+            foreign = sorted({i for table, got in pool["foreign"].items() if stem and stem in table for i in got}) or pool["foreign_ids"]
+            return st.one_of(*[st.sampled_from(fitting)] * (3 if fitting else 0), st.sampled_from(ids), st.sampled_from(foreign), st.uuids().map(str))
         if s.get("format") == "date-time":
             # The contracts accept the years 1970 to 2200: mostly inside, at the edges, and sometimes outside.
             inside = st.datetimes(datetime(1970, 1, 1), datetime(2199, 12, 31)).map(lambda d: d.isoformat() + "Z")
@@ -102,6 +112,12 @@ def _typed(spec: dict, s: dict, pool: dict, depth: int, name: str):
     return WILD
 
 
+def _props(spec: dict, s: dict) -> dict:
+    while "$ref" in s:
+        s = spec["components"]["schemas"][s["$ref"].rsplit("/", 1)[1]]
+    return s.get("properties", {})
+
+
 def _routes(spec):
     for path, v in sorted(spec["paths"].items()):
         for verb in v:
@@ -113,6 +129,15 @@ def _routes(spec):
 SPEC = app.openapi()
 ROUTES = list(_routes(SPEC))
 _state: dict = {}
+
+
+def _ids_by_table(t) -> dict:
+    with t.conn() as c:
+        tables = [r["table_name"] for r in rows(c, """SELECT table_name FROM information_schema.columns WHERE column_name = 'id' AND data_type = 'uuid'
+                                                      AND table_schema = 'public' AND table_name = ANY(:t)""", t=_tables(t))]
+        callers = {t.users[r] for r in ROLES_USED}
+        return {table: [str(r["id"]) for r in rows(c, f"SELECT id FROM {table} ORDER BY id LIMIT 2") if str(r["id"]) not in callers]  # noqa: S608
+                for table in tables}
 
 
 def _prepare(t) -> dict:
@@ -131,14 +156,47 @@ def _prepare(t) -> dict:
                 ("/plans", {"incident_id": made["incident"], "action_type": "isolate_endpoint", "target_asset_ids": [made["asset"]],
                             "rationale": "Synthetic plan for the generated sweep.", "expected_outcome": "Synthetic outcome.", "rollback_description": "Synthetic: nothing to undo.",
                             "idempotency_key": f"gen-{uuid.uuid4()}"}, "analyst")]
+        with t.conn() as c:
+            for feed in ("mitre-attack", "mitre-d3fend"):
+                sync_feed(c, t.id, get_connector(feed))
+        cm = t.get("/techniques/T1110").json()["countermeasures"][0]["external_id"]
+        more += [("/ai/cloud/exports", {"format": "aws-tagging", "data_label": "synthetic", "document": AWS,
+                                        "exported_at": (datetime.now(UTC) - timedelta(days=1)).isoformat()}, "analyst"),
+                 ("/machine-credentials", {"name": "collector (synthetic)", "public_key": public(Ed25519PrivateKey.generate())}, "tenant_admin"),
+                 ("/product-aliases", {"match_product": "Synthetic Tool", "cpe_vendor": "testvendor", "cpe_product": "testproduct"}, "analyst"),
+                 (f"/controls/{made['control']}/countermeasures", {"countermeasure": cm}, "analyst"),
+                 ("/detection-rules/auth-failure-burst/proposals",
+                  {"threshold": 3, "window_seconds": 600, "rationale": "Synthetic: three failures in ten minutes are missed today."}, "analyst")]
         refused = [(path, r.status_code, r.text[:200]) for path, body, role in more if (r := t.post(path, body, role=role)).status_code not in (200, 201)]
     assert refused == [], refused
     with t.conn() as c:
-        tables = [r["table_name"] for r in rows(c, """SELECT table_name FROM information_schema.columns WHERE column_name = 'id' AND data_type = 'uuid'
-                                                      AND table_schema = 'public' AND table_name = ANY(:t)""", t=_tables(t))]
-        callers = {t.users[r] for r in ROLES_USED}
-        by_table = {table: [str(r["id"]) for r in rows(c, f"SELECT id FROM {table} ORDER BY id LIMIT 2") if str(r["id"]) not in callers]  # noqa: S608
-                    for table in tables}
+        agent = str(rows(c, "SELECT id FROM ai_agents ORDER BY external_id LIMIT 1")[0]["id"])
+        resource = str(rows(c, "SELECT id FROM ai_cloud_resources ORDER BY id LIMIT 1")[0]["id"])
+    link = {"resource_id": resource, "agent_id": agent, "relation": "runs_on"}
+    linked = t.post("/ai/cloud/links", link)
+    assert linked.status_code in (200, 201), linked.text[:300]
+    # Bodies these routes accepted, by route: half of the draws for such a route start from one and redraw a field or two.
+    bases: dict = {("post", "/ai/cloud/links"): [link], ("post", "/ai/decisions"): [b for _case, b, _expected in demo.proposals()],
+                   ("post", "/ai/events/batches"): [{"data_label": "synthetic", "events": demo.events(datetime.now(UTC))[:3]}],
+                   ("post", "/ai/simulations"): [{"scenario": {"kind": "paused_agent", "ref": "dispatch-assistant"}},
+                                                 {"scenario": {"kind": "agent_tool_unavailable", "ref": "load-board", "agent_ref": "dispatch-assistant"}}],
+                   ("post", "/evidence"): [{"content_text": "synthetic evidence", "classification": "synthetic", "description": "synthetic evidence",
+                                            "valid_until": "2099-01-01T00:00:00Z"}],
+                   ("post", "/incidents"): [{"title": "Synthetic: generated", "severity": "low", "alert_ids": [made["alert"]]}],
+                   ("post", "/ai/coverage/mappings/review"): [{**MAPPING, "decision": "accepted", "reason": "Agreed after reading both entries."}],
+                   ("post", "/ai/coverage/mappings/withdraw"): [{**MAPPING, "reason": "The category list changed for us."}],
+                   ("post", "/ai/frameworks/links/review"): [{"rule": "AI-04", "framework": "owasp-llm-2025", "item": "LLM02:2025", "decision": "accepted",
+                                                              "reason": "The rule's condition is the disclosure case this item names."}],
+                   ("post", "/ai/memory/restore"): [{"subject_ref": MEM["subject_ref"], "task_ref": MEM["task_ref"], "memory_key": MEM["memory_key"],
+                                                     "to_revision": 1}],
+                   ("post", "/ai/supply-chain/ml-bom"): [{"data_label": "synthetic", "document": json.loads((FIXTURES / "demo_ml_bom.cdx.json").read_text())}],
+                   ("post", "/ai/supply-chain/spdx-ai"): [{"data_label": "synthetic", "document": json.loads((FIXTURES / "demo_ai_bom.spdx3.json").read_text())}],
+                   ("post", "/agent-runs"): [{"task_type": "alert_triage", "alert_id": made["alert"]},
+                                             {"task_type": "incident_summary", "incident_id": made["incident"]}]}
+    for path, body, _role in more:
+        template = path.replace(made["control"], "{control_id}").replace("auth-failure-burst", "{rule_id}")
+        bases.setdefault(("post", template), []).append(body)
+    by_table = _ids_by_table(t)
     ids = sorted({i for got in by_table.values() for i in got})
     names: dict = {}
 
@@ -165,41 +223,60 @@ def _prepare(t) -> dict:
         found = []
         placeholder = path[path.index("{") + 1:path.index("}")]
         by_name = [n for k in (placeholder, placeholder.removesuffix("_id") + "_ref", "id", "external_id", "ref") for n in names.get(k, [])
-                   if "/" not in n and "-" in n and len(n) != 36]
-        for i in [*ids, *dict.fromkeys(by_name)]:
+                   if "/" not in n and " " not in n and len(n) != 36]
+        # Records of the kind the path names come first: a refusal at the contract says nothing about the id, so the order
+        # decides which ids are kept when the smallest body is refused before the record is looked up.
+        stem, first = placeholder.removesuffix("_id"), path.split("/")[1].replace("-", "_")
+        ordered = [i for table in sorted(by_table, key=lambda x, a=first, b=stem: (x != a, x != b + "s", not x.endswith(b + "s"), b not in x, x))
+                   for i in by_table[table]]
+        for i in [*dict.fromkeys(ordered), *dict.fromkeys(by_name)]:
             url = "/api/v1" + "".join(i if part.startswith("{") else part for part in _parts(path))
             r = t.client.request(verb.upper(), url, headers=t.h("tenant_admin"), json=_minimal_body(SPEC, verb, path))
             assert r.status_code < 500, (verb, path, r.status_code, r.text[:200])
             if r.status_code != 404:
                 found.append(i)
-            if len(found) == 2:
+            if len(found) == 3:
                 break
         live[(verb, path)] = found
-    return {"ids": ids, "by_table": by_table, "names": names, "live": live, "sent": 0, "by_class": {2: 0, 4: 0}, "reached": set(), "not_found": 0, "codes": {}, "per": {}}
+    return {"bases": bases, "ids": ids, "by_table": by_table, "names": names, "live": live, "sent": 0, "by_class": {2: 0, 4: 0}, "reached": set(), "not_found": 0, "codes": {}, "per": {}}
 
 
 @pytest.fixture
-def prepared(tenant_a):
-    """Once for all the drawn examples of the test (a fixture of a generated test is set up once)."""
+def prepared(tenant_a, tenant_b):
+    """Once for all the drawn examples of the test (a fixture of a generated test is set up once). Tenant B holds the same
+    kinds of record; its ids are drawn into tenant A's bodies, and afterwards no row of tenant A may name one."""
     _state.clear()
-    _state.update(_prepare(tenant_a))
+    tenant_b.seed()
+    _records(tenant_b)
+    foreign = _ids_by_table(tenant_b)
+    _state.update(_prepare(tenant_a), foreign=foreign, foreign_ids=sorted({i for got in foreign.values() for i in got}))
+    yield
+    _state["holds"] = _holds(tenant_a, _tables(tenant_a), _state["foreign_ids"])
 
 
-# The suite draws the same 1,500 requests every time. ACIP_BODY_EXAMPLES=20000 draws that many at random instead (a hunt, not a check).
+# The suite draws the same 2,400 requests every time. ACIP_BODY_EXAMPLES=20000 draws that many at random instead (a hunt, not a check).
 HUNT = int(os.environ.get("ACIP_BODY_EXAMPLES", "0"))
 
 
-@settings(max_examples=HUNT or 1500, deadline=None, derandomize=not HUNT, suppress_health_check=list(HealthCheck), database=None)
+@settings(max_examples=HUNT or 2400, deadline=None, derandomize=not HUNT, suppress_health_check=list(HealthCheck), database=None)
 @given(st.data())
 def test_no_write_answers_a_body_drawn_from_its_own_schema_with_a_server_error(tenant_a, prepared, data):
     verb, path, schema = data.draw(st.sampled_from(ROUTES), label="route")
     ids = _state["ids"]
     known = _state["live"].get((verb, path)) or ids
     url = "/api/v1" + "".join(data.draw(st.sampled_from(known), label="path id") if part.startswith("{") else part for part in _parts(path))
-    body = data.draw(_value(SPEC, schema, {"ids": ids, "by_table": _state["by_table"], "names": _state["names"]}), label="body") if schema else None
-    if isinstance(body, dict) and body and data.draw(st.integers(0, 7), label="one field outside the contract") == 0:
+    pool = {"ids": ids, "by_table": _state["by_table"], "names": _state["names"], "foreign": _state["foreign"], "foreign_ids": _state["foreign_ids"]}
+    known_bodies = _state["bases"].get((verb, path))
+    if known_bodies and data.draw(st.sampled_from((True, True, False)), label="from a body the route accepted"):
+        body = copy.deepcopy(data.draw(st.sampled_from(known_bodies), label="base"))
+        props = _props(SPEC, schema)
+        for key in data.draw(st.lists(st.sampled_from(sorted(props)), max_size=2, unique=True), label="fields redrawn"):
+            body[key] = data.draw(_value(SPEC, props[key], pool, 1, key), label=key)
+    else:
+        body = data.draw(_value(SPEC, schema, pool), label="body") if schema else None
+    if isinstance(body, dict) and body and data.draw(st.sampled_from(range(12)), label="one field outside the contract") == 0:
         body[data.draw(st.sampled_from(sorted(body)), label="field")] = data.draw(WILD, label="value")
-    role = data.draw(st.sampled_from(("tenant_admin", *ROLES_USED)), label="role")
+    role = data.draw(st.sampled_from(("tenant_admin", "tenant_admin", "tenant_admin", *ROLES_USED)), label="role")
     if isinstance(body, dict) and "idempotency_key" in body and data.draw(st.booleans(), label="new key"):
         body["idempotency_key"] = f"gen-{uuid.uuid4()}"
     with mode(tenant_a, data.draw(st.sampled_from(["OBSERVE", "SHADOW", "LOCAL_ENFORCE"]), label="mode")):
@@ -230,5 +307,8 @@ def test_the_drawn_bodies_reached_the_handlers():
     if os.environ.get("TALLY"):
         open(os.environ["TALLY"], "w").write(json.dumps({"codes": _state["codes"], "per": {f"{v} {p}": c for (v, p), c in sorted(_state["per"].items())}, "why": _state.get("why", {})}, indent=1))
     assert _state["sent"] >= 1000
+    # Ids of another tenant were among the drawn values. None is kept in a row of this tenant (a plan keeps what it was asked
+    # for as text, see AS_ASKED in the reference sweep).
+    assert len(_state["foreign_ids"]) >= 25 and _state["holds"] == [], _state["holds"]
     assert _state["by_class"][2] >= 100, _state["by_class"]
-    assert len(_state["reached"]) >= 50, (len(_state["reached"]), len(ROUTES))
+    assert len(_state["reached"]) >= 65, (len(_state["reached"]), len(ROUTES))

@@ -207,6 +207,10 @@ def _agent_evidence(ctx: Ctx, body: AgentRunCreate) -> tuple[list[EvidenceItem],
         if not body.alert_id:
             raise ApiError(422, "validation_error", "alert_id is required for alert_triage.")
         alerts = [get_or_404(ctx.conn, "alerts", body.alert_id, "Alert")]
+        if body.incident_id:
+            # The run and its timeline entry are stored under this id. A foreign key is checked without row-level security,
+            # so the incident is looked up here, on the tenant's connection.
+            get_or_404(ctx.conn, "incidents", body.incident_id, "Incident")
     items: list[EvidenceItem] = []
     for a in alerts:
         evs = rows(ctx.conn, """SELECT e.id, e.event_class, e.outcome, e.severity, e.observed_at, e.source, e.attributes

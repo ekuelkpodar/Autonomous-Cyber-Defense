@@ -32,6 +32,8 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
   the application role cannot change an append-only table).
   It found one defect outside the AI code, fixed: `POST /plans` stored another tenant's incident id (a foreign key is checked
   without row-level security) and answered an unknown one with a server error.
+- Also done: generated request bodies over every write route (`tests/test_body_properties.py`, `make hunt-bodies`). A random
+  round found the same kind of defect in `POST /agent-runs` (an alert triage that also names an incident), fixed.
 - Also done: more of T6.3: a third local containment, `block_agent_tool` (one tool for one agent; migration 0050;
   policy `ai-authz-2026.12.7`, autonomy `ai-autonomy-2026.12.2`, decision AD-11), with its own what-if kind
   `agent_tool_unavailable` (model `ai-whatif-1.2`). A fourth, `route_to_manual_review` (what would be allowed for one agent

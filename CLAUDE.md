@@ -82,7 +82,8 @@
   vendor and product names, because shared reference tables outlive a test.
 - PostgreSQL checks a foreign key without row-level security: an id of another tenant passes it. Look every id a caller sends up on
   the tenant connection before it is stored in a column (`tests/test_reference_sweep.py` sends another tenant's ids to every write and
-  read). `scripts/check_tenant_references.py` reports such rows and must stay read-only: never make it repair or delete.
+  read; `tests/test_body_properties.py` draws them next to the tenant's own valid records, and `make hunt-bodies` draws at random).
+  `scripts/check_tenant_references.py` reports such rows and must stay read-only: never make it repair or delete.
   A unique index on a tenant table includes `tenant_id`, or is named with its reason in `UNSCOPED_UNIQUE` (a test enforces this).
   The same file checks from the catalog that every tenant table has row-level security forced with the one policy; `users` and `outbox`
   are enabled, not forced, by design (`NOT_FORCED`). A new append-only table goes into `APPEND_ONLY` there with its migration.

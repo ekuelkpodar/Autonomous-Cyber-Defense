@@ -4,6 +4,7 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
+| 2026-12-30 | Generated bodies now start from accepted bodies too and carry another tenant's ids; a random round found `POST /agent-runs` (alert triage) storing an incident id it had not looked up, fixed with a named regression case | 596 passed, 0 failed | 150 passed (446 deselected) | passed | `tests/test_body_properties.py`, `tests/test_reference_sweep.py` |
 | 2026-12-30 | Generated request bodies over every write route, drawn from the route's schema with the tenant's own ids and names (no server error; no defect found) | 596 passed, 0 failed | 150 passed (446 deselected) | not rerun (no console change) | `tests/test_body_properties.py` |
 | 2026-12-30 | Guard: the demo reset list names every tenant table but `users` (read from the catalog) | 594 passed, 0 failed | 148 passed (446 deselected) | not rerun (no console change; passed at the commit before) | `tests/test_tenant_reference_check.py` |
 | 2026-12-30 | Guard: the application role cannot change or delete a row of an append-only table (19 tables; two more by named columns) | 593 passed, 0 failed | 147 passed (446 deselected) | passed | `tests/test_tenant_reference_check.py` |
