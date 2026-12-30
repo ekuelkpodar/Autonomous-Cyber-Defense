@@ -13,7 +13,7 @@
 - PostgreSQL is canonical. Tenant access goes through `packages.core.db.tenant_conn` (sets `app.tenant_id`
   for RLS). Never query tenant tables through the owner connection in request paths.
 - Every new tenant table: add to `TENANT_TABLES` in a new migration (RLS + grants are applied there) and
-  to `TENANT_DATA_TABLES` in `packages/core/provision.py`; extend `tests/test_isolation.py`.
+  to `TENANT_DATA_TABLES` in `packages/core/provision.py` (a test compares the list with the catalog); extend `tests/test_isolation.py`.
 - Never label a capability implemented without a test. Update `catalog/capability_status.yaml`, then
   `make catalog`.
 - Checks before committing: `make lint && make test && make test-e2e`.

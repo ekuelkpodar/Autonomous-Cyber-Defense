@@ -140,3 +140,16 @@ def test_the_application_role_cannot_change_or_delete_a_row_of_an_append_only_ta
     names = {r["name"] for r in got}
     assert names == APPEND_ONLY | set(ENDED_ONCE), sorted(names ^ (APPEND_ONLY | set(ENDED_ONCE)))
     assert may_write == ENDED_ONCE                                # no column of an append-only table may be written, and only these of the two
+
+
+def test_every_tenant_table_is_in_the_list_a_demo_reset_goes_through(engines):
+    """A tenant table missing from `TENANT_DATA_TABLES` would keep its rows when a demo tenant is reset. Read from the catalog,
+    so the migration that adds a table fails here until the list names it. The reset keeps the tenant's users on purpose."""
+    from packages.core.provision import TENANT_DATA_TABLES
+    admin, _ = engines
+    with admin.connect() as c:
+        tables = {r["name"] for r in rows(c, """SELECT t.relname AS name FROM pg_class t
+                                               WHERE t.relnamespace = 'public'::regnamespace AND t.relkind = 'r' AND EXISTS (
+                                                 SELECT 1 FROM pg_attribute a WHERE a.attrelid = t.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped)""")}
+    assert tables - set(TENANT_DATA_TABLES) == {"users"} and set(TENANT_DATA_TABLES) <= tables
+    assert len(TENANT_DATA_TABLES) == len(set(TENANT_DATA_TABLES))
