@@ -6,7 +6,7 @@ Documents here describe AI defense capabilities that work and are tested. A topi
 
 | Document | Covers | Maturity |
 |---|---|---|
-| [containment.md](containment.md) | Local, reversible pause of an agent; release; verification | tested on fixtures and in integration; not independently validated |
+| [containment.md](containment.md) | Local, reversible containment for a lease: pause an agent, suspend one delegation, block one tool for one agent, hold an agent's requests for review; release; verification | tested on fixtures and in integration; not independently validated |
 | [framework-versions.md](framework-versions.md) | Stored versions of the ATLAS list from operator files: quarantine, use, going back, comparison | tested on fixtures; reader checked once against the publisher's file |
 | [category-mappings.md](category-mappings.md) | A tenant's own category-to-framework mappings, proposed by one person and reviewed by another | tested on fixtures |
 | [budgets.md](budgets.md) | Call budget and an optional rate per delegation | tested on fixtures |

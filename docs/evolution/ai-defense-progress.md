@@ -26,6 +26,7 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
   values. They found no defect. Two browser safeguards added: the console shows direction-control characters in stored text
   as code points, and every answer but the API page carries a Content-Security-Policy.
 - Also done: a sweep of every write with another tenant's record ids in its body and path (`tests/test_reference_sweep.py`).
+  A third test in the file asks every GET of the application as another tenant (no defect found).
   It found one defect outside the AI code, fixed: `POST /plans` stored another tenant's incident id (a foreign key is checked
   without row-level security) and answered an unknown one with a server error.
 - Also done: more of T6.3: a third local containment, `block_agent_tool` (one tool for one agent; migration 0050;

@@ -18,3 +18,7 @@
   people's statements. The platform assesses no residual risk.
 - Generated tests cover event intake, decisions, the what-if model and requests during each of the four containments; they found defects that the example
   tests had not, and passing them does not show that none remain.
+- Isolation between tenants is swept over every route the application declares, with another tenant's ids in bodies,
+  paths and id parameters (`tests/test_reference_sweep.py`, `tests/test_ai_isolation_sweep.py`). The sweeps look for ids,
+  not for other text of a record, and they use fixed setups: one defect was found this way, and passing them does not show
+  that none remain.

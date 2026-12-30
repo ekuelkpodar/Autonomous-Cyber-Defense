@@ -7,6 +7,7 @@ route or field is covered the day it is added.
 """
 import json
 import pathlib
+import re
 import uuid
 
 import pytest
@@ -241,3 +242,90 @@ def test_a_foreign_id_next_to_the_tenants_own_valid_records_is_still_not_found(t
         assert tenant_b.post(f"/obligations/{b['obligation']}/review", {**review, "reviewed_control_ids": [b["control"]]}, role="approver").status_code == 200
     assert _snapshot(tenant_a, tables) == before
     assert _holds(tenant_b, tables, sorted(a.values())) == []
+
+
+FIND_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+READ_ROLES = ("tenant_admin", "auditor", "approver", "analyst")
+# Reads that take two ids and nothing else: asked in the second part, with tenant A's ids.
+TWO_IDS = {"/ai/snapshots/compare": ("a", "b"), "/ai/frameworks/versions/compare": ("base", "other"), "/simulations/compare": ("a", "b"),
+           "/graph/paths": ("from", "to")}
+ONE_KEY = ("/graph/neighborhood", "/graph/impact", "/graph/relies-on")
+NEEDS = {"/ai/memory/read": {"subject_ref": "x", "task_ref": "y"}}
+# Answers "integrations are disabled" (409) before it reads anything, which is the default; not judged further here.
+OFF = {"/ai/integrations/aegis-t2a/proposals/{plan_id}"}
+
+
+def _read(t, path, **params):
+    """The answer for the first role that may read the path, so that a 403 for one role does not pass for a clean answer."""
+    last = None
+    for role in READ_ROLES:
+        last = t.client.get("/api/v1" + path, headers=t.h(role), params=params)
+        if last.status_code != 403:
+            return last
+    return last
+
+
+def test_no_read_of_the_application_shows_a_record_of_another_tenant(tenant_a, tenant_b):
+    """Every GET the application declares, asked by tenant B: first as it is, then with tenant A's ids in its path and in
+    its id parameters. No answer holds the id of a row of tenant A (other than the one id the request itself named)."""
+    tenant_a.seed()
+    a = _records(tenant_a)
+    assert tenant_a.post("/simulations/outage", {"name": "synthetic run", "asset_failure_probability": 0.1, "trials": 50, "seed": 1}).status_code == 201
+    tenant_b.seed()
+    seed(tenant_b)
+    tables = _tables(tenant_a)
+    with tenant_a.conn() as c:
+        with_id = [r["table_name"] for r in rows(c, """SELECT table_name FROM information_schema.columns WHERE column_name = 'id'
+                                                       AND data_type = 'uuid' AND table_schema = 'public' AND table_name = ANY(:t)""", t=tables)]
+        per_table = {table: [str(r["id"]) for r in rows(c, f"SELECT id FROM {table} ORDER BY id LIMIT 5000")] for table in with_id}  # noqa: S608
+    ids = {i for got in per_table.values() for i in got}
+    one_each = sorted(got[0] for got in per_table.values() if got)
+    assert len(one_each) >= 35 and len(ids) >= 150, (len(one_each), len(ids))      # records of 35 kinds or more
+    needles = (tenant_a.id, tenant_a.slug)
+
+    def clean(r, where, sent=()):
+        assert r.status_code < 500, (where, r.status_code, r.text[:200])
+        for needle in needles:
+            assert needle not in r.text, (where, needle)
+        leaked = (set(FIND_ID.findall(r.text)) & ids) - set(sent)
+        assert not leaked, (where, sorted(leaked)[:3])
+
+    gets = sorted(p.removeprefix("/api/v1") for p, v in app.openapi()["paths"].items() if "get" in v)
+    plain = [p for p in gets if "{" not in p and p not in TWO_IDS and p not in ONE_KEY]
+    assert len(gets) >= 120 and len(plain) >= 85
+    # 1. As it is. Tenant A's own answers are the control: its ids show in them, so the check can see a record.
+    seen_by_owner = answered = 0
+    for path in plain:
+        r = _read(tenant_b, path, **NEEDS.get(path, {}))
+        clean(r, path)
+        answered += r.status_code == 200
+        seen_by_owner += bool(set(FIND_ID.findall(_read(tenant_a, path, **NEEDS.get(path, {})).text)) & ids)
+    assert answered >= len(plain) - 5 and seen_by_owner >= 25, (answered, seen_by_owner)
+    # 2. Tenant A's ids in the path: not found, or (a read by name) an answer without a record of tenant A.
+    asked = 0
+    for path in (p for p in gets if "{" in p):
+        for i in one_each:
+            r = _read(tenant_b, "".join(i if part.startswith("{") else part for part in _parts(path)))
+            asked += 1
+            assert r.status_code in (200, 400, 403, 404, 422) or (r.status_code == 409 and path in OFF), (path, r.status_code, r.text[:200])
+            clean(r, path, sent=(i,))
+            if r.status_code == 200:                      # a name nobody of this tenant uses: an empty history, never the record
+                assert "{external_id}" in path or "{node_key}" in path or "{ref}" in path, (path, r.text[:200])
+    # 3. Tenant A's ids in the parameters that take an id, and as the key of a graph node.
+    for path, (first, second) in TWO_IDS.items():
+        for i in one_each:
+            r = _read(tenant_b, path, **{first: i, second: i})
+            asked += 1
+            clean(r, path, sent=(i,))
+            assert r.status_code != 200 or path == "/graph/paths", (path, r.text[:200])
+    for path in ONE_KEY:
+        for key in (a["asset"], f"asset:{a['asset']}", f"Asset:{a['asset']}", a["incident"]):
+            r = _read(tenant_b, path, node_key=key)
+            asked += 1
+            clean(r, path, sent=(a["asset"], a["incident"]))
+    for path in ("/alerts", "/events", "/findings", "/evidence", "/plans", "/audit"):     # list filters that take an id
+        for name in ("asset_id", "incident_id", "alert_id", "object_id", "actor_id"):
+            r = _read(tenant_b, path, **{name: a["asset"] if name == "asset_id" else a["incident"]})
+            asked += 1
+            clean(r, path, sent=(a["asset"], a["incident"]))
+    assert asked > 800, asked
