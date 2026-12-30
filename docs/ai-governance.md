@@ -107,6 +107,21 @@ deny and not permission: nothing was evaluated and nothing ran.
 | Unknown resource, outside the grant, unknown classification, above the ceiling | DENY | `resource_not_named` (no resource given, since policy version 2026.12.2), `resource_unknown`, `resource_outside_delegation`, `classification_unknown`, `classification_above_delegation_ceiling` |
 | Budget used up | DENY | `budget_exhausted` (not for a repeat of a request that already ran, since policy version 2026.12.6: it asks for no further call) |
 
+Outcomes that come from a local containment in effect (tests in `tests/test_ai_containment.py`; see
+`docs/ai-defense/containment.md`), and from the optional rate (`docs/ai-defense/budgets.md`):
+
+| Case | Outcome | Reason code |
+|---|---|---|
+| The agent is paused | DENY | `agent_paused_by_containment` |
+| The delegation, or one it is derived from, is suspended | DENY | `delegation_suspended_by_containment` |
+| The tool is blocked for this agent | DENY | `tool_blocked_for_agent_by_containment` |
+| The agent's requests are held for review and every row above would allow it | REQUIRE_REVIEW | `held_for_review_by_containment` (after a second person approved it: `approved_after_review`) |
+| More allowed requests in 60 seconds than the delegation states | DENY | `rate_limit_exceeded` |
+
+A pause and a tool block are decided right after the agent is found to be registered, active and approved; a suspension
+once the delegation chain is known and not revoked. A request that fails an earlier check keeps that check's reason, and no
+review releases any of the three. The hold is the last check and never changes a denial.
+
 ## API and roles
 
 The platform has no policy-author role, and inventory is written by an analyst or tenant administrator. A

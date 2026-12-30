@@ -191,3 +191,50 @@ def test_a_tool_block_denies_the_agents_requests_with_that_tool_and_decides_the_
         # Another tool, or another agent with this tool, is decided as in the tenant without the block (which is asked in
         # SHADOW and so uses no budget: only the enforcing tenant's budget could differ).
         assert (got["outcome"], got["reason_codes"][0]) == (reference["outcome"], reference["reason_codes"][0]), (got, reference)
+
+
+_hold = itertools.count()
+_hold_seen: set = set()
+
+
+@settings(max_examples=50, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(d=drawn)
+@example(d=(0, []))                                   # allowed without the hold: it must wait for a second person
+@example(d=(3, []))                                   # held for review anyway, for its own reason
+@example(d=(2, []))                                   # denied anyway, with an alert
+@example(d=(0, [("agent_ref", "not-in-inventory")]))  # another agent's request
+def test_a_hold_makes_what_would_be_allowed_wait_for_review_and_decides_everything_else_as_before(tenant_a, tenant_b, d):
+    n = next(_hold)
+    if n == 0:
+        seed(tenant_a)
+        seed(tenant_b, gateway="OBSERVE")
+        with mode(tenant_a, "LOCAL_ENFORCE"):
+            alert, sim = _evidence(tenant_a)
+            c = tenant_a.post("/ai/containment", {"action": "route_to_manual_review", "agent_ref": AGENT, "alert_id": alert, "simulation_id": sim,
+                                                  "reason": "Have a second person see this agent's requests.", "lease_minutes": 30,
+                                                  "idempotency_key": "hold-1"}).json()
+            c = tenant_a.post(f"/ai/containment/{c['id']}/decision", {"decision": "approve", "expected_version": c["version"]}, role="approver").json()
+            c = tenant_a.post(f"/ai/containment/{c['id']}/apply", {"expected_version": c["version"]}).json()
+        assert c["status"] == "applied" and c["in_effect"] is True, c
+    base, changes = d
+    p = {**BASES[base], **dict(changes), "request_id": f"hold-{n}"}
+    with mode(tenant_b, "SHADOW"):
+        reference = tenant_b.post("/ai/decisions", p).json()
+    before = _counts(tenant_a)
+    with mode(tenant_a, "LOCAL_ENFORCE"):
+        got = tenant_a.post("/ai/decisions", p).json()
+    after = _counts(tenant_a)
+    mine = p["agent_ref"] == AGENT
+    event(f"{'the held agent' if mine else 'another agent'}, without the hold: {reference['outcome']}")
+    if mine and reference["outcome"] == "ALLOW":
+        _hold_seen.add("ALLOW")
+        # Nothing runs, nothing is charged, no alert; one review is opened for a second person.
+        assert (got["outcome"], got["reason_codes"], got["local_effect"], got["alert_id"]) == ("REQUIRE_REVIEW", [containment.HELD], None, None), got
+        assert (after["effects"], after["used"], after["alerts"]) == (before["effects"], before["used"], before["alerts"])
+        assert after["reviews"] == before["reviews"] + 1 and got["review"]["status"] == "pending"
+    else:
+        # Every other request, of this agent or another, is decided as in the tenant without the hold: a denial keeps its own
+        # reason, and a request held for its own reason keeps that reason.
+        assert (got["outcome"], got["reason_codes"][0]) == (reference["outcome"], reference["reason_codes"][0]), (got, reference)
+        assert got["reason_codes"] != [containment.HELD]
+    assert n < 4 or "ALLOW" in _hold_seen

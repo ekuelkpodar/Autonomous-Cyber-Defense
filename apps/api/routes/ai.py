@@ -211,6 +211,7 @@ def get_decision(decision_id: str, ctx: Ctx = Depends(get_ctx, scope="function")
 def list_reviews(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, cursor: str | None = None):
     ctx.require("tenant.read")
     return paginate(ctx.conn, """SELECT r.*, d.agent_ref, d.action, d.tool_ref, d.resource_ref, d.destination_ref, d.run_ref, d.facts,
+                                   d.reason_codes->>0 AS held_because,
                                    (r.status = 'pending' AND r.expires_at <= now()) AS expired
                                  FROM ai_reviews r JOIN ai_decisions d ON d.id = r.decision_id WHERE true""", {}, limit, cursor, alias="r")
 

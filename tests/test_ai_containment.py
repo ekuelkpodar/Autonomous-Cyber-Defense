@@ -462,6 +462,12 @@ def test_routing_an_agent_to_manual_review_holds_what_would_be_allowed_and_never
         assert held["review"]["status"] == "pending" and "second_person_review" in held["obligations"]
         again = tenant_a.post("/ai/decisions", {**ok_req, "request_id": "rv-held"}).json()            # a retry waits on the same review
         assert again["review"]["id"] == held["review"]["id"]
+        # The reviewer's list says why it waits.
+        listed = next(r for r in tenant_a.get("/ai/reviews", role="approver").json()["items"] if r["id"] == held["review"]["id"])
+        assert listed["held_because"] == containment.HELD
+        # A repeat of a request that ran before the hold is held as well, as a pause would deny it: its earlier effect is not shown.
+        repeat = tenant_a.post("/ai/decisions", {**ok_req, "request_id": "rv-before"}).json()
+        assert (repeat["outcome"], repeat["reason_codes"], repeat["local_effect"]) == ("REQUIRE_REVIEW", HELD, None)
         # What would be denied stays denied, with its own reason and its alert: the hold never softens a denial.
         deny = tenant_a.post("/ai/decisions", proposal("req-7", request_id="rv-deny")).json()
         assert deny["outcome"] == "DENY" and deny["reason_codes"] != HELD and deny["alert_id"]

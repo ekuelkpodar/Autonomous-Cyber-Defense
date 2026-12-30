@@ -768,6 +768,12 @@ function Containment({ me }: { me: Me }) {
   );
 }
 
+// Why a request waits: the first reason code of the stored decision the review belongs to.
+const HELD_BECAUSE: Record<string, string> = {
+  new_destination_needs_review: "It would send public data to a destination nobody has approved yet",
+  held_for_review_by_containment: "A containment holds this agent's requests for review; this service would otherwise allow it",
+};
+
 function Reviews({ me }: { me: Me }) {
   const q = useFetch("/ai/reviews?limit=50");
   const act = useAction();
@@ -786,6 +792,7 @@ function Reviews({ me }: { me: Me }) {
           { h: "Requested", r: (r: any) => when(r.created_at) },
           { h: "Agent", r: (r: any) => r.agent_ref },
           { h: "Asked for", r: refs },
+          { h: "Held because", r: (r: any) => HELD_BECAUSE[r.held_because] ?? r.held_because ?? "not recorded" },
           { h: "Status", r: (r: any) => <State v={r.expired ? "expired" : r.consumed_at ? "used" : r.status} /> },
           { h: "Expires", r: (r: any) => when(r.expires_at) },
           { h: "", r: (r: any) => r.status !== "pending" || r.expired ? null : !can ? <span className="muted">Needs an approver</span>

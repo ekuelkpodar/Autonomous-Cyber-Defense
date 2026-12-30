@@ -688,6 +688,7 @@ try {
   await page.getByText("Review outcome: approved verified.").waitFor();
   await page.goto(`${BASE}/#/ai/response`);
   await page.getByRole("tab", { name: "Held requests" }).click();
+  await page.getByText("It would send public data to a destination nobody has approved yet").first().waitFor();
   await page.getByRole("button", { name: "Approve once" }).click();
   await page.getByText(/releases one identical request once/).first().waitFor();
   await shot("11-ai-review");

@@ -170,7 +170,8 @@ Its what-if: no scenario models a hold, because a hold makes no record unavailab
 of pausing the agent, which is what would stop if nobody reviewed a held request: the most that could be lost, not what
 the action does. The console says so where it is chosen.
 
-Limits: a review that was opened during the hold stays open after release until it is decided or expires (the agent's
+Limits: a repeat of a request that already ran before the hold is held like any other (a pause would deny it), so a
+retrying agent is not shown the earlier effect until the hold ends or a person approves. A review that was opened during the hold stays open after release until it is decided or expires (the agent's
 next request is then allowed without it). If the request used for the check at apply time already holds a person's
 approval, the check cannot show the effect and says so (`effect_confirmed: null`). Like every containment here it
 constrains only requests sent to this service.
