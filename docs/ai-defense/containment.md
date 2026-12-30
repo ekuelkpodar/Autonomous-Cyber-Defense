@@ -141,6 +141,10 @@ the block uses no budget, runs nothing and raises no alert. Tests: `tests/test_a
 its refusals) and a generated test in `tests/test_ai_containment_properties.py` (drawn requests while a block is in
 effect, against a tenant without it).
 
+The read-only readiness list (`containment.readiness`, the `containment_readiness` specialist) names, for each delegation
+and tool the alert's denied requests named, whether the what-if a narrower containment needs is stored. It suggests
+neither action.
+
 Denying a tool to every agent of a tenant (`disable_demo_tool` in the catalog) is not built: it is wider than a pause of
 one agent and waits for an owner decision.
 

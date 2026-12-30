@@ -33,6 +33,7 @@ VERSIONS = {"pause_agent": ACTION_VERSION, "suspend_delegation": "suspend-delega
 EFFECT_REASON = {"pause_agent": PAUSED, "suspend_delegation": SUSPENDED, "block_agent_tool": BLOCKED}
 # The what-if a proposal must name: a stored what-if of exactly the action (for a tool block, of that tool for that agent).
 WHAT_IF = {"pause_agent": "paused_agent", "suspend_delegation": "revoked_delegation", "block_agent_tool": "agent_tool_unavailable"}
+WORD = {"pause_agent": "pause", "suspend_delegation": "suspension", "block_agent_tool": "tool block"}
 AUTHORIZATION_TTL = timedelta(minutes=60)
 MAX_IN_EFFECT_PER_TENANT = 5          # impact budget: how many agents of a tenant may be paused at once
 MAX_APPLIED_PER_AGENT_PER_DAY = 3     # frequency budget: a loop of pause, release, pause stops here
@@ -103,12 +104,13 @@ def _shown(r: dict[str, Any], now: datetime) -> dict[str, Any]:
         state = "lease_ended"                      # derived: the pause is over, the row has not been closed by a person yet
     elif r["status"] == "authorized" and r["authorization_expires_at"] <= now:
         state = "authorization_expired"
+    word = WORD.get(r["action"], "pause")
     return {**r, "state": state, "in_effect": in_effect, "external_effect": "none",
             "next": {"proposed": "A person other than the proposer authorizes or rejects it.",
-                     "authorized": "The pause can be applied until the authorization expires.",
+                     "authorized": f"The {word} can be applied until the authorization expires.",
                      "authorization_expired": "Nothing can be applied with it; propose again.",
                      "applied": "In effect until the lease ends or it is released.",
-                     "lease_ended": "The pause is over. Close it with a release, then verify.",
+                     "lease_ended": f"The {word} is over. Close it with a release, then verify.",
                      "released": "A person who did not apply it verifies the result.",
                      "verification_failed": "Read the probes; verification can be run again."}.get(state)}
 
@@ -228,6 +230,7 @@ def propose(conn: Connection, tenant_id: str, actor_id: str, body: Any) -> dict[
 
 
 READINESS_AGENTS = 20        # agents with a denied request listed for one alert
+READINESS_TARGETS = 10       # delegations, and tools, of one agent's denied requests for which the narrower what-if is looked up
 
 
 def readiness(conn: Connection, alert_id: str) -> dict[str, Any] | None:
@@ -252,6 +255,19 @@ def readiness(conn: Connection, alert_id: str) -> dict[str, Any] | None:
         busy = one(conn, """SELECT id, status FROM ai_containments WHERE agent_id = :a AND (status IN ('proposed','authorized')
                               OR (status = 'applied' AND released_at IS NULL)) LIMIT 1""", a=a["id"])
         ceilings = {m: autonomy.ceiling("policy_denial", m, a["safety_class"]) for m in autonomy.MODES}
+        # The two narrower actions: what a proposal of each would find for the delegations and tools the denied requests named.
+        grants, tools = sorted(a["delegations"] or []), sorted(a["tools"] or [])
+        known = {r["external_id"] for r in rows(conn, "SELECT external_id FROM ai_delegations WHERE agent_id = :a AND external_id = ANY(:r)",
+                                                a=a["id"], r=grants[:READINESS_TARGETS])}
+        narrower = [{"action": "suspend_delegation", "target": g, "delegation_of_this_agent": g in known,
+                     "what_if_stored": scalar(conn, """SELECT id FROM ai_simulations WHERE scenario->>'kind' = :k AND scenario->>'ref' = :r
+                                                       ORDER BY evaluated_at DESC LIMIT 1""", k=WHAT_IF["suspend_delegation"], r=g)}
+                    for g in grants[:READINESS_TARGETS]]
+        narrower += [{"action": "block_agent_tool", "target": t,
+                      "what_if_stored": scalar(conn, """SELECT id FROM ai_simulations WHERE scenario->>'kind' = :k AND scenario->>'ref' = :r
+                                                        AND scenario->>'agent_ref' = :a ORDER BY evaluated_at DESC LIMIT 1""",
+                                               k=WHAT_IF["block_agent_tool"], r=t, a=a["agent_ref"])}
+                     for t in tools[:READINESS_TARGETS]]
         agents.append({
             "agent_ref": a["agent_ref"], "delegations_in_the_denied_requests": sorted(a["delegations"] or []),
             "tools_in_the_denied_requests": sorted(a["tools"] or []),
@@ -262,6 +278,8 @@ def readiness(conn: Connection, alert_id: str) -> dict[str, Any] | None:
                 {"check": "the agent has no open containment", "met": busy is None, "detail": f"{busy['status']}: {busy['id']}" if busy else None},
                 {"check": "the agent's asset is not OT or safety-critical", "met": a["safety_class"] == "standard", "detail": a["safety_class"]},
             ],
+            "narrower_actions": narrower,
+            "narrower_actions_complete": len(grants) <= READINESS_TARGETS and len(tools) <= READINESS_TARGETS,
             "most_this_application_may_do": {m: {"level": c["level"], "name": c["name"]} for m, c in ceilings.items()}})
     return {"alert": {"id": alert["id"], "status": alert["status"]}, "agents": agents, "agents_complete": len(named) <= READINESS_AGENTS,
             "open_incidents_holding_the_alert": incidents,
@@ -269,6 +287,9 @@ def readiness(conn: Connection, alert_id: str) -> dict[str, Any] | None:
                              "no single open incident holds the alert: a proposal names one or stays unlinked",
             "still_needed_from_people": ["a person proposes, with a reason and a lease", "another person authorizes",
                                          "the gateway is in LOCAL_ENFORCE when it is applied", "someone who did not apply it verifies"],
+            "narrower_actions_note": "For each delegation and tool the denied requests named: whether the what-if a narrower containment "
+                                     "needs is stored. The other checks listed for the agent apply to them as well. Listing an action "
+                                     "here does not suggest it.",
             "note": "Read-only facts the proposal check would read. This is not a proposal and not advice to contain: an alert with a "
                     "denied request shows that this service refused something, not that the agent is compromised. An alert with no "
                     "denied request (for example one raised from a reported event) lists no agent and cannot support a containment."}
@@ -403,7 +424,7 @@ def verify(conn: Connection, tenant_id: str, actor_id: str, containment_id: str,
         raise ContainmentError(403, "own_action", "The person who applied a containment cannot verify its result.")
     probes = _probes(conn, tenant_id, r, now)
     ok, no = probes["permitted"], probes["prohibited"]
-    word = "suspension" if r["delegation_ref"] else "tool block" if r["tool_ref"] else "pause"
+    word = WORD[r["action"]]
     if ok is None or no is None:
         verdict, why = "insufficient", (f"No request was allowed before the {word}, so nothing shows that permitted work is "
                                         "possible again." if ok is None else "The denied request of the alert could not be found.")

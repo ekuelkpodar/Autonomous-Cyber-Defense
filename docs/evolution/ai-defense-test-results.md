@@ -4,6 +4,7 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
+| 2026-12-30 | Generated tests of the what-if model (700 drawn inventories a run; about a third hold a usable delegation of the agent that names the tool); readiness lists the narrower actions | 583 passed, 0 failed | 138 passed (445 deselected) | passed | `tests/test_ai_whatif_properties.py` |
 | 2026-12-30 | What-if kind `agent_tool_unavailable` (hand-calculated cases; the tool block now needs exactly this what-if) | 581 passed, 0 failed | 138 passed (443 deselected) | passed | model `ai-whatif-1.2` |
 | 2026-12-30 | Third containment action `block_agent_tool` (example test of the whole order, generated test, browser step) | 579 passed, 0 failed | 138 passed (441 deselected) | passed | migration 0050, policy `ai-authz-2026.12.7` |
 | 2026-12-29 | Permission sweep sharpened: all 247 requests now reach the permission check (none stops at the body check) | 577 passed, 0 failed | 137 passed (440 deselected) | passed | `tests/test_permission_sweep.py` |

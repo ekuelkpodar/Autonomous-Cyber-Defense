@@ -120,6 +120,17 @@ def test_containment_readiness_lists_what_a_proposal_would_find_and_proposes_not
                                                     "SHADOW": {"level": "A2", "name": agent["most_this_application_may_do"]["SHADOW"]["name"]},
                                                     "OBSERVE": {"level": "A2", "name": agent["most_this_application_may_do"]["OBSERVE"]["name"]}}
     assert "not a proposal" in out["note"] and "another person authorizes" in out["still_needed_from_people"]
+    # The narrower actions are listed for what the denied request named, with no what-if stored yet, and nothing is suggested.
+    assert agent["narrower_actions"] == [
+        {"action": "suspend_delegation", "target": "grant-01", "delegation_of_this_agent": True, "what_if_stored": None},
+        {"action": "block_agent_tool", "target": "broker-message", "what_if_stored": None}] and agent["narrower_actions_complete"] is True
+    assert "does not suggest" in out["narrower_actions_note"]
+    # A what-if of the tool for every agent, or of another tool for this agent, is not the one a tool block needs.
+    for sc in ({"kind": "tool_unavailable", "ref": "broker-message"}, {"kind": "agent_tool_unavailable", "ref": "load-board", "agent_ref": agent_ref}):
+        assert tenant_a.post("/ai/simulations", {"scenario": sc}).status_code == 201
+    assert run({"alert_id": deny["alert_id"]})["result"]["agents"][0]["narrower_actions"][1]["what_if_stored"] is None
+    exact = tenant_a.post("/ai/simulations", {"scenario": {"kind": "agent_tool_unavailable", "ref": "broker-message", "agent_ref": agent_ref}}).json()["id"]
+    assert str(run({"alert_id": deny["alert_id"]})["result"]["agents"][0]["narrower_actions"][1]["what_if_stored"]) == exact
     # After a what-if is stored the check is met; a protected asset shows its ceiling; nothing was proposed along the way.
     sim = tenant_a.post("/ai/simulations", {"scenario": {"kind": "paused_agent", "ref": agent_ref}})
     assert sim.status_code == 201, sim.text

@@ -16,5 +16,5 @@
   given to it.
 - A tenant's statement about a risk category (owner, residual risk, not applicable) and its category mappings are
   people's statements. The platform assesses no residual risk.
-- Generated tests cover event intake, decisions and requests during a pause; they found defects that the example
+- Generated tests cover event intake, decisions, the what-if model and requests during each of the three containments; they found defects that the example
   tests had not, and passing them does not show that none remain.
