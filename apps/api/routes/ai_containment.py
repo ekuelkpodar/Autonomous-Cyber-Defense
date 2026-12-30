@@ -89,7 +89,9 @@ def domain_coverage(ctx: Ctx = Depends(get_ctx, scope="function"), domain: str |
     """The 20 domains and 80 categories of the internal AI risk taxonomy, with the state of each dimension derived from
     named, tested controls, the denominators, and which kinds of record this tenant has sent at all."""
     ctx.require("tenant.read")
-    if (dimension is None) != (state is None) or (dimension and dimension not in domains.DIMENSIONS) or (state and state not in domains.STATES):
+    # "is not None", not truth: an empty value is a value that is not in the list.
+    if ((dimension is None) != (state is None) or (dimension is not None and dimension not in domains.DIMENSIONS)
+            or (state is not None and state not in domains.STATES)):
         raise ApiError(422, "bad_filter", "Give dimension and state together, each from the lists this endpoint returns.")
     return plain(domains.coverage(ctx.conn, frameworks.latest_reviews(ctx.conn), domain, dimension, state, fwversions.catalog_input(ctx.conn)))
 

@@ -60,5 +60,6 @@ def test_coverage_shows_denominators_filters_and_what_a_tenant_has_not_sent(tena
     assert d7["shown"] == 4 and {c["domain"] for c in d7["categories"]} == {"AI agent security"} and d7["categories_total"] == 80
     gaps = tenant_a.get("/ai/coverage/domains?dimension=detection&state=UNMAPPED").json()
     assert gaps["shown"] == gaps["summary"]["detection"]["UNMAPPED"] > 30
-    for bad in ("?dimension=detection", "?dimension=x&state=UNMAPPED", "?domain=D21", "?dimension=detection&state=GOOD"):
+    for bad in ("?dimension=detection", "?dimension=x&state=UNMAPPED", "?domain=D21", "?dimension=detection&state=GOOD",
+                "?dimension=&state=", "?dimension=&state=UNMAPPED", "?dimension=detection&state="):      # an empty value is not "no filter"
         assert tenant_a.get("/ai/coverage/domains" + bad).status_code == 422, bad

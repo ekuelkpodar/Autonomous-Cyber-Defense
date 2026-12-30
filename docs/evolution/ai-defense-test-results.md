@@ -4,6 +4,7 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
+| 2026-12-30 | Generated reads (path ids and several query parameters drawn together); found and fixed a server error for an empty `dimension` on `GET /ai/coverage/domains` | 598 passed, 0 failed | 152 passed (446 deselected) | passed | `tests/test_read_properties.py`, `tests/test_ai_domains.py` |
 | 2026-12-30 | Generated bodies: no answer shows an id of the other tenant that the request did not send (random rounds of 10,000, 10,000 and 8,000 found nothing further) | 596 passed, 0 failed | 150 passed (446 deselected) | not rerun (no console change; passed at the commit before) | `tests/test_body_properties.py` |
 | 2026-12-30 | Generated bodies now start from accepted bodies too and carry another tenant's ids; a random round found `POST /agent-runs` (alert triage) storing an incident id it had not looked up, fixed with a named regression case | 596 passed, 0 failed | 150 passed (446 deselected) | passed | `tests/test_body_properties.py`, `tests/test_reference_sweep.py` |
 | 2026-12-30 | Generated request bodies over every write route, drawn from the route's schema with the tenant's own ids and names (no server error; no defect found) | 596 passed, 0 failed | 150 passed (446 deselected) | not rerun (no console change) | `tests/test_body_properties.py` |
