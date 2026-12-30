@@ -165,9 +165,14 @@ def _prepare(t) -> dict:
                  ("/machine-credentials", {"name": "collector (synthetic)", "public_key": public(Ed25519PrivateKey.generate())}, "tenant_admin"),
                  ("/product-aliases", {"match_product": "Synthetic Tool", "cpe_vendor": "testvendor", "cpe_product": "testproduct"}, "analyst"),
                  (f"/controls/{made['control']}/countermeasures", {"countermeasure": cm}, "analyst"),
+                 ("/simulations/outage", {"name": "synthetic run", "asset_failure_probability": 0.1, "trials": 50, "seed": 1}, "analyst"),
+                 ("/simulations/outage", {"name": "synthetic run 2", "asset_failure_probability": 0.2, "trials": 50, "seed": 2}, "analyst"),
+                 ("/ai/snapshots", {"label": "synthetic snapshot"}, "analyst"), ("/ai/snapshots", {"label": "synthetic snapshot 2"}, "analyst"),
+                 ("/exports", {"incident_id": made["incident"]}, "analyst"), ("/ai/exports", {"days": 1}, "auditor"),
+                 ("/semantic/validations", {}, "analyst"),
                  ("/detection-rules/auth-failure-burst/proposals",
                   {"threshold": 3, "window_seconds": 600, "rationale": "Synthetic: three failures in ten minutes are missed today."}, "analyst")]
-        refused = [(path, r.status_code, r.text[:200]) for path, body, role in more if (r := t.post(path, body, role=role)).status_code not in (200, 201)]
+        refused = [(path, r.status_code, r.text[:200]) for path, body, role in more if (r := t.post(path, body, role=role)).status_code not in (200, 201, 202)]
     assert refused == [], refused
     with t.conn() as c:
         agent = str(rows(c, "SELECT id FROM ai_agents ORDER BY external_id LIMIT 1")[0]["id"])
@@ -269,7 +274,7 @@ def test_no_write_answers_a_body_drawn_from_its_own_schema_with_a_server_error(t
     url = "/api/v1" + "".join(data.draw(st.sampled_from(known), label="path id") if part.startswith("{") else part for part in _parts(path))
     pool = {"ids": ids, "by_table": _state["by_table"], "names": _state["names"], "foreign": _state["foreign"], "foreign_ids": _state["foreign_ids"]}
     known_bodies = _state["bases"].get((verb, path))
-    if known_bodies and data.draw(st.sampled_from((True, True, False)), label="from a body the route accepted"):
+    if known_bodies and schema and data.draw(st.sampled_from((True, True, False)), label="from a body the route accepted"):
         body = copy.deepcopy(data.draw(st.sampled_from(known_bodies), label="base"))
         props = _props(SPEC, schema)
         for key in data.draw(st.lists(st.sampled_from(sorted(props)), max_size=2, unique=True), label="fields redrawn"):

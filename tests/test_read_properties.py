@@ -20,11 +20,28 @@ from tests.test_reference_sweep import FIND_ID, _records
 
 pytestmark = pytest.mark.security
 
-READERS = ("tenant_admin", "tenant_admin", "auditor", "analyst", "approver")
+# Not the auditor: the preparation sends a write to every route under ids the tenant holds, and one of them changes that
+# user, which ends its session.
+READERS = ("tenant_admin", "tenant_admin", "analyst", "approver")
 ODD = st.one_of(st.text(max_size=30), st.sampled_from(["", "-1", "0", "999999999999999999999", "null", "%", "'", "a,b", "2026-13-45", "x\x00y"]))
 GETS = [(path.removeprefix("/api/v1"), [p for p in v["get"].get("parameters", []) if p["in"] == "query"])
         for path, v in sorted(SPEC["paths"].items()) if "get" in v]
+# Parameters whose name does not say which kind of record they take: the tables to draw their values from, by route.
+KIND = {"/ai/snapshots/compare": "ai_snapshots", "/simulations/compare": "risk_scenarios", "/graph/paths": "assets", "/graph/impact": "assets",
+        "/graph/neighborhood": "assets", "/graph/relies-on": "assets"}
 _state: dict = {}
+
+
+def _of_kind(path: str, pool: dict):
+    """Ids of the kind the route compares or starts from: mostly the tenant's own, sometimes another tenant's, as an id or as
+    a graph node key."""
+    own = sorted({i for table, got in pool["by_table"].items() if KIND[path] in table for i in got}) or pool["ids"]
+    other = sorted({i for table, got in pool["foreign"].items() if KIND[path] in table for i in got}) or pool["foreign_ids"]
+    plain = st.one_of(*[st.sampled_from(own)] * 4, st.sampled_from(other), st.uuids().map(str))
+    if KIND[path] != "assets":
+        return plain
+    # A graph read takes a node key. The tenant's own keys as its node list shows them, and keys built from ids of both tenants.
+    return st.one_of(*[st.sampled_from(pool["node_keys"])] * 3, plain.map(lambda i: f"Asset:{i}"), plain)
 
 
 def _as_query(value):
@@ -42,6 +59,10 @@ def prepared(tenant_a, tenant_b):
     _records(tenant_b)
     foreign = _ids_by_table(tenant_b)
     made = _prepare(tenant_a)
+    tenant_a.drain()                                        # the graph is projected, so graph reads have nodes to start from
+    nodes = [tenant_a.get("/graph/nodes", params={"label": label, "limit": 20}).json()["items"] for label in ("Asset", "BusinessService")]
+    node_keys = sorted(n["node_key"] for got in nodes for n in got)
+    assert len(node_keys) >= 5, node_keys
     by_table = _ids_by_table(tenant_a)                      # again: the preparation's own writes made more records
     ids = sorted({i for got in by_table.values() for i in got})
     live: dict = {}
@@ -65,7 +86,7 @@ def prepared(tenant_a, tenant_b):
         live[path] = found
     with tenant_b.conn() as c:
         foreign_set = {str(r["id"]) for table in foreign for r in rows(c, f"SELECT id FROM {table} LIMIT 5000")}  # noqa: S608
-    _state.update(ids=ids, by_table=by_table, names=made["names"], foreign=foreign, live=live, foreign_set=foreign_set,
+    _state.update(node_keys=node_keys, ids=ids, by_table=by_table, names=made["names"], foreign=foreign, live=live, foreign_set=foreign_set,
                   foreign_ids=sorted({i for got in foreign.values() for i in got}), other=tenant_b.id, codes={}, answered=set(), with_params=0)
 
 
@@ -77,14 +98,16 @@ HUNT = int(os.environ.get("ACIP_READ_EXAMPLES", "0"))
 @given(st.data())
 def test_no_read_answers_drawn_parameters_with_a_server_error_or_another_tenants_record(tenant_a, prepared, data):
     path, declared = data.draw(st.sampled_from(GETS), label="route")
-    pool = {k: _state[k] for k in ("ids", "by_table", "names", "foreign", "foreign_ids")}
+    pool = {k: _state[k] for k in ("ids", "by_table", "names", "foreign", "foreign_ids", "node_keys")}
     in_path = st.one_of(*[st.sampled_from(_state["live"].get(path) or _state["ids"])] * 4, st.sampled_from(_state["foreign_ids"]), st.uuids().map(str))
     url = "/api/v1" + "".join(data.draw(in_path, label="path id") if part.startswith("{") else part for part in _parts(path))
     params = {}
     for p in declared:
         if p.get("required") or data.draw(st.sampled_from((True, False, False)), label=f"send {p['name']}"):
             odd = data.draw(st.sampled_from(range(10)), label="outside the declaration") == 0
-            params[p["name"]] = data.draw(ODD if odd else _typed(SPEC, p.get("schema", {}), pool, 1, p["name"]).map(_as_query), label=p["name"])
+            takes_record = path in KIND and p["name"] in ("a", "b", "from", "to", "node_key")
+            typed = _of_kind(path, pool) if takes_record else _typed(SPEC, p.get("schema", {}), pool, 1, p["name"]).map(_as_query)
+            params[p["name"]] = data.draw(ODD if odd else typed, label=p["name"])
     role = data.draw(st.sampled_from(READERS), label="role")
     with mode(tenant_a, data.draw(st.sampled_from(["OBSERVE", "LOCAL_ENFORCE"]), label="mode")):
         r = tenant_a.client.get(url, headers=tenant_a.h(role), params=params)
