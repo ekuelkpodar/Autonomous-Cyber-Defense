@@ -72,8 +72,8 @@ Decided by the maintainers under AD-1 (the directive authorizes local, reversibl
 name one tool. It is narrower than the pause AD-1 already allows, follows the same order (evidence, what-if, a second
 person, LOCAL_ENFORCE, lease, release, verification) and writes neither the tool's nor the agent's record.
 
-- The what-if it names is the existing `tool_unavailable`, which removes the tool for every agent. No agent-scoped
-  what-if exists; the wider one is used and worded as the most that could be lost.
+- The what-if it names is `agent_tool_unavailable` (model `ai-whatif-1.2`): that tool taken from that agent's delegations
+  only. The first version of the action used the tenant-wide `tool_unavailable`; the exact scenario replaced it the same day.
 - Open for the owner: the wide reading (`disable_demo_tool`, a tool denied to every agent of the tenant). It affects
   agents the evidence does not name, so its evidence rule, budget and verification are the owner's to set.
 - Open for the owner: whether the per-tenant and per-agent budgets should count the three actions separately.

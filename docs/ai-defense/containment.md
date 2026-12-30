@@ -131,8 +131,8 @@ are decided as before, every other agent keeps the tool, and neither the tool's 
 It follows the same order as a pause, with these differences:
 
 - the evidence is an alert whose denied request of the agent named that tool;
-- the stored what-if is the tool being unavailable (`tool_unavailable`). That what-if removes the tool for every agent,
-  so it is wider than the action: it shows the most that could be lost, and the console says so where it is chosen;
+- the stored what-if is that tool being unavailable to that agent (`agent_tool_unavailable`, model `ai-whatif-1.2`). A
+  what-if of the tool for every agent, or for another agent, is refused as not matching;
 - the check at apply time also evaluates a stored request of the agent that named another tool, when there is one,
   and refuses the step if that request would be decided differently than before.
 

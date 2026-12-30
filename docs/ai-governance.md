@@ -542,7 +542,7 @@ the test happens to have them open.
 | Destination history; usual ranges per agent; related records for an alert | fixture-only | `tests/test_ai_rules.py`, `tests/test_ai_baselines.py` |
 | Rules AI-13 to AI-15, labelled evaluation, policy-history replay | planned | none |
 | AI inventory in the graph projection and the RDF view, declared edges only | fixture-only | `tests/test_ai_graph.py` |
-| Kept snapshots, as-of view, snapshot comparison, deterministic what-if (five scenarios) | fixture-only | `tests/test_ai_whatif.py` |
+| Kept snapshots, as-of view, snapshot comparison, deterministic what-if (six scenarios) | fixture-only | `tests/test_ai_whatif.py` |
 | Grant history: every recorded, changed or revoked delegation kept as an append-only revision; grants as recorded at a past time | fixture-only | `test_a_replaced_or_revoked_grant_stays_readable_in_its_history` |
 | Observed-use edges, probabilistic trials, stale-index scenario | planned | none |
 | Console: twelve views with deep links; command-center summary (`packages/aigov/overview.py`) | fixture-only (see Console views for what each view leaves out) | `test_the_overview_counts_stored_rows_*`, `tests/e2e/flow.mjs` |
@@ -773,14 +773,18 @@ before migration 0026 start with one revision dated at their creation.
 | `GET /ai/snapshots/compare?a=&b=` | added, removed and changed records by reference |
 | `POST /ai/simulations`, `GET /ai/simulations` | one what-if, stored with snapshot version and digest, model version and the moment judged |
 
-A what-if (`ai-whatif-1.0`) removes one record and applies the same rules to both states:
+A what-if (`ai-whatif-1.2` now) removes one record and applies the same rules to both states:
 
 - a delegation rests on its agent (active, approved), the agent's identity and the delegator identity when named
   (active), and the delegation it narrows; it must be inside its validity and not revoked;
 - a task is met while one delegation recorded for it is usable; it is "met with less" when a tool or destination
   it had is no longer available; a cycle of delegations is unusable and reported as such.
 
-Scenarios: paused agent, revoked delegation, unavailable identity, unavailable destination, unavailable tool.
+Scenarios: paused agent, revoked delegation, unavailable identity, unavailable destination, unavailable tool, and
+(since 1.2) one tool unavailable to one agent. The last removes the tool from that agent's delegations only: other
+agents keep it, so a task is "met with less" only when no other agent's usable delegation for it still names the tool,
+and the result lists the agent's own usable delegations that name it. It needs `agent_ref` in the scenario; the other
+kinds refuse one.
 "Stale retrieval index" is refused as not modelled: no index is recorded.
 
 Hand-calculated cases in `tests/test_ai_whatif.py`: chain, diamond (shared parent and shared service counted

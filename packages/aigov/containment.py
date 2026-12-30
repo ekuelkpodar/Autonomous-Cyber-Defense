@@ -31,9 +31,8 @@ SUSPENDED = "delegation_suspended_by_containment"
 BLOCKED = "tool_blocked_for_agent_by_containment"
 VERSIONS = {"pause_agent": ACTION_VERSION, "suspend_delegation": "suspend-delegation-1.0", "block_agent_tool": "block-agent-tool-1.0"}
 EFFECT_REASON = {"pause_agent": PAUSED, "suspend_delegation": SUSPENDED, "block_agent_tool": BLOCKED}
-# The what-if a proposal must name. For a tool block it is the tool being unavailable to everyone: wider than the action,
-# which touches one agent, so it shows the most that could be lost and is worded so wherever it is shown.
-WHAT_IF = {"pause_agent": "paused_agent", "suspend_delegation": "revoked_delegation", "block_agent_tool": "tool_unavailable"}
+# The what-if a proposal must name: a stored what-if of exactly the action (for a tool block, of that tool for that agent).
+WHAT_IF = {"pause_agent": "paused_agent", "suspend_delegation": "revoked_delegation", "block_agent_tool": "agent_tool_unavailable"}
 AUTHORIZATION_TTL = timedelta(minutes=60)
 MAX_IN_EFFECT_PER_TENANT = 5          # impact budget: how many agents of a tenant may be paused at once
 MAX_APPLIED_PER_AGENT_PER_DAY = 3     # frequency budget: a loop of pause, release, pause stops here
@@ -67,7 +66,7 @@ ACTIONS: tuple[dict[str, Any], ...] = (
                "requests and every other agent's use of the tool are not affected, the tool's record is not changed, and nothing outside "
                "this application is touched.",
      "preconditions": ["an alert of this tenant whose stored decision names the agent and this tool",
-                       "a stored what-if of this tool being unavailable (to everyone: wider than this action, the most that could be lost)",
+                       "a stored what-if of this tool being unavailable to this agent",
                        "the preconditions of pause_agent from authorization on"],
      "max_minutes": 240, "reversible": True,
      "rollback": "Release it, or let the lease end. Neither the tool's nor the agent's record was changed.",
@@ -192,9 +191,10 @@ def propose(conn: Connection, tenant_id: str, actor_id: str, body: Any) -> dict[
                                "An alert raised from a reported event alone cannot support a containment.")
     sim = one(conn, "SELECT id, scenario FROM ai_simulations WHERE id = :i", i=body.simulation_id)
     target = body.delegation_ref or body.tool_ref or body.agent_ref
-    if sim is None or sim["scenario"].get("kind") != WHAT_IF[body.action] or sim["scenario"].get("ref") != target:
+    if (sim is None or sim["scenario"].get("kind") != WHAT_IF[body.action] or sim["scenario"].get("ref") != target
+            or (body.tool_ref and sim["scenario"].get("agent_ref") != body.agent_ref)):
         raise ContainmentError(422, "simulation_does_not_match", "A stored what-if of exactly this "
-                               + ("delegation being unavailable" if grant else "tool being unavailable" if body.tool_ref
+                               + ("delegation being unavailable" if grant else "tool being unavailable to this agent" if body.tool_ref
                                   else "agent being paused") + " is required. Run one under Digital twin and name it here.")
     if body.incident_id:
         inc = one(conn, """SELECT i.status, EXISTS (SELECT 1 FROM incident_alerts ia WHERE ia.incident_id = i.id AND ia.alert_id = :al) AS holds

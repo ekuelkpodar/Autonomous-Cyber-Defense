@@ -6,7 +6,7 @@ and the applicable policy are set or resolved by the server and are not fields h
 import uuid
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, Field, StrictBool, StrictInt, StringConstraints, field_validator
+from pydantic import AwareDatetime, Field, StrictBool, StrictInt, StringConstraints, field_validator, model_validator
 
 from packages.domain.contracts import Strict
 
@@ -333,8 +333,15 @@ class ComponentApproval(Strict):
 
 class WhatIfScenario(Strict):
     kind: Literal["paused_agent", "revoked_delegation", "identity_unavailable", "destination_unavailable", "tool_unavailable",
-                  "stale_retrieval_index"]
+                  "agent_tool_unavailable", "stale_retrieval_index"]
     ref: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    agent_ref: Ref | None = None               # for agent_tool_unavailable: the agent that loses the tool named by ref
+
+    @model_validator(mode="after")
+    def _agent_only_for_its_kind(self) -> "WhatIfScenario":
+        if (self.kind == "agent_tool_unavailable") != (self.agent_ref is not None):
+            raise ValueError("agent_ref is required for agent_tool_unavailable and refused for every other kind")
+        return self
 
 
 class WhatIfIn(Strict):

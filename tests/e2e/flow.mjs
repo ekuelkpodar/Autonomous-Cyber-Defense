@@ -501,6 +501,13 @@ try {
   await page.getByTestId("whatif-result").getByText("what-if, not a prediction").waitFor();
   await page.getByTestId("whatif-result").getByText("No usable delegation").first().waitFor();
   await page.getByTestId("whatif-result").getByText(/Unknown: no recovery time is recorded/).waitFor();
+  // A narrower what-if: one tool unavailable to one agent. It needs both choices and says what that agent loses.
+  await page.getByTestId("whatif-kind").selectOption("agent_tool_unavailable");
+  await page.getByTestId("whatif-ref").selectOption("broker-message");
+  if (!(await page.getByTestId("whatif-run").isDisabled())) throw new Error("a tool-for-one-agent what-if could be run without an agent");
+  await page.getByTestId("whatif-agent").selectOption("dispatch-assistant");
+  await page.getByTestId("whatif-run").click();
+  await page.getByTestId("whatif-result").getByText(/Tool broker-message under its usable delegations/).waitFor();
   await page.getByText("Recorded. Nothing was paused, revoked or changed.").waitFor();
   await shot("12-ai-what-if");
   await page.getByRole("tab", { name: "Governance" }).click();
@@ -748,7 +755,7 @@ try {
   await cont.locator("select").first().selectOption(deniedOption);
   await cont.getByLabel(/Block only tool broker-message for this agent/).check();
   await cont.getByRole("button", { name: "Run a what-if now" }).click();
-  await cont.getByText(/would stop if tool broker-message were unavailable to every agent \(the block itself touches only/).waitFor();
+  await cont.getByText(/would stop if tool broker-message were unavailable to dispatch-assistant/).waitFor();
   await cont.getByLabel("Reason").fill("E2E: block the one tool instead of the whole agent.");
   await cont.getByRole("button", { name: /Propose blocking tool broker-message for/ }).click();
   await cont.getByRole("cell", { name: "Block of tool broker-message for the agent" }).waitFor();

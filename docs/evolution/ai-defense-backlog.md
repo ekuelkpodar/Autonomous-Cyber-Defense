@@ -21,7 +21,7 @@ What is not built, so that nothing reads as done. Section numbers are the direct
 - Sections 17 to 19 (network science): AI records are not a layer of the network measures; no spectral or symmetry
   measure on AI graphs.
 - Section 20 (risk): no AI risk dimensions or scoring.
-- Section 21 (what-if): five scenario kinds on declared records; nothing beyond them.
+- Section 21 (what-if): six scenario kinds on declared records (the sixth: one tool unavailable to one agent); nothing beyond them.
 - Section 23 (incidents): the response stage is derived for incidents with a local containment. Not built: the wider
   state list for incidents in general (triaged, reopen), a response stage for anything else.
 - Section 24 (actions): three actions exist (pause an agent, suspend a delegation, block one tool for one agent). Not built:

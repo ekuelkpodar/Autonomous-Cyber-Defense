@@ -204,7 +204,8 @@
   projection only for a pair the inventory holds. Never project a run, event, decision, check or memory as a node, or
   a purpose, prompt, digest, supplier, source reference, account or owner tag, and never let a decision read the graph.
   Snapshots and what-if still read the four declared kinds only; widening them needs an owner decision.
-- AI what-if (`packages/aigov/whatif.py`): pure and deterministic over a snapshot of declared records; keep
+- AI what-if (`packages/aigov/whatif.py`): pure and deterministic over a snapshot of declared records (`agent_tool_unavailable` takes one
+  tool from one agent's delegations only and needs `agent_ref`; every other kind refuses one); keep
   recovery, reachability and service impact reported as unknown, refuse what is not modelled, and never word a
   result as a prediction. `ai_snapshots` and `ai_simulations` are append-only; a snapshot is taken only on a
   person's request and never automatically; a changed rule needs a new `MODEL_VERSION`, a changed query a new
@@ -265,8 +266,8 @@
   level (property tests), A5 and A6 unavailable, an unknown input most restrictive, OT and safety-critical assets at A1, and every action in
   `ACTION_LEVEL` exactly when it is implemented. A changed row needs a new `AUTONOMY_VERSION`.
   `block_agent_tool` is the same record with a tool: keep it to this agent's requests that name the tool (any version), keep the
-  apply check that a request with another tool is unchanged, never write the tool's record, and keep its what-if (`tool_unavailable`)
-  worded as wider than the action. Denying a tool to every agent (`disable_demo_tool`) needs an owner decision.
+  apply check that a request with another tool is unchanged, never write the tool's record, and keep its what-if exact
+  (`agent_tool_unavailable` for this tool and this agent; the tenant-wide `tool_unavailable` does not match). Denying a tool to every agent (`disable_demo_tool`) needs an owner decision.
   `suspend_delegation` is the same record with a delegation: keep it narrower than a pause (only requests under that delegation or a
   grant derived from it; the apply check refuses if a request under another delegation would change), never revoke or edit the delegation.
   The response stage of an incident (`packages/aigov/response.py`) is derived on read and never stored; nothing closes an incident

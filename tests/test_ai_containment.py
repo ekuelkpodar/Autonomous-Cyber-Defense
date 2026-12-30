@@ -365,7 +365,7 @@ def test_blocking_one_tool_for_one_agent_denies_only_its_requests_with_that_tool
         assert tenant_a.post("/ai/decisions", with_tool).json()["outcome"] == "ALLOW"          # the agent was allowed this tool before
         assert tenant_a.post("/ai/decisions", other_tool).json()["outcome"] == "ALLOW"
         alert, pause_sim = _evidence(tenant_a)                                               # req-7: denied, and it named broker-message
-        sim = tenant_a.post("/ai/simulations", {"scenario": {"kind": "tool_unavailable", "ref": TOOL}}).json()["id"]
+        sim = tenant_a.post("/ai/simulations", {"scenario": {"kind": "agent_tool_unavailable", "ref": TOOL, "agent_ref": AGENT}}).json()["id"]
         body = {"action": "block_agent_tool", "agent_ref": AGENT, "tool_ref": TOOL, "alert_id": alert, "simulation_id": sim,
                 "reason": "Block the tool the denied request named, for this agent only.", "lease_minutes": 15, "idempotency_key": "bt-1"}
         bad = lambda **over: tenant_a.post("/ai/containment", {**body, "idempotency_key": "bt-bad", **over}).json()["error"]["code"]   # noqa: E731
@@ -373,8 +373,15 @@ def test_blocking_one_tool_for_one_agent_denies_only_its_requests_with_that_tool
         assert bad(tool_ref="tool-none") == "tool_not_found"
         assert bad(tool_ref="load-board") == "evidence_does_not_name_agent"                  # the alert's denied request named another tool
         assert bad(simulation_id=pause_sim) == "simulation_does_not_match"                    # a what-if of the pause is not one of this tool
-        load_sim = tenant_a.post("/ai/simulations", {"scenario": {"kind": "tool_unavailable", "ref": "load-board"}}).json()["id"]
-        assert bad(simulation_id=load_sim) == "simulation_does_not_match"                     # nor is a what-if of another tool
+        other = lambda **sc: tenant_a.post("/ai/simulations", {"scenario": sc}).json()["id"]    # noqa: E731
+        # Nor is a what-if of another tool, of this tool for every agent, or of this tool for another agent.
+        assert bad(simulation_id=other(kind="agent_tool_unavailable", ref="load-board", agent_ref=AGENT)) == "simulation_does_not_match"
+        assert bad(simulation_id=other(kind="tool_unavailable", ref=TOOL)) == "simulation_does_not_match"
+        second = {"data_label": "synthetic", "tools": [], "resources": [], "destinations": [], "delegations": [],
+                  "agents": [{**next(a for a in demo.inventory(datetime.now(UTC))["agents"] if a["external_id"] == AGENT),
+                              "external_id": "second-agent", "identity_external_id": None}]}
+        assert tenant_a.post("/ai/inventory", second, role="tenant_admin").status_code == 201
+        assert bad(simulation_id=other(kind="agent_tool_unavailable", ref=TOOL, agent_ref="second-agent")) == "simulation_does_not_match"
         c = tenant_a.post("/ai/containment", body).json()
         assert (c["action"], c["tool_ref"], c["delegation_ref"], c["action_version"], c["status"]) == \
             ("block_agent_tool", TOOL, None, "block-agent-tool-1.0", "proposed")

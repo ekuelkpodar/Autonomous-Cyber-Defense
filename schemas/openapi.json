@@ -3590,6 +3590,20 @@
    "WhatIfScenario": {
     "additionalProperties": false,
     "properties": {
+     "agent_ref": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Agent Ref"
+     },
      "kind": {
       "enum": [
        "paused_agent",
@@ -3597,6 +3611,7 @@
        "identity_unavailable",
        "destination_unavailable",
        "tool_unavailable",
+       "agent_tool_unavailable",
        "stale_retrieval_index"
       ],
       "title": "Kind",

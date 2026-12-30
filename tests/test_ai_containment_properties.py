@@ -158,7 +158,7 @@ def test_a_tool_block_denies_the_agents_requests_with_that_tool_and_decides_the_
         seed(tenant_b, gateway="OBSERVE")
         with mode(tenant_a, "LOCAL_ENFORCE"):
             alert, _ = _evidence(tenant_a)                  # req-7: a denied request of the agent that named the tool
-            sim = tenant_a.post("/ai/simulations", {"scenario": {"kind": "tool_unavailable", "ref": BLOCKED_TOOL}}).json()["id"]
+            sim = tenant_a.post("/ai/simulations", {"scenario": {"kind": "agent_tool_unavailable", "ref": BLOCKED_TOOL, "agent_ref": AGENT}}).json()["id"]
             c = tenant_a.post("/ai/containment", {"action": "block_agent_tool", "agent_ref": AGENT, "tool_ref": BLOCKED_TOOL, "alert_id": alert,
                                                   "simulation_id": sim, "reason": "Block the tool the denied request named.",
                                                   "lease_minutes": 30, "idempotency_key": "blk-1"}).json()

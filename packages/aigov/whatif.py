@@ -22,7 +22,9 @@ from packages.core.db import one, rows
 from packages.core.hashing import sha256_json
 
 AI_SNAPSHOT_VERSION = "ai-inventory-snapshot-1.0"
-MODEL_VERSION = "ai-whatif-1.1"   # 1.1: a chain longer than the decision allows is not usable; long chains no longer recurse
+# 1.1: a chain longer than the decision allows is not usable; long chains no longer recurse.
+# 1.2: a new scenario kind, one tool unavailable to one agent. The other kinds give the same results as in 1.1.
+MODEL_VERSION = "ai-whatif-1.2"
 MAX_CHAIN = 5                     # the same number as decide.MAX_CHAIN (a test compares them); decide is not imported here
 MAX_RECORDS = 5000          # per kind; above it a snapshot is refused, never cut short
 MAX_SNAPSHOTS = 50          # retained per tenant; snapshots are kept only when a person asks
@@ -33,6 +35,7 @@ SCENARIOS = {
     "destination_unavailable": "destinations",
     "tool_unavailable": "tools",
 }
+AGENT_TOOL = "agent_tool_unavailable"      # one tool taken from one agent's delegations; every other agent keeps it
 NOT_MODELLED = {
     "stale_retrieval_index": "No retrieval index is recorded, so its state cannot be changed in a what-if.",
 }
@@ -84,8 +87,10 @@ def capture(conn: Connection) -> dict[str, Any]:
             "counts": {k: len(v) for k, v in content.items()}}
 
 
-def _state(content: dict[str, Any], at: datetime, removed: tuple[str, str] | None) -> dict[str, Any]:
-    """Usable delegations and the task view, with one record optionally taken away."""
+def _state(content: dict[str, Any], at: datetime, removed: tuple[str, str] | None,
+           blocked: tuple[str, str] | None = None) -> dict[str, Any]:
+    """Usable delegations and the task view, with one record optionally taken away, or one tool (``blocked``: agent, tool)
+    taken from the delegations of one agent."""
     gone = {kind: set() for kind in SCENARIOS.values()}
     if removed:
         gone[removed[0]].add(removed[1])
@@ -147,7 +152,10 @@ def _state(content: dict[str, Any], at: datetime, removed: tuple[str, str] | Non
         if why[ref] is None:
             t["usable"].append(ref)
             t["agents"].add(d["agent_ref"])
-            t["tools"] |= set(d["allowed_tools"]) & tools_ok
+            tools = set(d["allowed_tools"]) & tools_ok
+            if blocked and d["agent_ref"] == blocked[0]:
+                tools.discard(blocked[1])
+            t["tools"] |= tools
             t["destinations"] |= set(d["destination_refs"]) & dest_ok
     return {"why": why, "tasks": tasks}
 
@@ -167,12 +175,16 @@ def evaluate(content: dict[str, Any], at: datetime, scenario: dict[str, str]) ->
     kind, ref = scenario["kind"], scenario["ref"]
     if kind in NOT_MODELLED:
         raise AiError(422, "scenario_not_modelled", NOT_MODELLED[kind])
-    if kind not in SCENARIOS:
-        raise AiError(422, "unknown_scenario", "Scenario kinds: " + ", ".join(sorted(SCENARIOS)) + ".")
-    group = SCENARIOS[kind]
+    if kind not in SCENARIOS and kind != AGENT_TOOL:
+        raise AiError(422, "unknown_scenario", "Scenario kinds: " + ", ".join(sorted([*SCENARIOS, AGENT_TOOL])) + ".")
+    group = "tools" if kind == AGENT_TOOL else SCENARIOS[kind]
     if ref not in {r["ref"] for r in content[group]}:
         raise AiError(422, "unknown_reference", f"The snapshot holds no such record in {group}.")
-    base, after = _state(content, at, None), _state(content, at, (group, ref))
+    agent_ref = scenario.get("agent_ref") if kind == AGENT_TOOL else None
+    if kind == AGENT_TOOL and agent_ref not in {r["ref"] for r in content["agents"]}:
+        raise AiError(422, "unknown_reference", "The snapshot holds no such record in agents.")
+    base = _state(content, at, None)
+    after = _state(content, at, None, blocked=(agent_ref, ref)) if kind == AGENT_TOOL else _state(content, at, (group, ref))
     agent_asset = {a["ref"]: a["asset_ref"] for a in content["agents"]}
     services_of: dict[str, list[str]] = {}
     for r in content["asset_services"]:
@@ -198,7 +210,8 @@ def evaluate(content: dict[str, Any], at: datetime, scenario: dict[str, str]) ->
     services = sorted({s for x in assets for s in services_of.get(x, [])})        # a set: a shared service counts once
     count = {s: sum(1 for t in tasks if t["state"] == s) for s in ("met", "degraded", "unmet", "unmet_in_baseline")}
     return {
-        "model_version": MODEL_VERSION, "scenario": {"kind": kind, "ref": ref}, "evaluated_at": at.isoformat(),
+        "model_version": MODEL_VERSION, "scenario": {"kind": kind, "ref": ref, **({"agent_ref": agent_ref} if agent_ref else {})},
+        "evaluated_at": at.isoformat(),
         "kind_of_result": "what-if on declared records; not a prediction and not an observation",
         "baseline": {"usable_delegations": sum(1 for v in base["why"].values() if v is None), "delegations": len(base["why"]),
                      "unusable": {r: v for r, v in sorted(base["why"].items()) if v is not None}},
@@ -207,10 +220,16 @@ def evaluate(content: dict[str, Any], at: datetime, scenario: dict[str, str]) ->
         "tasks": tasks,
         "services_supported_by_assets_hosting_affected_agents": {"count": len(services), "services": services, "assets": assets,
                                                                   "impact": "unknown"},
+        # For one tool taken from one agent: the agent's usable delegations that name the tool. A task counts as "met with less"
+        # only when no other agent's usable delegation for it still names the tool, so this list says what the agent itself loses.
+        **({"agent_delegations_that_name_the_tool": sorted(d["ref"] for d in content["delegations"] if d["agent_ref"] == agent_ref
+                                                           and ref in d["allowed_tools"] and base["why"][d["ref"]] is None)}
+           if kind == AGENT_TOOL else {}),
         "estimated_recovery": None,
         "assumptions": ["A delegation needs its agent active and approved, the identities it names active, and the delegation "
                         "it narrows usable.", "A task is met while one delegation recorded for it is usable.",
                         "Only tools with an approved version and destinations with status approved count as available.",
+                        *(["Only the named agent's delegations lose the tool; delegations of other agents keep it."] if kind == AGENT_TOOL else []),
                         f"A chain of more than {MAX_CHAIN} delegations is not usable, as a decision would refuse it. A delegation's "
                         "own lower depth limit is not in the snapshot: a decision may refuse a chain this result counts as usable."],
         "unknowns": UNKNOWNS,

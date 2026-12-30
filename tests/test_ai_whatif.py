@@ -257,3 +257,42 @@ def test_a_long_chain_is_not_usable_and_does_not_exhaust_the_stack():
     # A long loop is still a loop, said as one, and also without recursion.
     loop = [deleg(f"c{i:04d}", "a", "t", parent=f"c{(i + 1) % n:04d}") for i in range(n)]
     assert set(whatif.baseline(snap([agent("a")], loop), AT)["unusable"].values()) == {"delegation_cycle"}
+
+
+def test_one_tool_taken_from_one_agent_leaves_the_other_agents_with_it():
+    s = snap([agent("a"), agent("b")],
+             [deleg("da", "a", "shared", tools=["lookup", "notify"]), deleg("db", "b", "shared", tools=["lookup"]),
+              deleg("da2", "a", "alone", tools=["notify"]), deleg("da-old", "a", "past", tools=["notify"], hours=-1)],
+             tools=["lookup", "notify"])
+    scenario = {"kind": "agent_tool_unavailable", "ref": "lookup", "agent_ref": "a"}
+    out = whatif.evaluate(s, AT, scenario)
+    # No delegation stops being usable; the task both agents serve keeps the tool through b, so it stays met.
+    assert out["scenario_result"]["delegations_lost"] == {} and states(out) == {"alone": "met", "past": "unmet_in_baseline", "shared": "met"}
+    assert out["agent_delegations_that_name_the_tool"] == ["da"] and out["scenario"] == scenario
+    # A tool only this agent holds for a task: the task is met with less, and the agent's unusable delegation is not listed.
+    only = whatif.evaluate(s, AT, {**scenario, "ref": "notify"})
+    assert states(only) == {"alone": "degraded", "past": "unmet_in_baseline", "shared": "degraded"}
+    assert only["agent_delegations_that_name_the_tool"] == ["da", "da2"] and only["tasks"][0]["lost_tools"] == ["notify"]
+    # Narrower than the tool being unavailable to everyone, and than the agent being paused.
+    everyone = whatif.evaluate(s, AT, {"kind": "tool_unavailable", "ref": "lookup"})
+    assert states(everyone)["shared"] == "degraded" and states(out)["shared"] == "met"
+    assert states(whatif.evaluate(s, AT, {"kind": "paused_agent", "ref": "a"}))["alone"] == "unmet"
+    assert any("Only the named agent's delegations" in a for a in out["assumptions"])
+    assert not any("Only the named agent's delegations" in a for a in everyone["assumptions"]) and "agent_ref" not in everyone["scenario"]
+    assert out == whatif.evaluate(s, AT, scenario)
+    for bad in ({**scenario, "ref": "no-tool"}, {**scenario, "agent_ref": "nobody"}, {"kind": "agent_tool_unavailable", "ref": "lookup"}):
+        with pytest.raises(AiError) as e:
+            whatif.evaluate(s, AT, bad)
+        assert e.value.code == "unknown_reference"
+
+
+def test_the_route_takes_an_agent_only_for_the_agent_scoped_kind(tenant_a):
+    seed(tenant_a)
+    ask = lambda **sc: tenant_a.post("/ai/simulations", {"scenario": sc})    # noqa: E731
+    assert ask(kind="agent_tool_unavailable", ref="broker-message").status_code == 422
+    assert ask(kind="tool_unavailable", ref="broker-message", agent_ref="dispatch-assistant").status_code == 422
+    got = ask(kind="agent_tool_unavailable", ref="broker-message", agent_ref="dispatch-assistant")
+    assert got.status_code == 201 and got.json()["model_version"] == whatif.MODEL_VERSION == "ai-whatif-1.2"
+    assert got.json()["scenario"] == {"kind": "agent_tool_unavailable", "ref": "broker-message", "agent_ref": "dispatch-assistant"}
+    listed = tenant_a.get("/ai/simulations").json()["items"][0]
+    assert listed["scenario"]["agent_ref"] == "dispatch-assistant"

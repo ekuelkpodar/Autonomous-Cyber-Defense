@@ -26,7 +26,8 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
   values. They found no defect. Two browser safeguards added: the console shows direction-control characters in stored text
   as code points, and every answer but the API page carries a Content-Security-Policy.
 - Also done: more of T6.3: a third local containment, `block_agent_tool` (one tool for one agent; migration 0050, the head;
-  policy `ai-authz-2026.12.7`, autonomy `ai-autonomy-2026.12.2`, decision AD-11).
+  policy `ai-authz-2026.12.7`, autonomy `ai-autonomy-2026.12.2`, decision AD-11), with its own what-if kind
+  `agent_tool_unavailable` (model `ai-whatif-1.2`).
 - Also done: tenant statements per category (owner, residual risk, not applicable; migration 0046).
 - Also done: part of T2.1 (three component kinds; migration 0045, the head) and a guard test on reads of `ai_events`.
 - Next incomplete task: T4.x and T5.x wait for owner decisions (see the decisions file); the projection retries noted in

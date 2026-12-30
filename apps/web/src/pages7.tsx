@@ -666,13 +666,13 @@ function Containment({ me }: { me: Me }) {
   const limit = useFetch(chosen ? `/ai/autonomy?agent_ref=${encodeURIComponent(chosen.agent_ref)}` : null);
   // A suspension needs a request that named a delegation; its what-if is that delegation being unavailable.
   const narrow = kind === "suspend_delegation" && !!chosen?.delegation_ref;
-  // A tool block denies only this agent's requests that name the tool. Its what-if is the tool being unavailable to everyone,
-  // which is wider than the action: the most that could be lost.
+  // A tool block denies only this agent's requests that name the tool; its what-if is that tool being unavailable to this agent.
   const tool = kind === "block_agent_tool" && !!chosen?.tool_ref;
-  const scenario = chosen ? (narrow ? { kind: "revoked_delegation", ref: chosen.delegation_ref } : tool ? { kind: "tool_unavailable", ref: chosen.tool_ref }
+  const scenario = chosen ? (narrow ? { kind: "revoked_delegation", ref: chosen.delegation_ref } : tool ? { kind: "agent_tool_unavailable", ref: chosen.tool_ref, agent_ref: chosen.agent_ref }
     : { kind: "paused_agent", ref: chosen.agent_ref }) : null;
   const target = chosen ? (narrow ? `delegation ${chosen.delegation_ref}` : tool ? `tool ${chosen.tool_ref}` : chosen.agent_ref) : "";
-  const fitting = (sims.data?.items ?? []).filter((s: any) => scenario && s.scenario?.kind === scenario.kind && s.scenario?.ref === scenario.ref);
+  const fitting = (sims.data?.items ?? []).filter((s: any) => scenario && s.scenario?.kind === scenario.kind && s.scenario?.ref === scenario.ref
+    && (s.scenario?.agent_ref ?? null) === ((scenario as any).agent_ref ?? null));
   const step = (c: any, what: string, body: any, done: string) => act.run(async () => {
     try { await api(`/ai/containment/${c.id}/${what}`, { method: "POST", body: { ...body, expected_version: c.version } }); } finally { q.reload(); }
     return done;
@@ -680,7 +680,7 @@ function Containment({ me }: { me: Me }) {
   const whatIf = () => act.run(async () => {
     const s = await api("/ai/simulations", { method: "POST", body: { scenario } });
     sims.reload(); setSim(s.id);
-    return `What-if ${short(s.id)} stored: what the declared records say would stop if ${narrow ? `${target} were unavailable` : tool ? `${target} were unavailable to every agent (the block itself touches only ${chosen.agent_ref})` : `${target} were paused`}. It is not a prediction.`;
+    return `What-if ${short(s.id)} stored: what the declared records say would stop if ${narrow ? `${target} were unavailable` : tool ? `${target} were unavailable to ${chosen.agent_ref}` : `${target} were paused`}. It is not a prediction.`;
   });
   const propose = () => act.run(async () => {
     await api("/ai/containment", { method: "POST", body: { action: narrow ? "suspend_delegation" : tool ? "block_agent_tool" : "pause_agent", agent_ref: chosen.agent_ref,
@@ -716,7 +716,7 @@ function Containment({ me }: { me: Me }) {
             <label><input type="radio" name="containment-kind" disabled={!chosen.delegation_ref} checked={kind === "suspend_delegation"} onChange={() => { setKind("suspend_delegation"); setSim(""); }} /> Suspend only {chosen.delegation_ref ? `delegation ${chosen.delegation_ref}` : "its delegation (this request named none)"}: the agent's other delegations keep working</label><br />
             <label><input type="radio" name="containment-kind" disabled={!chosen.tool_ref} checked={kind === "block_agent_tool"} onChange={() => { setKind("block_agent_tool"); setSim(""); }} /> Block only tool {chosen.tool_ref} for this agent: its other requests, and other agents' use of the tool, are not affected</label>
           </fieldset>
-          <p><label>What-if of {narrow ? `${target} being unavailable` : tool ? `${target} being unavailable to every agent (wider than the block)` : `pausing ${chosen.agent_ref}`}{" "}
+          <p><label>What-if of {narrow ? `${target} being unavailable` : tool ? `${target} being unavailable to ${chosen.agent_ref}` : `pausing ${chosen.agent_ref}`}{" "}
             <select value={sim} onChange={(e) => setSim(e.target.value)}>
               <option value="">{fitting.length ? "Choose a stored what-if" : "None stored yet"}</option>
               {fitting.map((s: any) => <option key={s.id} value={s.id}>{short(s.id)}, {when(s.created_at)}</option>)}
@@ -1345,7 +1345,7 @@ function DataSecurity() {
 const SCENARIOS: [string, string, string][] = [
   ["paused_agent", "An agent is paused", "agents"], ["revoked_delegation", "A delegation is revoked", "delegations"],
   ["identity_unavailable", "An identity is unavailable", "identities"], ["destination_unavailable", "A destination is unavailable", "destinations"],
-  ["tool_unavailable", "A tool is unavailable", "tools"],
+  ["tool_unavailable", "A tool is unavailable", "tools"], ["agent_tool_unavailable", "A tool is unavailable to one agent", "tools"],
 ];
 const TASK_STATE: Record<string, string> = { met: "Still met", degraded: "Met with less", unmet: "No usable delegation", unmet_in_baseline: "Already unmet before" };
 
@@ -1356,6 +1356,7 @@ function WhatIf({ me, part }: { me: Me; part: "twin" | "graph" }) {
   const act = useAction();
   const [kind, setKind] = useState("paused_agent");
   const [ref, setRef] = useState("");
+  const [forAgent, setForAgent] = useState("");
   const [snap, setSnap] = useState("");
   const [label, setLabel] = useState("");
   const [out, setOut] = useState<any>(null);
@@ -1363,7 +1364,7 @@ function WhatIf({ me, part }: { me: Me; part: "twin" | "graph" }) {
   const can = me.user.role === "analyst" || me.user.role === "tenant_admin";
   const group = SCENARIOS.find(([k]) => k === kind)![2];
   const run = () => act.run(async () => {
-    setOut(await api("/ai/simulations", { method: "POST", body: { scenario: { kind, ref }, ...(snap ? { snapshot_id: snap } : {}) } }));
+    setOut(await api("/ai/simulations", { method: "POST", body: { scenario: { kind, ref, ...(kind === "agent_tool_unavailable" ? { agent_ref: forAgent } : {}) }, ...(snap ? { snapshot_id: snap } : {}) } }));
     return "Recorded. Nothing was paused, revoked or changed.";
   });
   const keep = () => act.run(async () => {
@@ -1388,10 +1389,13 @@ function WhatIf({ me, part }: { me: Me; part: "twin" | "graph" }) {
             <label>Which one <select data-testid="whatif-ref" value={ref} onChange={(e) => setRef(e.target.value)}>
               <option value="">Choose…</option>
               {(d.content?.[group] ?? []).map((r: any) => <option key={r.ref} value={r.ref}>{r.ref}</option>)}</select></label>
+            {kind === "agent_tool_unavailable" && <label>For which agent <select data-testid="whatif-agent" value={forAgent} onChange={(e) => setForAgent(e.target.value)}>
+              <option value="">Choose…</option>
+              {(d.content?.agents ?? []).map((r: any) => <option key={r.ref} value={r.ref}>{r.ref}</option>)}</select></label>}
             <label>On <select data-testid="whatif-snapshot" value={snap} onChange={(e) => setSnap(e.target.value)}>
               <option value="">the inventory as it is now</option>
               {(snaps.data?.items ?? []).map((s: any) => <option key={s.id} value={s.id}>snapshot “{s.label}” ({when(s.taken_at)})</option>)}</select></label>
-            <button className="primary" data-testid="whatif-run" disabled={!can || !ref || act.busy} onClick={run}>Run what-if</button>
+            <button className="primary" data-testid="whatif-run" disabled={!can || !ref || (kind === "agent_tool_unavailable" && !forAgent) || act.busy} onClick={run}>Run what-if</button>
           </div>
           {!can && <p className="muted small">Running a what-if needs the analyst role.</p>}
         </section>
@@ -1402,6 +1406,9 @@ function WhatIf({ me, part }: { me: Me; part: "twin" | "graph" }) {
           <KV items={[
             ["Usable delegations", `${out.baseline.usable_delegations} before, ${out.scenario_result.usable_delegations} after (of ${out.baseline.delegations})`],
             ["Tasks", `${out.scenario_result.tasks.unmet} with no usable delegation, ${out.scenario_result.tasks.degraded} met with less, ${out.scenario_result.tasks.met} unchanged`],
+            ...(out.agent_delegations_that_name_the_tool ? [["What the agent itself loses", out.agent_delegations_that_name_the_tool.length
+              ? `Tool ${out.scenario.ref} under its usable delegations ${out.agent_delegations_that_name_the_tool.join(", ")}. A task counts as "met with less" only when no other agent's delegation still names the tool.`
+              : `None of ${out.scenario.agent_ref}'s usable delegations names tool ${out.scenario.ref}.`] as [string, string]] : []),
             ["Estimated recovery", "Unknown: no recovery time is recorded"],
             ["Services on assets hosting affected agents", `${out.services_supported_by_assets_hosting_affected_agents.count} (${out.services_supported_by_assets_hosting_affected_agents.services.join(", ") || "none"}); effect on them unknown`],
             ["Input", `${out.snapshot_version}, digest ${short(out.snapshot_digest)}; model ${out.model_version}; no random draws`],
