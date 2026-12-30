@@ -171,3 +171,21 @@ def test_no_route_answers_without_a_valid_token(tenant_a):
             asked += 1
     assert asked > 800
     assert _rows(tenant_a) == had                                            # not even an audit entry: nobody was identified
+
+
+def test_every_answer_carries_the_browser_headers(tenant_a):
+    from apps.api import main
+    answers = {"api": tenant_a.get("/assets"), "refused": tenant_a.client.get("/api/v1/assets"), "missing": tenant_a.get("/no-such-route"),
+               "console": tenant_a.client.get("/"), "docs": tenant_a.client.get(main.DOCS_PATH)}
+    for name, r in answers.items():
+        assert (r.headers["X-Content-Type-Options"], r.headers["X-Frame-Options"], r.headers["Referrer-Policy"]) == ("nosniff", "DENY", "no-referrer")
+        policy = r.headers.get("Content-Security-Policy")
+        if name == "docs":
+            assert policy is None                      # stated exception: that page loads its script from a CDN
+        elif name == "console":
+            assert policy == main.CSP_CONSOLE
+        else:
+            assert policy == main.CSP_API == "default-src 'none'; frame-ancestors 'none'"
+    # The console may run only its own scripts: no inline script, no evaluation, no other origin.
+    script = next(p for p in main.CSP_CONSOLE.split("; ") if p.startswith("script-src"))
+    assert script == "script-src 'self'" and "unsafe-eval" not in main.CSP_CONSOLE and "*" not in main.CSP_CONSOLE

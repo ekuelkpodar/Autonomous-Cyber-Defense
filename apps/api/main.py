@@ -43,6 +43,16 @@ log = logging.getLogger("acip.api")
 API_PREFIX = "/api/v1"
 SIGNED_INTAKE = ("/ai/events/signed-batches", "/ai/decisions/signed")
 SPA_ROUTE = "/{path:path}"
+# What a browser may load. An API answer is data: nothing. The console: its own files only, so a script or style that
+# reached the page some other way would not run, and no other site can frame it.
+CSP_API = "default-src 'none'; frame-ancestors 'none'"
+# The graph library adds one fixed style rule to the page (its container is positioned); that rule is allowed by its hash.
+# Style attributes are allowed, style elements otherwise not. The browser run fails if the console needs anything else.
+GRAPH_STYLE = "sha256-pgvDUBa4IjFA2yuSJ2cqcyxmNYJMborsd0ORcRv9vw8="
+CSP_CONSOLE = "; ".join(("default-src 'self'", "script-src 'self'", f"style-src 'self' '{GRAPH_STYLE}'", "style-src-attr 'unsafe-inline'",
+                         "img-src 'self' data:", "connect-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'",
+                         "frame-ancestors 'none'"))
+DOCS_PATH = "/api/v1/docs"
 WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 
 
@@ -112,7 +122,7 @@ class BodyLimit:
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(title="Autonomous Cybersecurity Intelligence Platform (MVP)", version="0.1.0",
-                  lifespan=lifespan, openapi_url="/api/v1/openapi.json", docs_url="/api/v1/docs", redoc_url=None)
+                  lifespan=lifespan, openapi_url="/api/v1/openapi.json", docs_url=DOCS_PATH, redoc_url=None)
     app.add_middleware(CORSMiddleware, allow_origins=[o for o in settings.cors_origins.split(",") if o],
                        allow_methods=["GET", "POST", "PATCH"], allow_headers=["authorization", "content-type"],
                        allow_credentials=False)
@@ -176,6 +186,10 @@ def create_app() -> FastAPI:
         response = await call_next(request)
         response.headers["X-Request-ID"] = request.state.request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        if request.url.path != DOCS_PATH:               # the interactive API page loads its script from a CDN; it gets no policy
+            response.headers["Content-Security-Policy"] = CSP_API if request.url.path.startswith("/api/") else CSP_CONSOLE
         response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "no-cache"
         if request.url.path.startswith("/api/"):
             # Structured log: no query strings, bodies, tokens or user identifiers.

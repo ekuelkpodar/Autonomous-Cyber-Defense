@@ -24,11 +24,12 @@ page.on("console", (m) => {
 const shot = async (name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); };
 const AI_VIEWS = ["command", "inventory", "activity", "identity", "intel", "queue", "graph", "cloud", "incident", "twin", "response", "governance"];
 const AXE = new URL("../../apps/web/node_modules/axe-core/axe.min.js", import.meta.url).pathname;
+const AXE_SOURCE = (await import("node:fs")).readFileSync(AXE, "utf8");
 const a11y = [];
 async function audit(where) {
   await page.waitForLoadState("networkidle");
   await page.waitForFunction(() => !document.querySelector('p.state[role="status"]'));
-  await page.addScriptTag({ path: AXE });
+  await page.evaluate(AXE_SOURCE);              // not a script tag: the console's content policy allows only its own files
   const res = await page.evaluate(() => window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } }));
   for (const x of res.violations) a11y.push({ where, rule: x.id, impact: x.impact, nodes: x.nodes.map((n) => ({ target: n.target.join(" "), why: n.any.concat(n.all, n.none).map((c) => c.message).join("; ").slice(0, 300) })) });
 }

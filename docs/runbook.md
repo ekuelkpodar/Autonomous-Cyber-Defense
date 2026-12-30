@@ -81,6 +81,15 @@ The initial migration creates the `acip_app` role using `ACIP_APP_DB_PASSWORD`, 
 | API refuses to start in production | Development defaults detected | Set real secrets, disable dev auth (and note: no production login exists yet) |
 | psql as owner shows zero rows | Forced RLS applies to the owner too | `SELECT set_config('app.tenant_id', '<tenant uuid>', false);` first |
 
+### The console is blank or the graph view does not draw
+
+Every answer carries a Content-Security-Policy (`apps/api/main.py`). The console may load only its own files, so:
+
+- A console served from another origin than the API cannot call it under `connect-src 'self'`; serve both from one origin.
+- After an upgrade of the graph library its one injected style rule may differ from the hash in `GRAPH_STYLE`. The
+  browser console names the new hash; `make test-e2e` fails on the violation. Replace the hash after reading the rule.
+- A proxy that injects a script or a style into the page will be blocked. That is the policy working.
+
 ## Recovery
 
 - **Rebuild the graph projection**: `make graph-rebuild` clears and rebuilds every tenant's Neo4j
