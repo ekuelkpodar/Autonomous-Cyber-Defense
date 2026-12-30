@@ -80,6 +80,9 @@
 - Matching reads advisories through `vulnerability_products`, which a trigger derives from
   `vulnerabilities.affected`; do not write to it directly. Generated test records must use test-only
   vendor and product names, because shared reference tables outlive a test.
+- PostgreSQL checks a foreign key without row-level security: an id of another tenant passes it. Look every id a caller sends up on
+  the tenant connection before it is stored in a column (`tests/test_reference_sweep.py` sends another tenant's ids to every write and
+  read). `scripts/check_tenant_references.py` reports such rows and must stay read-only: never make it repair or delete.
 - Every foreign-key column needs an index that starts with it (a test enforces this). After a change that
   touches known assets, queue work with `enqueue_for_assets`, not a whole-tenant message.
 - Every graph source query returns an `owner` column: an asset id, the id of the incident, plan, control,

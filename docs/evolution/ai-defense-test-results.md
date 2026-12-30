@@ -4,6 +4,7 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
+| 2026-12-30 | Read-only operator check for rows that reference another tenant's row (`scripts/check_tenant_references.py`, 61 foreign keys; nothing found in the local databases) | 590 passed, 0 failed | 144 passed (446 deselected) | not rerun (no console change) | `tests/test_tenant_reference_check.py` |
 | 2026-12-30 | Read sweep over every GET of the application for another tenant's ids (no defect found) | 589 passed, 0 failed | 143 passed (446 deselected) | not rerun (no console change) | `tests/test_reference_sweep.py` |
 | 2026-12-30 | Reference sweep over every write (1,798 requests with another tenant's ids in 23 body fields and every path); defect fixed: a plan stored another tenant's incident id and failed on an unknown one. Readiness reads its what-ifs in one statement | 588 passed, 0 failed | 142 passed (446 deselected) | passed | `tests/test_reference_sweep.py` |
 | 2026-12-30 | Registry `ai-domains-2026.12.4` (two containment controls named); the decision reads an agent's applied containments in one statement instead of three | 585 passed, 0 failed | 139 passed (446 deselected) | not rerun (no console change) | figures unchanged |

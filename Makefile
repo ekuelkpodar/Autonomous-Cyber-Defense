@@ -4,7 +4,7 @@
 PY ?= .venv/bin/python
 COMPOSE ?= docker compose -f infra/docker-compose.yml
 
-.PHONY: bootstrap up down migrate seed-demo reset-demo demo demo-ai api worker web-build test test-security test-e2e lint catalog perf perf-ai perf-ai-intake restore-drill neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages retention demo-test load-test ontology-validate ontology-export
+.PHONY: bootstrap up down migrate seed-demo reset-demo demo demo-ai api worker web-build test test-security test-e2e lint catalog perf perf-ai perf-ai-intake restore-drill check-tenant-references neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages retention demo-test load-test ontology-validate ontology-export
 
 bootstrap:            ## Create venv, install locked Python deps, install and build the web app
 	python3 -m venv .venv
@@ -72,6 +72,9 @@ perf:                 ## Performance baseline. Point ACIP_DATABASE_URL / ACIP_DA
 
 restore-drill:        ## Backup -> restore into a scratch database -> verify. Needs ACIP_BACKUP_DATABASE_URL
 	$(PY) scripts/restore_drill.py
+
+check-tenant-references: ## Read-only: rows of one tenant that reference another tenant's row. Needs ACIP_BACKUP_DATABASE_URL
+	$(PY) scripts/check_tenant_references.py
 
 neo4j:                ## Start a local Neo4j (graph projection store) in Docker for development and tests
 	docker run -d --name acip-neo4j -p 127.0.0.1:7687:7687 -e NEO4J_AUTH=neo4j/acip_neo4j_dev neo4j:5.26-community@sha256:0bf0ec1c55ca60ea3841fe33615921909b3dd355cd77c1f37ef121fb7192cc88
