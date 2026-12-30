@@ -4,6 +4,7 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
+| 2026-12-30 | Guard: the application role cannot change or delete a row of an append-only table (19 tables; two more by named columns) | 593 passed, 0 failed | 147 passed (446 deselected) | passed | `tests/test_tenant_reference_check.py` |
 | 2026-12-30 | Guard: every tenant table is under row-level security with the one policy, read from the catalog | 592 passed, 0 failed | 146 passed (446 deselected) | not rerun (no console change; passed at the commit before) | `tests/test_tenant_reference_check.py` |
 | 2026-12-30 | Guard: every unique index on a tenant table includes the tenant (two exempt by name, with reasons) | 591 passed, 0 failed | 145 passed (446 deselected) | passed | `tests/test_tenant_reference_check.py` |
 | 2026-12-30 | Read-only operator check for rows that reference another tenant's row (`scripts/check_tenant_references.py`, 61 foreign keys; nothing found in the local databases) | 590 passed, 0 failed | 144 passed (446 deselected) | not rerun (no console change) | `tests/test_tenant_reference_check.py` |

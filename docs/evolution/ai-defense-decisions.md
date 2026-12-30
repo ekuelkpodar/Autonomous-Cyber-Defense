@@ -26,7 +26,10 @@ own words; one marked **implementer** is a default the owner can change.
 - Putting a framework version in use is a script step by one operator; there is no second-person step.
 - The list of disposition codes for closing an incident, and that closing is allowed after a failed verification.
 - A proposal is linked to an incident automatically when exactly one open incident holds its alert.
-- The lease and proposal budgets are shared between a pause and a delegation suspension.
+- The lease and proposal budgets are shared between all four local actions.
+- A plan that names an incident outside the tenant is still stored, as invalid, with the id it was asked for kept in its
+  provenance (changed 2026-12-30 from storing the id in the plan's incident column). Refusing such a request outright
+  would be the alternative.
 - AD-9 below: no local containment for an agent on an OT or safety-critical asset.
 - Delegation rate: a fixed 60-second window, at most 600 per minute, and in SHADOW a "would allow" counts toward it.
 - Category mappings: analyst and tenant administrator propose, approver and tenant administrator review, either side

@@ -107,3 +107,36 @@ def test_every_tenant_table_is_under_row_level_security_with_the_one_policy(engi
         assert (got[0]["cmd"], got[0]["permissive"], got[0]["qual"], got[0]["with_check"]) == ("ALL", "PERMISSIVE", rule, rule), (t["name"], got[0])
     # The role the application connects as can neither step around the policy nor empty a table.
     assert (app["rolsuper"], app["rolbypassrls"], owned, may_truncate) == (False, False, 0, 0)
+
+
+# Tables the application role may add rows to and can never change or delete from. A grant that widens one of them, or a
+# new table meant to be append-only that is not, fails the test below; a new append-only table is added here with its migration.
+APPEND_ONLY = {
+    "audit_log", "alert_labels",
+    "ai_events", "ai_event_batches", "ai_decisions", "ai_fixture_effects", "ai_retrieval_checks", "ai_simulations", "ai_snapshots",
+    "ai_delegation_revisions", "ai_destination_revisions", "ai_document_revisions", "ai_framework_link_reviews",
+    "ai_cloud_imports", "ai_category_mappings", "ai_category_statements",
+    "framework_versions", "framework_version_records", "framework_activations",
+}
+# The same, except that a row can be ended once: only these columns may be written after the row exists.
+ENDED_ONCE = {"ai_cloud_links": {"withdrawn_at", "withdrawn_by"}, "machine_credentials": {"revoked_at", "revoked_by"}}
+
+
+def test_the_application_role_cannot_change_or_delete_a_row_of_an_append_only_table(engines):
+    admin, _ = engines
+    with admin.connect() as c:
+        got = rows(c, """SELECT t.relname AS name FROM pg_class t
+                         WHERE t.relnamespace = 'public'::regnamespace AND t.relkind = 'r' AND has_table_privilege('acip_app', t.oid, 'INSERT')
+                           AND NOT has_table_privilege('acip_app', t.oid, 'UPDATE') AND NOT has_table_privilege('acip_app', t.oid, 'DELETE')
+                           AND NOT has_table_privilege('acip_app', t.oid, 'TRUNCATE')""")
+        columns = rows(c, """SELECT t.relname AS name, a.attname AS col FROM pg_class t
+                             JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
+                             WHERE t.relnamespace = 'public'::regnamespace AND t.relkind = 'r' AND has_table_privilege('acip_app', t.oid, 'INSERT')
+                               AND NOT has_table_privilege('acip_app', t.oid, 'UPDATE')
+                               AND has_column_privilege('acip_app', t.oid, a.attnum, 'UPDATE')""")
+    may_write: dict = {}
+    for r in columns:
+        may_write.setdefault(r["name"], set()).add(r["col"])
+    names = {r["name"] for r in got}
+    assert names == APPEND_ONLY | set(ENDED_ONCE), sorted(names ^ (APPEND_ONLY | set(ENDED_ONCE)))
+    assert may_write == ENDED_ONCE                                # no column of an append-only table may be written, and only these of the two
