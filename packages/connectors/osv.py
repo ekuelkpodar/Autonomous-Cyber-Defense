@@ -45,11 +45,12 @@ from sqlalchemy import Connection
 
 from packages.connectors.base import ConnectorSpec, RecordRejected
 from packages.connectors.sbom import purl_base
+from packages.core import storable
 from packages.core.db import execute, execute_many, jdump, one, scalar
 from packages.core.hashing import sha256_json
 
 ROOT = Path(__file__).resolve().parents[2]
-PARSER_VERSION = "osv-1.0"
+PARSER_VERSION = "osv-1.1"
 SOURCE_ID = "osv"
 FIXTURE_PREFIX = "FIXTURE-OSV-"
 MAX_AFFECTED_CHARS = 1_000_000
@@ -158,10 +159,13 @@ def affected_from_osv(record: dict[str, Any]) -> list[dict[str, Any]]:
         if key is None:
             continue  # no package this platform can identify (for example a git-only record)
         base = {"purl": key, "product": key, "ecosystem": str(item["package"].get("ecosystem") or "")[:60] or None}
-        for rng in item.get("ranges") or []:
+        ranges = item.get("ranges") or []
+        if not isinstance(ranges, list):
+            raise RecordRejected("'ranges' must be a list")
+        for rng in ranges:
             if not isinstance(rng, dict):
                 raise RecordRejected("a range must be an object")
-            if rng.get("type") not in _RANGE_TYPES:
+            if not isinstance(rng.get("type"), str) or rng["type"] not in _RANGE_TYPES:
                 continue
             entries += [{**base, "range_type": rng["type"], **iv} for iv in _intervals(rng.get("events"))]
         versions = item.get("versions") or []
@@ -188,13 +192,20 @@ def normalize_osv(record: Any, synthetic: bool) -> dict[str, Any]:
     text = {k: (str(record[k])[:20000] if record.get(k) else None) for k in ("summary", "details")}
     if any("\x00" in (v or "") for v in text.values()) or "\\u0000" in jdump(affected):
         raise RecordRejected("record contains a NUL character")
+    if storable.problem([text, affected]):
+        raise RecordRejected("record contains text that cannot be stored")
     listed = record.get("aliases") or []
     if not isinstance(listed, list):
         raise RecordRejected("'aliases' must be a list")
     # Identifiers the source says name the same vulnerability. A withdrawn record claims nothing.
     aliases = [] if record.get("withdrawn") else sorted({a for a in listed if isinstance(a, str) and _ID.fullmatch(a) and a != ext})[:50]
-    vector = next((str(s.get("score"))[:200] for s in record.get("severity") or []
+    severity = record.get("severity") or []
+    if not isinstance(severity, list):
+        raise RecordRejected("'severity' must be a list")
+    vector = next((str(s.get("score"))[:200] for s in severity
                    if isinstance(s, dict) and str(s.get("type", "")).startswith("CVSS_V") and s.get("score")), None)
+    if vector is not None and storable.problem(vector):
+        raise RecordRejected("the severity vector is not text that can be stored")
     return {"external_id": ext, "namespace": "synthetic" if synthetic else "public", "title": text["summary"],
             "description": text["details"], "cvss_vector": vector, "cvss_source": "osv" if vector else None,
             "affected": affected, "aliases": aliases, "source_modified_at": _ts(record.get("modified"))}

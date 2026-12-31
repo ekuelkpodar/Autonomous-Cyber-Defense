@@ -182,7 +182,7 @@ def _prepare(t) -> dict:
     assert linked.status_code in (200, 201), linked.text[:300]
     # Bodies these routes accepted, by route: half of the draws for such a route start from one and redraw a field or two.
     bases: dict = {("post", "/ai/cloud/links"): [link], ("post", "/ai/decisions"): [b for _case, b, _expected in demo.proposals()],
-                   ("post", "/ai/events/batches"): [{"data_label": "synthetic", "events": demo.events(datetime.now(UTC))[:3]}],
+                   ("post", "/ai/events/batches"): [{"events": json.loads(json.dumps(demo.events(datetime.now(UTC))[:3], default=str))}],
                    ("post", "/ai/simulations"): [{"scenario": {"kind": "paused_agent", "ref": "dispatch-assistant"}},
                                                  {"scenario": {"kind": "agent_tool_unavailable", "ref": "load-board", "agent_ref": "dispatch-assistant"}}],
                    ("post", "/evidence"): [{"content_text": "synthetic evidence", "classification": "synthetic", "description": "synthetic evidence",

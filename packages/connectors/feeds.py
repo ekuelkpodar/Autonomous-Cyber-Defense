@@ -12,12 +12,12 @@ from sqlalchemy import Connection
 from packages.connectors.base import ConnectorSpec, RecordRejected, RecordWithdrawn
 from packages.connectors.cpe import affected_from_nvd
 from packages.connectors.safe_fetch import fetch_json_bytes
-from packages.core import telemetry
+from packages.core import storable, telemetry
 from packages.core.db import execute, jdump, one, scalar
 from packages.core.hashing import sha256_bytes, sha256_json
 
 ROOT = Path(__file__).resolve().parents[2]
-PARSER_VERSION = "feeds-1.1"
+PARSER_VERSION = "feeds-1.2"
 CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,}$")
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 
@@ -26,6 +26,24 @@ def _date(v: Any) -> date | None:
     if v in (None, ""):
         return None
     return date.fromisoformat(str(v))
+
+
+def _text(v: Any, what: str) -> str | None:
+    """A text field of a record, or a refusal: a value of another type sets the record aside. Whether the text can be
+    stored is checked once for the whole row (``accept``)."""
+    if v is None:
+        return None
+    if not isinstance(v, str):
+        raise RecordRejected(f"'{what}' is not text")
+    return v
+
+
+def _released(v: Any, what: str) -> datetime | None:
+    """The file's own timestamp, or a refusal of the file."""
+    try:
+        return _ts(v)
+    except (TypeError, ValueError, AttributeError):
+        raise RecordRejected(f"malformed {what}") from None
 
 
 class KevConnector:
@@ -67,9 +85,8 @@ class KevConnector:
 
     def dataset_meta(self) -> dict[str, Any]:
         d = self.doc()
-        released = d.get("dateReleased")
-        return {"dataset_version": str(d.get("catalogVersion", "unknown")),
-                "source_modified_at": datetime.fromisoformat(released.replace("Z", "+00:00")) if released else None,
+        return {"dataset_version": storable.text(str(d.get("catalogVersion", "unknown")))[:100],
+                "source_modified_at": _released(d.get("dateReleased"), "dateReleased"),
                 "uri": KEV_URL if self.live else f"file://fixtures/public/kev (from {KEV_URL})",
                 "classification": "public", "license": self.spec.license}
 
@@ -94,8 +111,9 @@ class KevConnector:
         if added is None:
             raise RecordRejected("missing dateAdded")
         return {"external_id": record["cveID"], "namespace": "public",
-                "title": record.get("vulnerabilityName"), "description": record.get("shortDescription"),
-                "vendor": record.get("vendorProject"), "product": record.get("product"),
+                "title": _text(record.get("vulnerabilityName"), "vulnerabilityName"),
+                "description": _text(record.get("shortDescription"), "shortDescription"),
+                "vendor": _text(record.get("vendorProject"), "vendorProject"), "product": _text(record.get("product"), "product"),
                 "kev_listed": True, "kev_date_added": added, "kev_due_date": due,
                 "cvss_score": None, "cvss_vector": None, "cvss_source": None, "epss": None,
                 "epss_date": None, "affected": []}
@@ -262,7 +280,10 @@ class NvdConnector:
     def dataset_meta(self) -> dict[str, Any]:
         d = self.doc()
         kind = "modified-window" if d.get("window") else "subset"
-        return {"dataset_version": f"{kind}:{d.get('timestamp') or 'unknown'}", "source_modified_at": _ts(d.get("timestamp")),
+        stamp = d.get("timestamp")
+        when = _released(stamp, "timestamp")
+        return {"dataset_version": f"{kind}:{storable.text(stamp)[:60] if isinstance(stamp, str) and when else 'unknown'}",
+                "source_modified_at": when,
                 "uri": NVD_URL if self.live else f"file://fixtures/public/nvd (from {NVD_URL})",
                 "classification": "public", "license": self.spec.license}
 
@@ -297,11 +318,12 @@ class NvdConnector:
                     source = f"nvd:{pick.get('source', 'unknown')}:cvss{ver}"
                     break
             affected = affected_from_nvd(cve.get("configurations") or [])
-        except (KeyError, TypeError, ValueError, AttributeError) as e:
+            desc = next((d.get("value") for d in cve.get("descriptions") or [] if d.get("lang") == "en"), None)
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
             raise RecordRejected(f"malformed NVD record: {type(e).__name__}") from e
         if score is not None and not 0 <= score <= 10:
             raise RecordRejected("CVSS base score out of range")
-        desc = next((d.get("value") for d in cve.get("descriptions") or [] if d.get("lang") == "en"), None)
+        desc, vector = _text(desc, "description"), _text(vector, "vectorString")
         return {"external_id": cve["id"], "namespace": "public", "title": None, "description": desc,
                 "vendor": None, "product": None, "kev_listed": False, "kev_date_added": None, "kev_due_date": None,
                 "cvss_score": score, "cvss_vector": vector, "cvss_source": source, "epss": None, "epss_date": None,
@@ -437,12 +459,27 @@ WHERE vulnerabilities.namespace = EXCLUDED.namespace
 """
 
 
+def accept(connector: Any, record: Any) -> dict[str, Any]:
+    """One record as a row, or ``RecordRejected``. A reader that lets through text PostgreSQL cannot hold would stop the whole
+    load at the write, so that is checked here for every source, whatever the reader itself checks."""
+    row = connector.normalize(record)
+    if storable.problem(row):
+        raise RecordRejected("record contains text or a number that cannot be stored")
+    return row
+
+
+def described(connector: Any) -> dict[str, Any]:
+    """The dataset's description with a version text that can be stored."""
+    meta = connector.dataset_meta()
+    return {**meta, "dataset_version": storable.text(str(meta["dataset_version"]))[:200]}
+
+
 def sync_feed(conn: Connection, tenant_id: str, connector: Any, page_size: int = 500) -> dict[str, Any]:
     """Idempotent load. The whole sync is one transaction, so the checkpoint (connector_state) is
     only persisted together with the durable record writes. Malformed records are quarantined."""
     raw = connector.load()
     digest = sha256_bytes(raw)
-    meta = connector.dataset_meta()
+    meta = described(connector)
     src = connector.spec.source_id
     existing = one(conn, "SELECT id FROM reference_datasets WHERE source_id = :s AND sha256 = :h",
                    s=src, h=digest)
@@ -459,7 +496,7 @@ def sync_feed(conn: Connection, tenant_id: str, connector: Any, page_size: int =
             page, nxt = connector.fetch(cursor, page_size)
             for rec in page:
                 try:
-                    accepted.append(connector.normalize(rec))
+                    accepted.append(accept(connector, rec))
                 except RecordRejected as e:
                     if isinstance(e, RecordWithdrawn) and src == "nvd-cve":
                         result["retracted"] = result.get("retracted", 0) + retract_nvd(conn, e)
@@ -467,7 +504,8 @@ def sync_feed(conn: Connection, tenant_id: str, connector: Any, page_size: int =
                     if not reapply:  # already quarantined when this dataset was first loaded
                         execute(conn, """INSERT INTO quarantine (tenant_id, kind, reason, raw, raw_sha256)
                                          VALUES (:t, :k, :r, CAST(:raw AS jsonb), :h)""",
-                                t=tenant_id, k=f"feed:{src}", r=str(e), raw=jdump(rec), h=sha256_json(rec))
+                                t=tenant_id, k=f"feed:{src}", r=storable.text(str(e))[:1000], raw=jdump(storable.scrub(rec)),
+                                h=sha256_json(rec))
             if nxt is None:
                 break
             cursor = nxt

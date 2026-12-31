@@ -132,14 +132,17 @@ Recovery time, reachability and service impact are reported as unknown. A result
 
 ## 18. Actual test results
 
-At the last full run (2026-12-30): `make test` 598 passed, 0 failed, 0 skipped;
-`make test-security` 152 passed (446 deselected); `make test-e2e` passed at the last commit that changed the
+At the last full run (2026-12-31): `make test` 604 passed, 0 failed, 0 skipped;
+`make test-security` 158 passed (446 deselected); `make test-e2e` passed at the last commit that changed the
 console; lint clean. Every run is listed in `ai-defense-test-results.md`. Defects the new tests found, all fixed:
 a second review opened by a repeated request; a repeat denied for the budget's last call; rule evaluation and the
 component view comparing against the first 5,000 rows only; reads cut at a cap without saying so; `POST /plans`
 storing another tenant's incident id and failing on an unknown one; `POST /agent-runs` doing the same for an alert
 triage that also named an incident (found by a random round of generated bodies); a server error for an empty filter
-value on `GET /ai/coverage/domains` (found by generated reads). Sweeps of permissions, parameters, tenant
+value on `GET /ai/coverage/domains` (found by generated reads); reference readers (OSV, ATT&CK, KEV, NVD, the
+framework file) that stopped a whole load on one malformed record or would have failed at the write on text with a
+NUL character (found by generated damage to reference files). Damaged copies of the operator documents of 20
+importers found nothing. Sweeps of permissions, parameters, tenant
 references and reads found nothing further, which does not show that nothing remains.
 
 ## 19. Actual benchmark results

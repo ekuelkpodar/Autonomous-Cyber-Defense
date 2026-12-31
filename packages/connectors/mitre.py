@@ -18,6 +18,24 @@ ATTACK_ID = re.compile(r"^T\d{4}(\.\d{3})?$")
 D3FEND_ID = re.compile(r"^D3A?-[A-Z0-9-]{1,30}$")
 
 
+def _when(value: Any, what: str) -> datetime | None:
+    """A timestamp of the file, or a refusal: a value of another type is a malformed file, not a crash."""
+    if value is None or value == "":
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (ValueError, AttributeError, TypeError):
+        raise RecordRejected(f"malformed {what}") from None
+
+
+def _listed(value: Any, what: str) -> list[Any]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise RecordRejected(f"'{what}' must be a list")
+    return value
+
+
 class _Snapshot:
     directory: Path
     list_key: str
@@ -74,11 +92,16 @@ ON CONFLICT (external_id) DO UPDATE SET stix_id = EXCLUDED.stix_id, name = EXCLU
 WHERE techniques.record_hash IS DISTINCT FROM EXCLUDED.record_hash
 """
 
-    def dataset_meta(self) -> dict[str, Any]:
+    def _collection(self) -> dict[str, Any]:
         coll = self.doc().get("collection") or {}
-        modified = coll.get("modified")
-        return {"dataset_version": str(coll.get("x_mitre_version") or "unknown"),
-                "source_modified_at": datetime.fromisoformat(modified.replace("Z", "+00:00")) if modified else None,
+        if not isinstance(coll, dict):
+            raise RecordRejected("'collection' must be an object")
+        return coll
+
+    def dataset_meta(self) -> dict[str, Any]:
+        coll = self._collection()
+        return {"dataset_version": str(coll.get("x_mitre_version") or "unknown")[:100],
+                "source_modified_at": _when(coll.get("modified"), "collection timestamp"),
                 "uri": f"file://fixtures/public/attack (from {self.meta['source_url']})",
                 "classification": "public", "license": self.spec.license}
 
@@ -91,7 +114,7 @@ WHERE techniques.record_hash IS DISTINCT FROM EXCLUDED.record_hash
             raise RecordRejected("not a STIX attack-pattern object")
         if record.get("revoked") or record.get("x_mitre_deprecated"):
             raise RecordRejected("technique is revoked or deprecated")
-        ref = next((r for r in record.get("external_references") or []
+        ref = next((r for r in _listed(record.get("external_references"), "external_references")
                     if isinstance(r, dict) and r.get("source_name") == "mitre-attack"), None)
         ext = str((ref or {}).get("external_id", ""))
         if not ATTACK_ID.match(ext) or not isinstance(record.get("name"), str) or not record.get("id"):
@@ -99,17 +122,17 @@ WHERE techniques.record_hash IS DISTINCT FROM EXCLUDED.record_hash
         url = ref.get("url") if ref else None
         if url is not None and not str(url).startswith("https://attack.mitre.org/"):
             raise RecordRejected("reference URL is not on attack.mitre.org")
-        tactics = sorted(p["phase_name"] for p in record.get("kill_chain_phases") or []
-                         if isinstance(p, dict) and p.get("kill_chain_name") == "mitre-attack" and p.get("phase_name"))
-        modified = record.get("modified")
-        try:
-            modified_at = datetime.fromisoformat(modified.replace("Z", "+00:00")) if modified else None
-        except (ValueError, AttributeError) as e:
-            raise RecordRejected("malformed modified timestamp") from e
+        tactics = sorted(p["phase_name"] for p in _listed(record.get("kill_chain_phases"), "kill_chain_phases")
+                         if isinstance(p, dict) and p.get("kill_chain_name") == "mitre-attack" and isinstance(p.get("phase_name"), str)
+                         and p["phase_name"])
+        modified_at = _when(record.get("modified"), "modified timestamp")
+        platforms = _listed(record.get("x_mitre_platforms"), "x_mitre_platforms")
+        if any(not isinstance(v, str) for v in platforms):
+            raise RecordRejected("'x_mitre_platforms' must be a list of names")
         return {"external_id": ext, "stix_id": str(record["id"])[:200], "name": record["name"][:300],
-                "tactics": jdump(tactics), "platforms": jdump(sorted(map(str, record.get("x_mitre_platforms") or []))),
+                "tactics": jdump(tactics), "platforms": jdump(sorted(platforms)),
                 "is_subtechnique": "." in ext, "parent_external_id": ext.split(".")[0] if "." in ext else None,
-                "url": url, "attack_version": str((self.doc().get("collection") or {}).get("x_mitre_version") or ""),
+                "url": url, "attack_version": str(self._collection().get("x_mitre_version") or "")[:100],
                 "source_modified_at": modified_at}
 
 
@@ -140,9 +163,8 @@ ON CONFLICT DO NOTHING
 
     def dataset_meta(self) -> dict[str, Any]:
         d = self.doc()
-        released = d.get("release_date")
-        return {"dataset_version": str(d.get("d3fend_version") or "unknown"),
-                "source_modified_at": datetime.fromisoformat(released.replace("Z", "+00:00")) if released else None,
+        return {"dataset_version": str(d.get("d3fend_version") or "unknown")[:100],
+                "source_modified_at": _when(d.get("release_date"), "release date"),
                 "uri": f"file://fixtures/public/d3fend (from {self.meta['source_url']})",
                 "classification": "public", "license": self.spec.license}
 

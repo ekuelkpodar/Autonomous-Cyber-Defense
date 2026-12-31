@@ -16,9 +16,10 @@ from typing import Any
 import yaml
 from sqlalchemy import Connection
 
+from packages.core import storable
 from packages.core.db import execute, jdump, one, rows, scalar
 
-PARSER_VERSION = "framework-atlas-1.0"
+PARSER_VERSION = "framework-atlas-1.1"
 MAX_BYTES = 20_000_000
 MAX_RECORDS = 5_000
 ATLAS = "mitre-atlas"
@@ -32,7 +33,7 @@ class FrameworkFileError(ValueError):
 
 
 def _name(v: Any) -> str | None:
-    return v.strip() if isinstance(v, str) and 0 < len(v.strip()) <= 300 and "\n" not in v.strip() else None
+    return v.strip() if isinstance(v, str) and 0 < len(v.strip()) <= 300 and "\n" not in v.strip() and not storable.problem(v) else None
 
 
 def parse_atlas(raw: bytes) -> dict[str, Any]:
@@ -47,6 +48,8 @@ def parse_atlas(raw: bytes) -> dict[str, Any]:
     if not (isinstance(matrix, list) and matrix and isinstance(matrix[0], dict)) or not isinstance(doc.get("version"), str | int | float):
         raise FrameworkFileError("Not an ATLAS data file: no version or no matrix.")
     version = str(doc["version"]).strip()[:64]
+    if storable.problem(version) or not version:
+        raise FrameworkFileError("Not an ATLAS data file: the version is not text that can be stored.")
     problems: list[str] = []
     records: dict[str, dict[str, Any]] = {}
 
@@ -63,24 +66,31 @@ def parse_atlas(raw: bytes) -> dict[str, Any]:
         records[rid] = {"id": rid, "kind": kind, "name": _name(name), "parent": parent, "related": sorted(set(related))}
 
     def ids(v: Any) -> list[str]:
-        return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+        return [x for x in v if isinstance(x, str) and len(x) <= 100 and not storable.problem(x)] if isinstance(v, list) else []
+
+    def listed(key: str) -> list[Any]:
+        got = m.get(key) or []
+        if not isinstance(got, list):
+            problems.append(f"'{key}' is not a list")
+            return []
+        return got
 
     m = matrix[0]
-    for t in m.get("tactics") or []:
+    for t in listed("tactics"):
         if isinstance(t, dict):
             add("tactic", t.get("id"), t.get("name"), None, [])
-    for t in m.get("techniques") or []:
+    for t in listed("techniques"):
         if not isinstance(t, dict):
             continue
         parent = t.get("specializes", t.get("subtechnique-of"))
         if parent is not None:
-            add("sub-technique", t.get("id"), t.get("name"), parent if isinstance(parent, str) else None, [])
+            add("sub-technique", t.get("id"), t.get("name"), (ids([parent]) or [None])[0], [])
         else:
             add("technique", t.get("id"), t.get("name"), None, ids(t.get("tactics")))
-    for t in m.get("mitigations") or []:
+    for t in listed("mitigations"):
         if isinstance(t, dict):
-            add("mitigation", t.get("id"), t.get("name"), None,
-                [x["id"] for x in t.get("techniques") or [] if isinstance(x, dict) and isinstance(x.get("id"), str)])
+            of = t.get("techniques") if isinstance(t.get("techniques"), list) else []
+            add("mitigation", t.get("id"), t.get("name"), None, ids([x.get("id") for x in of if isinstance(x, dict)]))
     if len(records) > MAX_RECORDS:
         raise FrameworkFileError("The file holds more records than this reader accepts.")
     for r in records.values():                                   # every relation must point at a record of the same file
@@ -96,7 +106,7 @@ def parse_atlas(raw: bytes) -> dict[str, Any]:
         problems.append("the file holds no tactic or no technique")
     ordered = [records[k] for k in sorted(records)]
     first = raw[:400].decode("utf-8", "replace").splitlines()
-    note = " ".join(x.lstrip("# ").strip() for x in first if x.startswith("#"))[:500] or None
+    note = storable.text(" ".join(x.lstrip("# ").strip() for x in first if x.startswith("#")))[:500] or None
     return {"version": version, "records": ordered, "counts": counts, "problems": sorted(set(problems))[:50], "publisher_note": note,
             "source_sha256": hashlib.sha256(raw).hexdigest(),
             "records_sha256": hashlib.sha256(json.dumps(ordered, sort_keys=True, separators=(",", ":")).encode()).hexdigest()}

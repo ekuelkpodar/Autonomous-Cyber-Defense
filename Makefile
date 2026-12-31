@@ -4,7 +4,7 @@
 PY ?= .venv/bin/python
 COMPOSE ?= docker compose -f infra/docker-compose.yml
 
-.PHONY: bootstrap up down migrate seed-demo reset-demo demo demo-ai api worker web-build test test-security test-e2e lint catalog perf perf-ai perf-ai-intake restore-drill hunt-bodies hunt-reads check-tenant-references neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages retention demo-test load-test ontology-validate ontology-export
+.PHONY: bootstrap up down migrate seed-demo reset-demo demo demo-ai api worker web-build test test-security test-e2e lint catalog perf perf-ai perf-ai-intake restore-drill hunt-bodies hunt-reads hunt-documents hunt-feeds check-tenant-references neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages retention demo-test load-test ontology-validate ontology-export
 
 bootstrap:            ## Create venv, install locked Python deps, install and build the web app
 	python3 -m venv .venv
@@ -78,6 +78,12 @@ hunt-bodies:          ## Draw 20,000 request bodies at random against every writ
 
 hunt-reads:           ## The same for reads: 20,000 GETs with drawn path ids and query parameters
 	ACIP_READ_EXAMPLES=20000 $(PY) -m pytest tests/test_read_properties.py -p no:cacheprovider -q
+
+hunt-documents:       ## The same for importers: 20,000 damaged copies of the bundled synthetic documents
+	ACIP_DOCUMENT_EXAMPLES=20000 $(PY) -m pytest tests/test_document_properties.py -p no:cacheprovider -q
+
+hunt-feeds:           ## The same for the reference readers (KEV, NVD, EPSS, ATT&CK, D3FEND, OSV, framework file)
+	ACIP_FEED_EXAMPLES=20000 $(PY) -m pytest tests/test_feed_properties.py -p no:cacheprovider -q
 
 check-tenant-references: ## Read-only: rows of one tenant that reference another tenant's row. Needs ACIP_BACKUP_DATABASE_URL
 	$(PY) scripts/check_tenant_references.py
