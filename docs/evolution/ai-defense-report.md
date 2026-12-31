@@ -132,8 +132,8 @@ Recovery time, reachability and service impact are reported as unknown. A result
 
 ## 18. Actual test results
 
-At the last full run (2026-12-31): `make test` 616 passed, 0 failed, 0 skipped;
-`make test-security` 160 passed (456 deselected); `make test-e2e` passed at the last commit that changed the
+At the last full run (2026-12-31): `make test` 621 passed, 0 failed, 0 skipped;
+`make test-security` 160 passed (461 deselected); `make test-e2e` passed at the last commit that changed the
 console; lint clean. Every run is listed in `ai-defense-test-results.md`. Defects the new tests found, all fixed:
 a second review opened by a repeated request; a repeat denied for the budget's last call; rule evaluation and the
 component view comparing against the first 5,000 rows only; reads cut at a cap without saying so; `POST /plans`

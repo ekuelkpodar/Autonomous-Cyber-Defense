@@ -564,17 +564,44 @@ function PlanDetail({ me, id }: { me: Me; id: string }) {
   );
 }
 
-export function Evidence(_: P) {
+export function Evidence({ me }: P) {
   const q = useFetch("/evidence");
+  const [sel, setSel] = useState<string | null>(null);
+  const chain = useFetch(sel ? `/evidence/${sel}/custody` : null);
+  const act = useAction();
+  const [holder, setHolder] = useState("");
+  const said: Record<string, string> = { accessed: "record read", transferred: "handed over (stated)", copy_matches: "copy matches the registered digest",
+    copy_differs: "copy differs from the registered digest", copy_missing: "copy is missing", copy_not_held: "no copy held here; not checked" };
+  const check = () => act.run(async () => { await api(`/evidence/${sel}/custody/checks`, { method: "POST", body: {} }); chain.reload(); });
+  const transfer = (e: FormEvent) => { e.preventDefault(); act.run(async () => { await api(`/evidence/${sel}/custody/transfers`, { method: "POST", body: { holder } }); setHolder(""); chain.reload(); }); };
   return (
     <Page title="Evidence" sub="Registered evidence with content hashes. Missing or expired evidence is never treated as a pass.">
       <Async q={q} empty="No evidence registered. Add evidence from an incident workspace.">{(d) => (
-        <Table caption="Evidence" rows={d.items} cols={[
+        <Table caption="Evidence" rows={d.items} selected={sel} onRow={(e: any) => setSel(e.id)} cols={[
           { h: "Description", r: (e: any) => e.description ?? "—" }, { h: "URI", r: (e: any) => <code>{e.uri}</code> }, { h: "SHA-256", r: (e: any) => <code title={e.sha256}>{short(e.sha256, 16)}</code> },
           { h: "Classification", r: (e: any) => e.classification }, { h: "Collected", r: (e: any) => when(e.collected_at) },
           { h: "Validity", r: (e: any) => e.expired ? <State v="expired" /> : e.valid_until ? `until ${when(e.valid_until)}` : "no expiry set" },
           { h: "Incident", r: (e: any) => e.incident_id ? <a href={`#/incidents/${e.incident_id}`}>{short(e.incident_id)}</a> : "—" }]} />
       )}</Async>
+      {!sel && q.data?.items?.length > 0 && <p className="muted small">Select a record to see its custody chain.</p>}
+      {sel && <div className="card" data-testid="custody-chain"><Async q={chain}>{(c) => (
+        <>
+          <h2>Custody chain</h2>
+          <KV items={[["SHA-256 as registered", <code>{short(c.evidence.sha256, 16)}</code>], ["Copy held here", c.evidence.copy_held_here ? "yes" : "no: location and digest only"],
+            ["Current holder", c.current_holder ? c.current_holder.holder : "not judged (too many entries)"],
+            ["Last check", c.last_check ? (said[c.last_check.state] ?? "never checked") + (c.last_check.at ? `, ${when(c.last_check.at)}` : "") : "not judged (too many entries)"]]} />
+          {act.status}
+          <Table caption="Custody entries" rows={[{ id: "registered", created_at: c.registered?.at, action: "registered", actor_id: c.registered?.actor_id }, ...c.entries]} cols={[
+            { h: "When", r: (e: any) => when(e.created_at) }, { h: "What", r: (e: any) => e.action === "registered" ? "registered" : said[e.action] ?? e.action },
+            { h: "Holder stated", r: (e: any) => e.holder ?? "—" }, { h: "By", r: (e: any) => e.actor_id ? <code>{short(e.actor_id)}</code> : "—" }]} />
+          {c.complete !== true && <p role="status">More than {c.read_limits.entries} entries; only the first are shown and nothing is judged from them.</p>}
+          {isAnalyst(me) && <div className="actions">
+            <button disabled={act.busy} onClick={check}>Check held copy against digest</button>
+            <form onSubmit={transfer} className="inline"><label>New holder<input value={holder} onChange={(e) => setHolder(e.target.value)} maxLength={200} required /></label> <button disabled={act.busy}>Record hand-over</button></form>
+          </div>}
+          <p className="muted small">{c.wording}</p>
+        </>
+      )}</Async></div>}
     </Page>
   );
 }

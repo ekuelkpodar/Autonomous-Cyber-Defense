@@ -80,3 +80,27 @@ state an `owner` (migration 0052); each kind is shown with how many records stat
 - An owner is the tenant's statement in its own inventory. It is not checked against a directory, and nothing is discovered.
 - A machine credential has no owner field; the person who registered it is shown. No key material is in the answer.
 - A missing owner is counted. It raises no alert and feeds no score.
+
+## Custody chain of evidence (capability 072)
+
+`GET /evidence/{id}/custody` (`packages/core/custody.py`, table `evidence_custody`, append-only) returns the registration of an
+evidence record and what was recorded since, in order:
+
+- `accessed`: the record was read through `GET /evidence/{id}`. Lists, summary runs and exports are in the audit log instead.
+- `transferred` (`POST .../custody/transfers`): a person states who holds the item now. Nothing confirms the hand-over.
+- a check (`POST .../custody/checks`): the server compares the copy it holds with the registered SHA-256 and records
+  `copy_matches`, `copy_differs`, `copy_missing`, or `copy_not_held` for a record registered with a location and digest only.
+
+Only `copy_matches` is a pass, and only for the bytes held here at that moment. It does not show how the original was collected.
+No image is acquired or analysed, and nothing here has been assessed for use in legal proceedings.
+
+## Continuity objectives and exercises (capability 079)
+
+`GET /continuity/services` (`packages/risk/continuity.py`) lists each business service with the recovery time and recovery point
+objectives its inventory record states, the declared dependencies that state a longer recovery time (a conflict between two
+statements, not a measurement), and its latest exercise record. `POST /continuity/exercises` adds a record (table
+`continuity_exercises`, append-only): a tabletop, restore test or failover test, with the recovery time and data loss the person
+states. The record keeps the objectives stated on that day, so a later change is flagged and does not rewrite the comparison.
+
+"met" means the recorded figure was within the objective stated at the time. It is one person's record of one exercise; nothing is
+run, measured or scheduled by the platform.

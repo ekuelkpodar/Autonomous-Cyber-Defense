@@ -129,6 +129,18 @@ try {
   await nonHuman.getByText(/0 of 1 service and agent identities state an owner/).waitFor();
   await nonHuman.getByText(/not checked against a directory/).waitFor();
 
+  step("continuity: stated objectives per service, and an exercise is recorded as one person's record");
+  const continuity = page.getByTestId("continuity");
+  const portalRow = continuity.getByRole("table", { name: "Recovery objectives and exercises per service" }).getByRole("row").filter({ hasText: "Customer Portal (synthetic)" });
+  await portalRow.getByText("none recorded").waitFor();
+  await continuity.getByRole("form", { name: "Record an exercise" }).locator("select").first().selectOption({ label: "Customer Portal (synthetic)" });
+  await continuity.getByLabel("Held on", { exact: true }).fill(new Date().toISOString().slice(0, 10));
+  await continuity.getByLabel("Scenario", { exact: true }).fill("synthetic tabletop: loss of the identity provider");
+  await continuity.getByLabel("Recovery minutes", { exact: true }).fill("1");
+  await continuity.getByRole("button", { name: "Record exercise" }).click();
+  await portalRow.getByText(/tabletop, \d{4}-\d{2}-\d{2}/).waitFor();
+  await continuity.getByText(/it is not a measurement of how the service would recover/).waitFor();
+
   step("alerts from different origins on one asset are grouped only as an inferred relation");
   await nav("Alert triage");
   await page.getByTestId("alerts-cross-source").getByText(/inferred relation, not an observed one/).waitFor();
@@ -235,6 +247,16 @@ try {
   await page.getByText("awaiting a reviewer").waitFor();
   const controlUrl = page.url();
   await shot("08a-control-unknown");
+
+  step("evidence: the custody chain shows registration and a check of the held copy");
+  await nav("Evidence");
+  await page.getByRole("table", { name: "Evidence" }).getByRole("row").nth(1).click();
+  const custodyCard = page.getByTestId("custody-chain");
+  await custodyCard.getByRole("table", { name: "Custody entries" }).getByText("registered", { exact: true }).waitFor();
+  await custodyCard.getByRole("button", { name: "Check held copy against digest" }).click();
+  await custodyCard.getByRole("table", { name: "Custody entries" }).getByText(/copy matches the registered digest|no copy held here; not checked/).waitFor();
+  await custodyCard.getByText(/does not show how the original was collected/).waitFor();
+
   await signIn(cfg.a, "approver");
   await page.goto(controlUrl);
   await page.getByRole("button", { name: "Accept" }).click();

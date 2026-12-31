@@ -1,9 +1,10 @@
 import uuid
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
 from packages.agents import gateway, retrieval
@@ -11,7 +12,7 @@ from packages.agents.contracts import AgentRequest, EvidenceItem
 from packages.agents.providers import DisabledProvider, MockProvider, Provider
 from packages.aigov import response as ai_response
 from packages.compliance.service import attach_linked_controls
-from packages.core import cases, telemetry
+from packages.core import cases, custody, telemetry
 from packages.core.anchors import NOTE as ANCHOR_NOTE
 from packages.core.anchors import verify_anchors
 from packages.core.audit import audit, flush, verify_chain
@@ -27,10 +28,12 @@ from packages.domain.contracts import (
     PlanCreate,
     PlanReview,
     QuestionIn,
+    Strict,
+    Uuid,
 )
 from packages.network_science import snapshot
 from packages.policy.registry import ACTIONS, REGISTRY_VERSION
-from packages.risk import exposure, patching
+from packages.risk import continuity, exposure, patching
 from packages.workflows import plans as wf
 
 router = APIRouter(tags=["operations"])
@@ -215,7 +218,78 @@ def get_evidence(evidence_id: str, ctx: Ctx = Depends(get_ctx, scope="function")
     ev.pop("content_path", None)
     audit(ctx.conn, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="evidence.read", object_type="evidence",
           object_id=str(ev["id"]), correlation_id=ctx.request_id)
+    custody.note_access(ctx.conn, ctx.tenant_id, ctx.user_id, str(ev["id"]))
     return ev
+
+
+class CustodyTransfer(Strict):
+    holder: str = Field(min_length=1, max_length=200)           # who holds the item now, as the person recording it states
+    note: str | None = Field(default=None, max_length=1000)
+
+
+@router.get("/evidence/{evidence_id}/custody")
+def evidence_custody(evidence_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """The custody chain of one evidence record: registration, reads through the API, stated hand-overs and checks of the
+    held copy, in order."""
+    ctx.require("tenant.read")
+    return custody.chain(ctx.conn, get_or_404(ctx.conn, "evidence", evidence_id, "Evidence"))
+
+
+@router.post("/evidence/{evidence_id}/custody/transfers", status_code=201)
+def evidence_transfer(evidence_id: str, body: CustodyTransfer, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("evidence.write")
+    ev = get_or_404(ctx.conn, "evidence", evidence_id, "Evidence")
+    return custody.transfer(ctx.conn, ctx.tenant_id, ctx.user_id, ev, body.holder, body.note, ctx.request_id)
+
+
+@router.post("/evidence/{evidence_id}/custody/checks", status_code=201)
+def evidence_check(evidence_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Compare the copy held here with the registered digest and record the outcome. Only 'copy_matches' is a pass."""
+    ctx.require("evidence.write")
+    ev = get_or_404(ctx.conn, "evidence", evidence_id, "Evidence")
+    return custody.check(ctx.conn, ctx.tenant_id, ctx.user_id, ev, ctx.settings.artifacts_dir, ctx.request_id)
+
+
+# ---- continuity -----------------------------------------------------------------------------
+class ContinuityExercise(Strict):
+    service_id: Uuid
+    kind: Literal["tabletop", "restore_test", "failover_test"]
+    held_on: date
+    scenario: str = Field(min_length=1, max_length=500)
+    recovery_minutes: int | None = Field(default=None, ge=0, le=10_000_000)
+    data_loss_minutes: int | None = Field(default=None, ge=0, le=10_000_000)
+    evidence_id: Uuid | None = None
+    note: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("held_on")
+    @classmethod
+    def _year(cls, v: date) -> date:
+        if v.year < 2000:
+            raise ValueError("held_on is before the year 2000")
+        return v
+
+
+@router.get("/continuity/services")
+def continuity_services(within_days: int = Query(continuity.DEFAULT_DAYS, ge=1, le=continuity.MAX_DAYS), ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Each business service's stated recovery objectives, conflicts with what it depends on, and its latest exercise record."""
+    ctx.require("tenant.read")
+    return continuity.services(ctx.conn, within_days)
+
+
+@router.get("/continuity/services/{service_id}")
+def continuity_service(service_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("tenant.read")
+    return continuity.service(ctx.conn, get_or_404(ctx.conn, "business_services", service_id, "Service"))
+
+
+@router.post("/continuity/exercises", status_code=201)
+def continuity_record(body: ContinuityExercise, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Record an exercise for one service. One person's record; it changes no objective and no other record."""
+    ctx.require("compliance.write")
+    try:
+        return continuity.record(ctx.conn, ctx.tenant_id, ctx.user_id, body, ctx.request_id)
+    except continuity.ContinuityError as e:
+        raise ApiError(e.status, e.code, e.message) from e
 
 
 # ---- agent runs -----------------------------------------------------------------------------

@@ -141,6 +141,8 @@ def _fill(spec: dict, s: dict, depth: int):
     if kind == "string":
         if s.get("format") == "uuid":
             return str(uuid.uuid4())
+        if s.get("format") == "date":
+            return "2026-01-01"
         if s.get("format") == "date-time":
             return "2026-01-01T00:00:00Z"
         pattern = s.get("pattern", "")

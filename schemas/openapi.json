@@ -1067,6 +1067,94 @@
     "title": "ContainmentStep",
     "type": "object"
    },
+   "ContinuityExercise": {
+    "additionalProperties": false,
+    "properties": {
+     "data_loss_minutes": {
+      "anyOf": [
+       {
+        "maximum": 10000000.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Data Loss Minutes"
+     },
+     "evidence_id": {
+      "anyOf": [
+       {
+        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Evidence Id"
+     },
+     "held_on": {
+      "format": "date",
+      "title": "Held On",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "tabletop",
+       "restore_test",
+       "failover_test"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "recovery_minutes": {
+      "anyOf": [
+       {
+        "maximum": 10000000.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Recovery Minutes"
+     },
+     "scenario": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Scenario",
+      "type": "string"
+     },
+     "service_id": {
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "title": "Service Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "service_id",
+     "kind",
+     "held_on",
+     "scenario"
+    ],
+    "title": "ContinuityExercise",
+    "type": "object"
+   },
    "ControlAssets": {
     "additionalProperties": false,
     "properties": {
@@ -1232,6 +1320,34 @@
      "title"
     ],
     "title": "ControlIn",
+    "type": "object"
+   },
+   "CustodyTransfer": {
+    "additionalProperties": false,
+    "properties": {
+     "holder": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Holder",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "required": [
+     "holder"
+    ],
+    "title": "CustodyTransfer",
     "type": "object"
    },
    "DelegationIn": {
@@ -8532,6 +8648,130 @@
     ]
    }
   },
+  "/api/v1/continuity/exercises": {
+   "post": {
+    "description": "Record an exercise for one service. One person's record; it changes no objective and no other record.",
+    "operationId": "continuity_record_api_v1_continuity_exercises_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ContinuityExercise"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Continuity Record",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/continuity/services": {
+   "get": {
+    "description": "Each business service's stated recovery objectives, conflicts with what it depends on, and its latest exercise record.",
+    "operationId": "continuity_services_api_v1_continuity_services_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "within_days",
+      "required": false,
+      "schema": {
+       "default": 365,
+       "maximum": 1825,
+       "minimum": 1,
+       "title": "Within Days",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Continuity Services",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/continuity/services/{service_id}": {
+   "get": {
+    "operationId": "continuity_service_api_v1_continuity_services__service_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "service_id",
+      "required": true,
+      "schema": {
+       "title": "Service Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Continuity Service",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
   "/api/v1/control-countermeasures/{link_id}/review": {
    "post": {
     "operationId": "review_countermeasure_link_api_v1_control_countermeasures__link_id__review_post",
@@ -9557,6 +9797,138 @@
      }
     },
     "summary": "Get Evidence",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/evidence/{evidence_id}/custody": {
+   "get": {
+    "description": "The custody chain of one evidence record: registration, reads through the API, stated hand-overs and checks of the\nheld copy, in order.",
+    "operationId": "evidence_custody_api_v1_evidence__evidence_id__custody_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "evidence_id",
+      "required": true,
+      "schema": {
+       "title": "Evidence Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Evidence Custody",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/evidence/{evidence_id}/custody/checks": {
+   "post": {
+    "description": "Compare the copy held here with the registered digest and record the outcome. Only 'copy_matches' is a pass.",
+    "operationId": "evidence_check_api_v1_evidence__evidence_id__custody_checks_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "evidence_id",
+      "required": true,
+      "schema": {
+       "title": "Evidence Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Evidence Check",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/evidence/{evidence_id}/custody/transfers": {
+   "post": {
+    "operationId": "evidence_transfer_api_v1_evidence__evidence_id__custody_transfers_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "evidence_id",
+      "required": true,
+      "schema": {
+       "title": "Evidence Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CustodyTransfer"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Evidence Transfer",
     "tags": [
      "operations"
     ]

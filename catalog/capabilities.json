@@ -1389,15 +1389,29 @@
    "phase": "P2",
    "domain": "Incident response and forensics",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "evidence records",
+    "held copies"
+   ],
+   "outputs": [
+    "custody chain",
+    "access entries",
+    "digest check of the held copy"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Evidence hashes, access log and custody chain",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_custody_continuity.py"
+   ],
+   "implementation": [
+    "packages/core/custody.py",
+    "packages/core/cases.py",
+    "apps/api/routes/operations.py",
+    "migrations/versions/0053_evidence_custody_continuity_exercises.py"
+   ],
+   "limitations": "An evidence record has a registered SHA-256 and an append-only custody chain: reads of the record through the API, hand-overs a person states, and checks of the copy held here against the registered digest. Only 'copy matches' is a pass, and only for the bytes on this platform's disk at that moment; a record registered with a location and digest only cannot be checked. A hand-over is a statement nobody confirms; reads through lists, summary runs and exports are in the audit log, not the chain; the chain is not itself hash-linked (the audit log is). No disk or memory image is acquired or analysed, no write blocker or forensic tool is integrated, and nothing here has been assessed for use in legal proceedings."
   },
   {
    "id": "073",
@@ -1532,15 +1546,29 @@
    "phase": "P3",
    "domain": "Resilience and recovery",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R1",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "service RTO and RPO from the inventory",
+    "declared dependencies",
+    "exercise records"
+   ],
+   "outputs": [
+    "objective inventory",
+    "conflicts between stated objectives",
+    "exercise results against the objectives stated at the time"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Service RTO/RPO inventory and continuity exercise",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_custody_continuity.py"
+   ],
+   "implementation": [
+    "packages/risk/continuity.py",
+    "apps/api/routes/operations.py",
+    "migrations/versions/0053_evidence_custody_continuity_exercises.py"
+   ],
+   "limitations": "Lists each business service's stated recovery objectives, the declared dependencies that state a longer recovery time, and append-only exercise records (tabletop, restore test, failover test) compared with the objectives stated when each was recorded. Everything is the tenant's statement or one person's record: no recovery is measured or run, 'met' is not a measurement of how a service would recover, no plan document, contact tree or site is managed, an exercise has no second-person review, and no schedule or reminder exists."
   },
   {
    "id": "080",

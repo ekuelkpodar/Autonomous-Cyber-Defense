@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { FormEvent, useState } from "react";
 import type { Me } from "./App";
 import { api, qs } from "./api";
 import { Async, KV, Label, More, Page, Sev, State, Table, num, short, useAction, useFetch, useSession, when } from "./ui";
@@ -51,6 +51,16 @@ export function Assets(_: P) {
   const q = useFetch(`/assets${qs(f)}`);
   const detail = useFetch(sel ? `/assets/${sel}` : null);
   const nh = useFetch("/identities/non-human");
+  const cont = useFetch("/continuity/services");
+  const cact = useAction();
+  const [ex, setEx] = useState({ service_id: "", kind: "tabletop", held_on: "", scenario: "", recovery_minutes: "", data_loss_minutes: "" });
+  const canRecord = ["analyst", "tenant_admin"].includes(_.me.user.role);
+  const mins = (v: number | null) => v == null ? <span className="tag s-medium">none stated</span> : `${v} min`;
+  const result: Record<string, string> = { met: "within objective", not_met: "over objective", not_measured: "not measured", no_objective_stated: "no objective stated" };
+  const record = (e: FormEvent) => { e.preventDefault(); cact.run(async () => {
+    await api("/continuity/exercises", { method: "POST", body: { service_id: ex.service_id, kind: ex.kind, held_on: ex.held_on, scenario: ex.scenario,
+      recovery_minutes: ex.recovery_minutes === "" ? null : Number(ex.recovery_minutes), data_loss_minutes: ex.data_loss_minutes === "" ? null : Number(ex.data_loss_minutes) } });
+    setEx({ ...ex, scenario: "", recovery_minutes: "", data_loss_minutes: "" }); cont.reload(); }); };
   const owner = (o: string | null) => o ?? <span className="tag s-medium">none stated</span>;
   return (
     <Page title="Assets" sub="Inventory imported for this tenant.">
@@ -100,6 +110,29 @@ export function Assets(_: P) {
         <p className="small">Machine credentials registered here: {nh.data.machine_credentials.complete === true
           ? `${nh.data.machine_credentials.total} (${nh.data.machine_credentials.active} not revoked)` : "not counted"}. <a href="#/ai">AI activity</a> lists them.</p>
         <p className="muted small">{nh.data.caution}</p>
+      </div>}
+      {cont.data && <div className="card" data-testid="continuity">
+        <h3>Service continuity</h3>
+        {cont.data.complete !== true ? <p role="status">Not shown: {cont.data.reason}</p>
+          : cont.data.services.length === 0 ? <p className="state">No business service is declared in the inventory.</p>
+          : <><p className="small">{cont.data.totals.both_objectives_stated} of {cont.data.totals.services} services state both objectives; {cont.data.totals.exercise_within_period} have an exercise recorded in the last {cont.data.within_days} days.</p>
+            <Table caption="Recovery objectives and exercises per service" rows={cont.data.services.map((s: any) => ({ ...s, id: s.service.id }))} cols={[
+              { h: "Service", r: (s: any) => s.service.name },
+              { h: "Recovery time objective", r: (s: any) => mins(s.objectives.rto_minutes) }, { h: "Recovery point objective", r: (s: any) => mins(s.objectives.rpo_minutes) },
+              { h: "Depends on a longer stated recovery time", r: (s: any) => s.dependencies_with_longer_stated_rto.length ? s.dependencies_with_longer_stated_rto.map((c: any) => `${c.depends_on} (${c.its_stated_rto_minutes} min)`).join(", ") : "—" },
+              { h: "Last exercise", r: (s: any) => s.last_exercise ? <>{s.last_exercise.kind.replace(/_/g, " ")}, {s.last_exercise.held_on}{s.exercise === "older_than_period" && <span className="muted"> (older than {cont.data.within_days} days)</span>}<br />
+                <span className="muted">recovery time: {result[s.last_exercise.recovery_time.result]}; data loss: {result[s.last_exercise.data_loss.result]}</span></> : <span className="tag s-medium">none recorded</span> }]} /></>}
+        {cact.status}
+        {canRecord && cont.data.complete === true && cont.data.services.length > 0 && <form onSubmit={record} className="filters" aria-label="Record an exercise">
+          <label>Service<select value={ex.service_id} onChange={(e) => setEx({ ...ex, service_id: e.target.value })} required><option value="">Choose</option>{cont.data.services.map((s: any) => <option key={s.service.id} value={s.service.id}>{s.service.name}</option>)}</select></label>
+          <label>Kind<select value={ex.kind} onChange={(e) => setEx({ ...ex, kind: e.target.value })}><option value="tabletop">tabletop</option><option value="restore_test">restore test</option><option value="failover_test">failover test</option></select></label>
+          <label>Held on<input type="date" value={ex.held_on} onChange={(e) => setEx({ ...ex, held_on: e.target.value })} required /></label>
+          <label>Scenario<input value={ex.scenario} onChange={(e) => setEx({ ...ex, scenario: e.target.value })} maxLength={500} required /></label>
+          <label>Recovery minutes<input type="number" min={0} value={ex.recovery_minutes} onChange={(e) => setEx({ ...ex, recovery_minutes: e.target.value })} /></label>
+          <label>Data loss minutes<input type="number" min={0} value={ex.data_loss_minutes} onChange={(e) => setEx({ ...ex, data_loss_minutes: e.target.value })} /></label>
+          <button disabled={cact.busy}>Record exercise</button>
+        </form>}
+        <p className="muted small">{cont.data.caution}</p>
       </div>}
     </Page>
   );

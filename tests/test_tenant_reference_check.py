@@ -112,7 +112,7 @@ def test_every_tenant_table_is_under_row_level_security_with_the_one_policy(engi
 # Tables the application role may add rows to and can never change or delete from. A grant that widens one of them, or a
 # new table meant to be append-only that is not, fails the test below; a new append-only table is added here with its migration.
 APPEND_ONLY = {
-    "audit_log", "alert_labels",
+    "audit_log", "alert_labels", "evidence_custody", "continuity_exercises",
     "ai_events", "ai_event_batches", "ai_decisions", "ai_fixture_effects", "ai_retrieval_checks", "ai_simulations", "ai_snapshots",
     "ai_delegation_revisions", "ai_destination_revisions", "ai_document_revisions", "ai_framework_link_reviews",
     "ai_cloud_imports", "ai_category_mappings", "ai_category_statements",

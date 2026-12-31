@@ -291,6 +291,10 @@
   connection, a window and `ROW_CAP` per file. Keep a cut file `complete: false` everywhere it is shown, keep `scope.json` naming
   what is left out, never add purpose text, a table or a column from a caller, and word a bundle as a copy at one moment, never
   as a record of activity or proof of origin. The history is the stored `exports` rows (kind `ai`); retention applies to them.
+- Evidence custody (`packages/core/custody.py`) and continuity exercises (`packages/risk/continuity.py`): both tables are append-only.
+  Only `copy_matches` is a pass, and only for the copy held here; "not held", "missing" and "never checked" are not. Open a held copy
+  only at the stored path inside the tenant's evidence directory, word a hand-over as a person's statement, and keep a continuity
+  result derived on read against the objectives stored with the record: never store a state, and never word "met" as a measurement.
 - Unsigned-batch refusal (`packages/aigov/intake.py`, owner decision of 2026-12-29): a tenant setting, off by default, that only
   the unsigned route reads. Never turn it on for a tenant by default or from a signal, never let it reject a signed batch, keep the
   refusal storing nothing but its audit entry, and keep the warning when no collector key is active.
