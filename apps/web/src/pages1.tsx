@@ -53,6 +53,13 @@ export function Assets(_: P) {
   const nh = useFetch("/identities/non-human");
   const cont = useFetch("/continuity/services");
   const cact = useAction();
+  const bk = useFetch("/backups/services");
+  const bact = useAction();
+  const [bf, setBf] = useState({ service_id: "", taken_at: "", label: "" });
+  const backupSaid: Record<string, string> = { no_backup_recorded: "no backup recorded", no_objective_stated: "no recovery point objective stated", within_objective: "within the recovery point objective", older_than_objective: "older than the recovery point objective" };
+  const copySaid: Record<string, string> = { none_attached: "no evidence attached", never_checked: "evidence never checked", copy_matches: "evidence copy matches its digest", copy_differs: "evidence copy differs from its digest", copy_missing: "evidence copy is missing", copy_not_held: "no evidence copy held here" };
+  const recordBackup = (e: FormEvent) => { e.preventDefault(); bact.run(async () => {
+    await api("/backups/records", { method: "POST", body: { service_id: bf.service_id, taken_at: new Date(bf.taken_at).toISOString(), label: bf.label } }); setBf({ ...bf, label: "" }); bk.reload(); }); };
   const [ex, setEx] = useState({ service_id: "", kind: "tabletop", held_on: "", scenario: "", recovery_minutes: "", data_loss_minutes: "" });
   const canRecord = ["analyst", "tenant_admin"].includes(_.me.user.role);
   const mins = (v: number | null) => v == null ? <span className="tag s-medium">none stated</span> : `${v} min`;
@@ -134,6 +141,25 @@ export function Assets(_: P) {
         </form>}
         <p className="muted small">{cont.data.caution}</p>
       </div>}
+      {bk.data && <div className="card" data-testid="backups">
+        <h3>Backup records and restore tests</h3>
+        {bk.data.complete !== true ? <p role="status">Not shown: {bk.data.reason}</p>
+          : bk.data.services.length === 0 ? <p className="state">No business service is declared in the inventory.</p>
+          : <><p className="small">{bk.data.totals.with_a_backup_record} of {bk.data.totals.services} services have a backup record; {bk.data.totals.with_a_restore_test} have a restore test recorded.</p>
+            <Table caption="Backup records and restore tests per service" rows={bk.data.services.map((s: any) => ({ ...s, id: s.service.id }))} cols={[
+              { h: "Service", r: (s: any) => s.service.name },
+              { h: "Latest backup record", r: (s: any) => s.latest_backup ? <>{s.latest_backup.label}<br /><span className="muted">{when(s.latest_backup.taken_at)}; digest {s.latest_backup.digest.replace(/_/g, " ")}; encryption {s.latest_backup.encrypted.replace(/_/g, " ")}</span></> : <span className="tag s-medium">none recorded</span> },
+              { h: "Against the objective", r: (s: any) => backupSaid[s.backup_against_recovery_point_objective] },
+              { h: "Restore test", r: (s: any) => s.restore_test.state === "recorded" ? <>{s.restore_test.held_on}<br /><span className="muted">{copySaid[s.restore_test.evidence.state]}</span></> : <span className="tag s-medium">none recorded</span> }]} /></>}
+        {bact.status}
+        {canRecord && bk.data.complete === true && bk.data.services.length > 0 && <form onSubmit={recordBackup} className="filters" aria-label="Record a backup">
+          <label>Backed-up service<select value={bf.service_id} onChange={(e) => setBf({ ...bf, service_id: e.target.value })} required><option value="">Choose</option>{bk.data.services.map((s: any) => <option key={s.service.id} value={s.service.id}>{s.service.name}</option>)}</select></label>
+          <label>Taken at<input type="datetime-local" value={bf.taken_at} onChange={(e) => setBf({ ...bf, taken_at: e.target.value })} required /></label>
+          <label>What was backed up<input value={bf.label} onChange={(e) => setBf({ ...bf, label: e.target.value })} maxLength={200} required /></label>
+          <button disabled={bact.busy}>Record backup</button>
+        </form>}
+        <p className="muted small">{bk.data.caution}</p>
+      </div>}
     </Page>
   );
 }
@@ -143,6 +169,11 @@ export function Findings(_: P) {
   const q = useFetch(`/findings${qs(f)}`);
   const by = useFetch("/exposure/services");
   const patch = useFetch("/patch-reviews");
+  const scans = useFetch("/code-scans");
+  const sact = useAction();
+  const [repo, setRepo] = useState("");
+  const sendSarif = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const file = (e.currentTarget.elements.namedItem("sarif") as HTMLInputElement).files?.[0]; if (!file) return;
+    sact.run(async () => { await api("/imports/sarif", { method: "POST", body: { repository: repo, content: await file.text() } }); scans.reload(); }); };
   const act = useAction();
   const canPlan = ["analyst", "tenant_admin"].includes(_.me.user.role);
   const draft = (key: string) => act.run(async () => { const r = await api("/patch-reviews/drafts", { method: "POST", body: { key } }); window.location.hash = `#/plans/${r.plan.id}`; });
@@ -174,6 +205,24 @@ export function Findings(_: P) {
               : canPlan ? <button disabled={act.busy} onClick={() => draft(i.key)}>Draft review plan</button> : <span className="muted">none drafted</span> }]} />}
         {act.status}
         <p className="muted small">{patch.data.caution}</p>
+      </div>}
+      {scans.data && <div className="card" data-testid="code-scans">
+        <h3>Static analysis results (imported SARIF files)</h3>
+        {scans.data.complete !== true ? <p role="status">Not summarised: {scans.data.reason}</p>
+          : scans.data.items.length === 0 ? <p className="state">No SARIF file has been imported. The platform runs no analyser; it shows what an imported file reports.</p>
+          : <Table caption="Newest imported scan per repository and tool" rows={scans.data.items.map((i: any) => ({ ...i, id: i.latest_import.id }))} cols={[
+            { h: "Repository", r: (i: any) => <>{i.repository}{i.latest_import.commit_ref && <><br /><code className="small">{i.latest_import.commit_ref}</code></>}</> },
+            { h: "Tool", r: (i: any) => <>{i.tool}{i.tool_version && <span className="muted"> {i.tool_version}</span>}</> },
+            { h: "Reported", r: (i: any) => i.complete !== true ? <span className="muted">not counted: too many results</span> : <>{i.reported} <span className="muted">({i.by_level.error} error, {i.by_level.warning} warning, {i.by_level.note} note{i.suppressed_in_file > 0 && `; ${i.suppressed_in_file} suppressed in the file`})</span></> },
+            { h: "Against the import before", r: (i: any) => !i.compared_with_previous ? <span className="muted">first import</span> : i.compared_with_previous.complete !== true ? <span className="muted">not compared</span>
+              : `${i.compared_with_previous.new} new, ${i.compared_with_previous.no_longer_reported} no longer reported` },
+            { h: "Imported", r: (i: any) => <>{when(i.latest_import.imported_at)}{i.latest_import.classification === "synthetic" && <> <span className="tag">synthetic</span></>}{(i.latest_import.rejected > 0 || i.latest_import.skipped > 0) && <><br /><span className="muted">{i.latest_import.rejected} rejected, {i.latest_import.skipped} skipped</span></>}</> }]} />}
+        {sact.status}
+        {canPlan && <form onSubmit={sendSarif} className="filters" aria-label="Import a SARIF file">
+          <label>Repository name<input value={repo} onChange={(e) => setRepo(e.target.value)} maxLength={200} required /></label>
+          <label>SARIF 2.1.0 file<input type="file" name="sarif" accept=".sarif,.json,application/json" required /></label>
+          <button disabled={sact.busy}>Import SARIF file</button></form>}
+        <p className="muted small">{scans.data.caution}</p>
       </div>}
       <div className="filters"><label>Status<select value={f.status} onChange={(e) => setF({ status: e.target.value, cursor: "" })}>
         <option value="">All</option><option value="open">Open (confirmed match)</option><option value="candidate">Candidate (needs review)</option><option value="resolved">Resolved</option><option value="false_positive">False positive</option></select></label></div>

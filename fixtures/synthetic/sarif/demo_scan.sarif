@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {"driver": {"name": "synthetic-analyzer", "semanticVersion": "0.0.1", "informationUri": "https://example.invalid/synthetic"}},
+      "properties": {"note": "SYNTHETIC fixture. Invented tool, rules and paths; not the output of any real analyser or repository."},
+      "results": [
+        {"ruleId": "SYN-001", "level": "error", "message": {"text": "synthetic"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/synthetic/login.py"}, "region": {"startLine": 12}}}]},
+        {"ruleId": "SYN-002", "level": "warning", "message": {"text": "synthetic"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/synthetic/report.py"}, "region": {"startLine": 40}}}]},
+        {"ruleId": "SYN-002", "message": {"text": "synthetic"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/synthetic/export.py"}, "region": {"startLine": 7}}}]},
+        {"ruleId": "SYN-003", "level": "note", "message": {"text": "synthetic"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/synthetic/util.py"}}}], "suppressions": [{"kind": "inSource"}]},
+        {"ruleId": "SYN-004", "kind": "pass", "message": {"text": "synthetic"}},
+        {"ruleId": "SYN-005", "level": "error", "message": {"text": "synthetic"}}
+      ]
+    }
+  ]
+}

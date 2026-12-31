@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
 from packages.agents import gateway, retrieval
@@ -33,7 +33,7 @@ from packages.domain.contracts import (
 )
 from packages.network_science import snapshot
 from packages.policy.registry import ACTIONS, REGISTRY_VERSION
-from packages.risk import continuity, exposure, patching
+from packages.risk import backups, continuity, exposure, patching
 from packages.workflows import plans as wf
 
 router = APIRouter(tags=["operations"])
@@ -248,6 +248,35 @@ def evidence_check(evidence_id: str, ctx: Ctx = Depends(get_ctx, scope="function
     ctx.require("evidence.write")
     ev = get_or_404(ctx.conn, "evidence", evidence_id, "Evidence")
     return custody.check(ctx.conn, ctx.tenant_id, ctx.user_id, ev, ctx.settings.artifacts_dir, ctx.request_id)
+
+
+# ---- backups --------------------------------------------------------------------------------
+class BackupRecord(Strict):
+    service_id: Uuid
+    taken_at: AwareDatetime
+    label: str = Field(min_length=1, max_length=200)
+    declared_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int | None = Field(default=None, ge=0, le=9_000_000_000_000_000)
+    encrypted: bool | None = None
+    location_kind: Literal["same_site", "other_site", "offline", "not_stated"] = "not_stated"
+
+
+@router.get("/backups/services")
+def backup_services(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Per business service: the newest backup record against the recovery point objective, the newest restore test, and
+    the last check of that test's evidence copy."""
+    ctx.require("tenant.read")
+    return backups.services(ctx.conn)
+
+
+@router.post("/backups/records", status_code=201)
+def backup_record(body: BackupRecord, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Record a statement about a backup of one service. No backup is held, opened or checked."""
+    ctx.require("compliance.write")
+    try:
+        return backups.record(ctx.conn, ctx.tenant_id, ctx.user_id, body, ctx.request_id)
+    except backups.BackupError as e:
+        raise ApiError(e.status, e.code, e.message) from e
 
 
 # ---- continuity -----------------------------------------------------------------------------

@@ -3,9 +3,10 @@ import io
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from apps.api.deps import ApiError, Ctx, get_ctx, get_or_404, paginate
+from packages.connectors import sarif
 from packages.connectors import telemetry as tparse
 from packages.connectors.ingest import import_events, import_inventory, import_sbom, match_findings
 from packages.connectors.sbom import SbomError, file_sha256
@@ -15,8 +16,8 @@ from packages.core.db import execute, one, rows, scalar
 from packages.core.outbox import enqueue
 from packages.detection.alias_suggest import suggest_aliases
 from packages.detection.matching import normalize_alias_token
-from packages.domain.contracts import EventBatch, ProductAliasIn, TelemetryImport
-from packages.risk import nonhuman
+from packages.domain.contracts import EventBatch, ProductAliasIn, SarifImport, TelemetryImport
+from packages.risk import codescan, nonhuman
 
 router = APIRouter(tags=["inventory and telemetry"])
 TELEMETRY_API_LINES = 5000   # one request yields at most one event batch
@@ -169,6 +170,27 @@ def post_telemetry(body: TelemetryImport, ctx: Ctx = Depends(get_ctx, scope="fun
         ev["tenant_id"] = ctx.tenant["slug"]
     job = import_events(ctx.conn, ctx.tenant_id, ctx.tenant["slug"], ctx.user_id, parsed.events, ctx.request_id)
     return {"format": body.format, "parser_version": tparse.PARSER_VERSION, **parsed.summary(), "import_job": job}
+
+
+@router.post("/imports/sarif", status_code=201)
+def post_sarif(body: SarifImport, response: Response, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Store the results an operator's SARIF file reports. Only rule, level, file and line are read; no message or code."""
+    ctx.require("inventory.import")
+    try:
+        out, created = codescan.store(ctx.conn, ctx.tenant_id, ctx.user_id, body.repository, body.commit_ref, body.classification,
+                                      body.content, ctx.request_id)
+    except sarif.SarifError as e:
+        raise ApiError(422, "invalid_sarif", str(e)) from None
+    if not created:
+        response.status_code = 200
+    return out
+
+
+@router.get("/code-scans")
+def code_scans(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Per repository and tool: what the newest imported file reports, and how it differs from the import before it."""
+    ctx.require("tenant.read")
+    return codescan.overview(ctx.conn)
 
 
 @router.get("/imports")

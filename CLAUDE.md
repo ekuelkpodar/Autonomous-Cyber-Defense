@@ -295,6 +295,10 @@
   Only `copy_matches` is a pass, and only for the copy held here; "not held", "missing" and "never checked" are not. Open a held copy
   only at the stored path inside the tenant's evidence directory, word a hand-over as a person's statement, and keep a continuity
   result derived on read against the objectives stored with the record: never store a state, and never word "met" as a measurement.
+- SARIF reader (`packages/connectors/sarif.py`): operator-supplied files only, allow-listed metadata (rule, level, file, line, suppression):
+  never read a message, snippet, fix or fingerprint, never fetch, keep every result stored, skipped or rejected, and refuse a file above a
+  limit instead of cutting it. `code_scan_imports`, `code_findings` and `backup_records` are append-only; "current" is the newest import,
+  derived on read. A backup digest is `declared`, never verified, and no backup is opened. The bundled SARIF file is synthetic: keep it labelled so.
 - Unsigned-batch refusal (`packages/aigov/intake.py`, owner decision of 2026-12-29): a tenant setting, off by default, that only
   the unsigned route reads. Never turn it on for a tenant by default or from a signal, never let it reject a signed batch, keep the
   refusal storing nothing but its audit entry, and keep the warning when no collector key is active.

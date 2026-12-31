@@ -4,6 +4,7 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
+| 2026-12-31 | Imported SARIF results (031) and backup records with restore-test evidence (078), migration 0054 | 633 passed, 0 failed | 160 passed (473 deselected) | passed | `tests/test_codescan_backups.py` |
 | 2026-12-31 | Evidence custody chain (072) and continuity objectives with exercise records (079), migration 0053 | 621 passed, 0 failed | 160 passed (461 deselected) | passed | `tests/test_custody_continuity.py` |
 | 2026-12-31 | Two more capability areas: alerts on one asset from different origins (022), non-human identities with stated owners (044, migration 0052) | 616 passed, 0 failed | 160 passed (456 deselected) | passed | `tests/test_nonhuman_crossref.py` |
 | 2026-12-31 | Three planned capability areas built: exposure per service (038), what an incident could reach (074), patch review queue with a drafted internal review plan (037); disaster recovery (077) recorded against the existing restore drill | 612 passed, 0 failed | 160 passed (452 deselected) | passed | `tests/test_exposure.py`, `tests/test_patching.py` |

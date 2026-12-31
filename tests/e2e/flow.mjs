@@ -120,6 +120,16 @@ try {
   const patchQueue = page.getByTestId("patch-review-queue");
   await patchQueue.getByRole("table", { name: "Software with open findings" }).getByText("FIXTURE-ADV-0001").waitFor();
   await patchQueue.getByText(/it patches nothing/).waitFor();
+  // Static analysis: an imported synthetic SARIF file is shown as what the file reports.
+  const codeScans = page.getByTestId("code-scans");
+  await codeScans.getByText(/No SARIF file has been imported/).waitFor();
+  await codeScans.getByLabel("Repository name").fill("synthetic-repo");
+  await codeScans.locator('input[type="file"]').setInputFiles("fixtures/synthetic/sarif/demo_scan.sarif");
+  await codeScans.getByRole("button", { name: "Import SARIF file" }).click();
+  const scanRow = codeScans.getByRole("table", { name: "Newest imported scan per repository and tool" }).getByRole("row").filter({ hasText: "synthetic-analyzer" });
+  await scanRow.getByText(/1 error, 2 warning, 0 note; 1 suppressed in the file/).waitFor();
+  await scanRow.getByText("1 rejected, 1 skipped").waitFor();
+  await codeScans.getByText(/The platform ran no analysis and holds no source code/).waitFor();
 
   step("non-human identities show the owner the inventory states, or that none is stated");
   await nav("Assets");
@@ -140,6 +150,16 @@ try {
   await continuity.getByRole("button", { name: "Record exercise" }).click();
   await portalRow.getByText(/tabletop, \d{4}-\d{2}-\d{2}/).waitFor();
   await continuity.getByText(/it is not a measurement of how the service would recover/).waitFor();
+  const backupsCard = page.getByTestId("backups");
+  const backupRow = backupsCard.getByRole("table", { name: "Backup records and restore tests per service" }).getByRole("row").filter({ hasText: "Customer Portal (synthetic)" });
+  await backupRow.getByText("no backup recorded").waitFor();
+  await backupsCard.getByRole("form", { name: "Record a backup" }).locator("select").selectOption({ label: "Customer Portal (synthetic)" });
+  await backupsCard.getByLabel("Taken at", { exact: true }).fill("2026-01-01T00:00");
+  await backupsCard.getByLabel("What was backed up", { exact: true }).fill("synthetic nightly dump");
+  await backupsCard.getByRole("button", { name: "Record backup" }).click();
+  await backupRow.getByText("synthetic nightly dump").waitFor();
+  await backupRow.getByText(/digest none stated; encryption not stated/).waitFor();
+  await backupsCard.getByText(/a digest is declared, not verified/).waitFor();
 
   step("alerts from different origins on one asset are grouped only as an inferred relation");
   await nav("Alert triage");

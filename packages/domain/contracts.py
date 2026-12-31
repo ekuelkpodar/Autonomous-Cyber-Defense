@@ -169,6 +169,14 @@ class TelemetryImport(Strict):
     classification: Literal["synthetic", "imported"] = "imported"
 
 
+class SarifImport(Strict):
+    """Text of one SARIF 2.1.0 file exported from a repository pipeline, and the name the operator gives the repository."""
+    repository: str = Field(min_length=1, max_length=200)
+    commit_ref: str | None = Field(default=None, min_length=1, max_length=100)
+    content: str = Field(min_length=1, max_length=4_000_000)
+    classification: Literal["synthetic", "imported"] = "imported"
+
+
 class AlertPatch(Strict):
     status: Literal["open", "acknowledged", "closed"] | None = None
     disposition: Literal["true_positive", "false_positive", "benign"] | None = None

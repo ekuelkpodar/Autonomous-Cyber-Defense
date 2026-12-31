@@ -417,6 +417,81 @@
     "title": "AlertPatch",
     "type": "object"
    },
+   "BackupRecord": {
+    "additionalProperties": false,
+    "properties": {
+     "declared_sha256": {
+      "anyOf": [
+       {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Declared Sha256"
+     },
+     "encrypted": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Encrypted"
+     },
+     "label": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Label",
+      "type": "string"
+     },
+     "location_kind": {
+      "default": "not_stated",
+      "enum": [
+       "same_site",
+       "other_site",
+       "offline",
+       "not_stated"
+      ],
+      "title": "Location Kind",
+      "type": "string"
+     },
+     "service_id": {
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "title": "Service Id",
+      "type": "string"
+     },
+     "size_bytes": {
+      "anyOf": [
+       {
+        "maximum": 9000000000000000.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Size Bytes"
+     },
+     "taken_at": {
+      "format": "date-time",
+      "title": "Taken At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "service_id",
+     "taken_at",
+     "label"
+    ],
+    "title": "BackupRecord",
+    "type": "object"
+   },
    "CategoryMappingIn": {
     "additionalProperties": false,
     "properties": {
@@ -3425,6 +3500,52 @@
      "threshold"
     ],
     "title": "RuleReplay",
+    "type": "object"
+   },
+   "SarifImport": {
+    "additionalProperties": false,
+    "description": "Text of one SARIF 2.1.0 file exported from a repository pipeline, and the name the operator gives the repository.",
+    "properties": {
+     "classification": {
+      "default": "imported",
+      "enum": [
+       "synthetic",
+       "imported"
+      ],
+      "title": "Classification",
+      "type": "string"
+     },
+     "commit_ref": {
+      "anyOf": [
+       {
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Commit Ref"
+     },
+     "content": {
+      "maxLength": 4000000,
+      "minLength": 1,
+      "title": "Content",
+      "type": "string"
+     },
+     "repository": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Repository",
+      "type": "string"
+     }
+    },
+    "required": [
+     "repository",
+     "content"
+    ],
+    "title": "SarifImport",
     "type": "object"
    },
    "ScenarioCreate": {
@@ -8550,6 +8671,66 @@
     ]
    }
   },
+  "/api/v1/backups/records": {
+   "post": {
+    "description": "Record a statement about a backup of one service. No backup is held, opened or checked.",
+    "operationId": "backup_record_api_v1_backups_records_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BackupRecord"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Backup Record",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/backups/services": {
+   "get": {
+    "description": "Per business service: the newest backup record against the recovery point objective, the newest restore test, and\nthe last check of that test's evidence copy.",
+    "operationId": "backup_services_api_v1_backups_services_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Backup Services",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
   "/api/v1/capabilities": {
    "get": {
     "operationId": "capabilities_api_v1_capabilities_get",
@@ -8566,6 +8747,26 @@
     "summary": "Capabilities",
     "tags": [
      "intelligence"
+    ]
+   }
+  },
+  "/api/v1/code-scans": {
+   "get": {
+    "description": "Per repository and tool: what the newest imported file reports, and how it differs from the import before it.",
+    "operationId": "code_scans_api_v1_code_scans_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Code Scans",
+    "tags": [
+     "inventory and telemetry"
     ]
    }
   },
@@ -10722,6 +10923,46 @@
      }
     },
     "summary": "Post Events",
+    "tags": [
+     "inventory and telemetry"
+    ]
+   }
+  },
+  "/api/v1/imports/sarif": {
+   "post": {
+    "description": "Store the results an operator's SARIF file reports. Only rule, level, file and line are read; no message or code.",
+    "operationId": "post_sarif_api_v1_imports_sarif_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SarifImport"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Sarif",
     "tags": [
      "inventory and telemetry"
     ]

@@ -617,15 +617,29 @@
    "phase": "P2",
    "domain": "Application security",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "operator-supplied SARIF 2.1.0 file",
+    "repository name"
+   ],
+   "outputs": [
+    "stored results per import",
+    "newest import per repository and tool",
+    "comparison with the import before"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Import SARIF from approved repository pipeline",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_codescan_backups.py"
+   ],
+   "implementation": [
+    "packages/connectors/sarif.py",
+    "packages/risk/codescan.py",
+    "apps/api/routes/inventory.py",
+    "migrations/versions/0054_code_scans_backup_records.py"
+   ],
+   "limitations": "Reads a SARIF 2.1.0 file an operator uploads: rule, level, file, line and whether the file suppresses the result. No message, snippet or code is read or stored; every result is counted as stored, skipped or rejected, and a file above 20,000 results is refused. The platform runs no analyser, connects to no repository or pipeline, and has no way to confirm the file came from one (only the bundled synthetic file has been imported in tests). A result is the tool's claim; results are matched across imports by rule, file and line, so moved code shows as gone and new. No link to assets, findings, risk scores or alerts, and no triage state."
   },
   {
    "id": "032",
@@ -1530,15 +1544,31 @@
    "phase": "P3",
    "domain": "Resilience and recovery",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R1",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "backup records",
+    "service RPO",
+    "restore-test exercises",
+    "evidence custody checks"
+   ],
+   "outputs": [
+    "newest backup record against the objective",
+    "restore test and state of its evidence copy per service"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Verify backup metadata and restore test evidence",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_codescan_backups.py"
+   ],
+   "implementation": [
+    "packages/risk/backups.py",
+    "packages/risk/continuity.py",
+    "packages/core/custody.py",
+    "apps/api/routes/operations.py",
+    "migrations/versions/0054_code_scans_backup_records.py"
+   ],
+   "limitations": "A backup record is one person's append-only statement (time, label, optional digest, size, encryption, kind of location). Per service the newest record is set against the stated recovery point objective, next to the newest restore-test exercise and the last digest check of that exercise's evidence copy. No backup is held, opened or restored, no backup system is connected, a digest is declared and never verified, immutability and access to backups are not examined, and the evidence check concerns the evidence file held here, not the backup."
   },
   {
    "id": "079",

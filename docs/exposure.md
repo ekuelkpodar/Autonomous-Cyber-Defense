@@ -104,3 +104,23 @@ states. The record keeps the objectives stated on that day, so a later change is
 
 "met" means the recorded figure was within the objective stated at the time. It is one person's record of one exercise; nothing is
 run, measured or scheduled by the platform.
+
+## Imported static-analysis results (capability 031)
+
+`POST /imports/sarif` (`packages/connectors/sarif.py`, `packages/risk/codescan.py`) stores what an operator's SARIF 2.1.0 file
+reports for a repository the operator names. Only rule, level, file, line and the file's own suppression flag are read: no message,
+snippet or code. Every result is counted as stored, skipped (with the reason) or rejected (with the reason); a file above 20,000
+results is refused. The same file sent again is the same import. `GET /code-scans` shows, per repository and tool, the newest
+import and its difference from the one before, matched by rule, file and line (moved code shows as one gone and one new).
+
+The platform runs no analyser and reads no repository. A result is the tool's claim. The bundled file
+`fixtures/synthetic/sarif/demo_scan.sarif` is synthetic: invented tool, rules and paths.
+
+## Backup records and restore tests (capability 078)
+
+`POST /backups/records` stores one person's statement about a backup of a business service (table `backup_records`, append-only).
+`GET /backups/services` (`packages/risk/backups.py`) sets, per service, the newest record against the stated recovery point
+objective, next to the newest restore-test exercise and the last digest check of the evidence that exercise names.
+
+No backup is held, opened or restored here, and no backup system is connected. A digest in a record is declared, never verified;
+"copy matches" concerns the evidence file held here, not the backup.
