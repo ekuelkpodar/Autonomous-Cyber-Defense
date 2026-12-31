@@ -86,8 +86,40 @@ export function Assets(_: P) {
 export function Findings(_: P) {
   const [f, setF] = useSession("findings", { status: "", cursor: "" });
   const q = useFetch(`/findings${qs(f)}`);
+  const by = useFetch("/exposure/services");
+  const patch = useFetch("/patch-reviews");
+  const act = useAction();
+  const canPlan = ["analyst", "tenant_admin"].includes(_.me.user.role);
+  const draft = (key: string) => act.run(async () => { const r = await api("/patch-reviews/drafts", { method: "POST", body: { key } }); window.location.hash = `#/plans/${r.plan.id}`; });
+  const cell = (d: any) => <>{d.open} open{d.kev_listed_open > 0 && <> · <span className="tag s-high">{d.kev_listed_open} KEV flag</span></>}{d.candidate > 0 && <span className="muted"> · {d.candidate} candidate</span>}</>;
   return (
     <Page title="Exposure queue" sub="Inventory components matched to advisories. Candidate matches are unverified and need review.">
+      {by.data && <div className="card" data-testid="exposure-by-service">
+        <h3>By service</h3>
+        {by.data.complete !== true ? <p role="status">Not summarised: {by.data.reason}</p>
+          : by.data.services.length === 0 ? <p className="state">No business service is declared in the inventory, so there is nothing to sum up by service.</p>
+          : <Table caption="Open findings per business service" rows={by.data.services.map((s: any) => ({ ...s, id: s.service.id }))} cols={[
+            { h: "Service", r: (s: any) => <>{s.service.name}{s.service.criticality != null && <span className="muted"> · criticality {s.service.criticality}</span>}</> },
+            { h: "On its own assets", r: (s: any) => <>{cell(s.direct)}<br /><span className="muted">{s.assets.direct} assets{s.direct.internet_exposed_assets_with_open > 0 && `, ${s.direct.internet_exposed_assets_with_open} internet-exposed with an open finding`}</span></> },
+            { h: "Through declared dependencies", r: (s: any) => <>{cell(s.through_dependencies)}<br /><span className="muted">{s.assets.through_dependencies} assets</span></> },
+            { h: "Highest score", r: (s: any) => s.direct.highest_score ? <>{num(s.direct.highest_score.value)} <code>{s.direct.highest_score.vulnerability}</code></> : <span className="muted">no score</span> }]} />}
+        {by.data.complete === true && by.data.not_in_any_service.assets > 0 && <p className="small">{by.data.not_in_any_service.assets} assets belong to no declared service; their {by.data.not_in_any_service.open_findings ?? "many"} open findings are in no row above.</p>}
+        <p className="muted small">{by.data.caution} Sorted for reading (known-exploited first), not ranked by risk. The score is a heuristic, not a probability.</p>
+      </div>}
+      {patch.data && <div className="card" data-testid="patch-review-queue">
+        <h3>Patch review queue</h3>
+        {patch.data.complete !== true ? <p role="status">No queue: {patch.data.reason}</p>
+          : patch.data.items.length === 0 ? <p className="state">No open finding, so nothing to review for patching.</p>
+          : <Table caption="Software with open findings" rows={patch.data.items.map((i: any) => ({ ...i, id: i.key }))} cols={[
+            { h: "Software", r: (i: any) => <>{i.software}{i.purl && <><br /><code className="small">{i.purl}</code></>}</> },
+            { h: "Vulnerabilities", r: (i: any) => <>{i.vulnerabilities.listed.slice(0, 3).map((v: any) => <span key={v.id}><code>{v.id}</code>{v.kev_listed && <> <span className="tag s-high">KEV flag</span></>} </span>)}{i.vulnerabilities.total > 3 && <span className="muted">and {i.vulnerabilities.total - 3} more</span>}</> },
+            { h: "Assets", r: (i: any) => <>{i.assets.total}{i.assets.internet_exposed > 0 && <span className="muted"> · {i.assets.internet_exposed} internet-exposed</span>}<br /><span className="muted">{i.services_on_these_assets.listed.slice(0, 3).join(", ") || "no declared service"}</span></> },
+            { h: "Highest score", r: (i: any) => i.highest_score == null ? <span className="muted">no score</span> : num(i.highest_score) },
+            { h: "Review", r: (i: any) => i.reviews_already_open.length > 0 ? <a href={`#/plans/${i.reviews_already_open[0].plan_id}`}>open plan ({String(i.reviews_already_open[0].state).toLowerCase().replace(/_/g, " ")})</a>
+              : canPlan ? <button disabled={act.busy} onClick={() => draft(i.key)}>Draft review plan</button> : <span className="muted">none drafted</span> }]} />}
+        {act.status}
+        <p className="muted small">{patch.data.caution}</p>
+      </div>}
       <div className="filters"><label>Status<select value={f.status} onChange={(e) => setF({ status: e.target.value, cursor: "" })}>
         <option value="">All</option><option value="open">Open (confirmed match)</option><option value="candidate">Candidate (needs review)</option><option value="resolved">Resolved</option><option value="false_positive">False positive</option></select></label></div>
       <Async paged q={q} empty="No findings. Findings appear when imported software components match an advisory with declared affected versions.">{(d) => (

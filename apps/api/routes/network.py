@@ -3,8 +3,25 @@ from fastapi import APIRouter, Depends, Query
 
 from apps.api.deps import ApiError, Ctx, get_ctx
 from packages.network_science import metrics, snapshot
+from packages.risk import exposure
 
 router = APIRouter(tags=["network"])
+
+
+def too_large(e: snapshot.SnapshotTooLarge) -> ApiError:
+    return ApiError(413, "network_too_large",
+                    f"This tenant's dependency network has more than {e.limit} {e.what}, which is over the limit for a "
+                    "request. Nothing was computed.", {"what": e.what, "limit": e.limit})
+
+
+@router.get("/exposure/services")
+def exposure_by_service(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Open findings per business service, on the assets it declares and on those it rests on through declared dependencies."""
+    ctx.require("tenant.read")
+    try:
+        return exposure.service_exposure(ctx.conn)
+    except snapshot.SnapshotTooLarge as e:
+        raise too_large(e) from e
 
 
 @router.get("/network/measures")

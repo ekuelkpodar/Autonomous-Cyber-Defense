@@ -2462,6 +2462,21 @@
     "title": "OutageSimulationCreate",
     "type": "object"
    },
+   "PatchReviewDraft": {
+    "additionalProperties": false,
+    "properties": {
+     "key": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Key",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key"
+    ],
+    "title": "PatchReviewDraft",
+    "type": "object"
+   },
    "PlanCreate": {
     "additionalProperties": false,
     "properties": {
@@ -9601,6 +9616,26 @@
     ]
    }
   },
+  "/api/v1/exposure/services": {
+   "get": {
+    "description": "Open findings per business service, on the assets it declares and on those it rests on through declared dependencies.",
+    "operationId": "exposure_by_service_api_v1_exposure_services_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Exposure By Service",
+    "tags": [
+     "network"
+    ]
+   }
+  },
   "/api/v1/findings": {
    "get": {
     "operationId": "list_findings_api_v1_findings_get",
@@ -10599,6 +10634,47 @@
     ]
    }
   },
+  "/api/v1/incidents/{incident_id}/impact": {
+   "get": {
+    "description": "The services that could be affected, from the assets the incident's alerts name and the declared dependencies.\nDerived on each read and never stored.",
+    "operationId": "incident_impact_api_v1_incidents__incident_id__impact_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "incident_id",
+      "required": true,
+      "schema": {
+       "title": "Incident Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Incident Impact",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
   "/api/v1/machine-credentials": {
    "get": {
     "description": "Registered public keys with their state. A public key is not a secret; the list holds its digest only.",
@@ -10965,6 +11041,66 @@
     "summary": "Overview",
     "tags": [
      "intelligence"
+    ]
+   }
+  },
+  "/api/v1/patch-reviews": {
+   "get": {
+    "description": "Open findings grouped by the software they are on, in a stated order. Derived on each read.",
+    "operationId": "patch_review_queue_api_v1_patch_reviews_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Patch Review Queue",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/patch-reviews/drafts": {
+   "post": {
+    "description": "Draft the internal review plan for one item of the queue. An ordinary plan: policy, simulation and a second\nperson's review follow as for any other, and nothing is patched.",
+    "operationId": "draft_patch_review_api_v1_patch_reviews_drafts_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PatchReviewDraft"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Draft Patch Review",
+    "tags": [
+     "operations"
     ]
    }
   },

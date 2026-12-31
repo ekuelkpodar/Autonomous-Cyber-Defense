@@ -28,7 +28,9 @@ from packages.domain.contracts import (
     PlanReview,
     QuestionIn,
 )
+from packages.network_science import snapshot
 from packages.policy.registry import ACTIONS, REGISTRY_VERSION
+from packages.risk import exposure, patching
 from packages.workflows import plans as wf
 
 router = APIRouter(tags=["operations"])
@@ -133,6 +135,19 @@ def get_incident(incident_id: str, ctx: Ctx = Depends(get_ctx, scope="function")
     ctx.require("tenant.read")
     get_or_404(ctx.conn, "incidents", incident_id, "Incident")
     return cases.incident_detail(ctx.conn, incident_id)
+
+
+@router.get("/incidents/{incident_id}/impact")
+def incident_impact(incident_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """The services that could be affected, from the assets the incident's alerts name and the declared dependencies.
+    Derived on each read and never stored."""
+    ctx.require("tenant.read")
+    incident = get_or_404(ctx.conn, "incidents", incident_id, "Incident")
+    try:
+        return exposure.incident_reach(ctx.conn, incident)
+    except snapshot.SnapshotTooLarge as e:
+        raise ApiError(413, "network_too_large", f"This tenant's dependency network has more than {e.limit} {e.what}. Nothing was computed.",
+                       {"what": e.what, "limit": e.limit}) from e
 
 
 class IncidentPatch(BaseModel):
@@ -302,6 +317,32 @@ def create_plan(body: PlanCreate, ctx: Ctx = Depends(get_ctx, scope="function"))
     ctx.require("plan.write")
     plan, created = wf.create_plan(ctx.conn, ctx.tenant_id, ctx.user_id, ctx.role, body)
     return JSONResponse(plain(plan), status_code=201 if created else 200)
+
+
+class PatchReviewDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+@router.get("/patch-reviews")
+def patch_review_queue(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Open findings grouped by the software they are on, in a stated order. Derived on each read."""
+    ctx.require("tenant.read")
+    return patching.queue(ctx.conn)
+
+
+@router.post("/patch-reviews/drafts")
+def draft_patch_review(body: PatchReviewDraft, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Draft the internal review plan for one item of the queue. An ordinary plan: policy, simulation and a second
+    person's review follow as for any other, and nothing is patched."""
+    ctx.require("plan.write")
+    try:
+        plan, created, item = patching.draft(ctx.conn, ctx.tenant_id, ctx.user_id, ctx.role, body.key)
+    except patching.NotInQueue:
+        raise ApiError(404, "not_found", "No item with this key is in the patch review queue now.") from None
+    return JSONResponse({"plan": plain(plan), "created": created, "drafted_from": {"key": item["key"], "software": item["software"]},
+                         "assets_not_named_in_this_plan": item["assets"]["total"] - len(item["assets"]["listed"])},
+                        status_code=201 if created else 200)
 
 
 @router.get("/plans/{plan_id}")

@@ -112,6 +112,15 @@ try {
   assert.equal(await stat("Active alerts"), "3");
   await shot("03-overview");
 
+  step("exposure is summed per service, with its limits stated");
+  await nav("Exposure queue");
+  const byService = page.getByTestId("exposure-by-service");
+  await byService.getByRole("table", { name: "Open findings per business service" }).getByText("Customer Portal (synthetic)").waitFor();
+  await byService.getByText(/not ranked by risk/).waitFor();
+  const patchQueue = page.getByTestId("patch-review-queue");
+  await patchQueue.getByRole("table", { name: "Software with open findings" }).getByText("FIXTURE-ADV-0001").waitFor();
+  await patchQueue.getByText(/it patches nothing/).waitFor();
+
   step("graph shows asset -> finding -> vulnerability -> service");
   await nav("Graph explorer");
   await page.getByLabel("Start node").selectOption({ label: "Demo web server 01" });
@@ -136,6 +145,10 @@ try {
   await page.getByRole("heading", { name: "E2E synthetic investigation" }).waitFor();
   assert.equal(await page.locator(".timeline li").count(), 7 + 3 + 1);
   await page.getByText("fixture://auth/001").waitFor();
+  // What the incident could reach, from declared dependencies, with what is not known said next to it.
+  const reach = page.getByTestId("incident-reach");
+  await reach.getByRole("table").getByText("Customer Portal (synthetic)").waitFor();
+  await reach.getByText(/Not known: whether any named asset was compromised/).waitFor();
 
   step("mock evidence-backed summary");
   await page.getByRole("button", { name: "Run evidence-backed summary" }).click();

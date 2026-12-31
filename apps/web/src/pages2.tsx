@@ -337,6 +337,7 @@ const NEXT: Record<string, string[]> = { open: ["investigating", "closed"], inve
 function IncidentDetail({ me, id }: { me: Me; id: string }) {
   const q = useFetch(`/incidents/${id}`);
   const resp = useFetch(`/incidents/${id}/ai-response`);
+  const reach = useFetch(`/incidents/${id}/impact`);
   const [code, setCode] = useState("");
   const [run, setRun] = useState<any>(null);
   const act = useAction();
@@ -379,6 +380,23 @@ function IncidentDetail({ me, id }: { me: Me; id: string }) {
                   {Object.entries(resp.data.dispositions).map(([k, v]) => <option key={k} value={k}>{String(v)}</option>)}</select></label></p>}
             {i.disposition_code && <p>Closed as: {resp.data.dispositions[i.disposition_code]}</p>}
             <p className="muted small">{resp.data.note}</p>
+          </div>}
+          {reach.data && <div className="card" data-testid="incident-reach">
+            <h3>Services that could be affected</h3>
+            {reach.data.complete !== true ? <p role="status">Not worked out: {reach.data.reason}</p>
+              : reach.data.uncertainty.alerts === 0 ? <p className="state">No alert is attached to this incident, so there is no asset to start from. That is not a finding that nothing is affected.</p>
+              : reach.data.services.length === 0 ? <p className="state">No declared service rests on the assets this incident's alerts name. Dependencies nobody declared are not known here.</p>
+              : <Table caption="Services that declare they rest on an asset named by this incident's alerts" rows={reach.data.services.map((s: any) => ({ ...s, id: s.service.id }))} cols={[
+                { h: "Service", r: (s: any) => <>{s.service.name}{s.service.criticality != null && <span className="muted"> · criticality {s.service.criticality}</span>}</> },
+                { h: "Rests on", r: (s: any) => <>{s.rests_on.join(", ")}<br /><span className="muted">{s.fewest_steps === 1 ? "directly" : `${s.fewest_steps} declared steps away`}</span></> },
+                { h: "Declared fallback", r: (s: any) => s.without_declared_fallback ? "None on at least one path" : "On every path" },
+                { h: "Stated objectives", r: (s: any) => s.stated_objectives.rto_minutes == null && s.stated_objectives.rpo_minutes == null ? <span className="muted">none stated</span>
+                  : `RTO ${s.stated_objectives.rto_minutes ?? "—"} min, RPO ${s.stated_objectives.rpo_minutes ?? "—"} min` }]} />}
+            {reach.data.complete === true && reach.data.uncertainty.alerts > 0 && <ul className="small" aria-label="What this does not show">
+              {reach.data.uncertainty.alerts_naming_no_asset > 0 && <li>{reach.data.uncertainty.alerts_naming_no_asset} alerts name no asset and add nothing here.</li>}
+              {reach.data.uncertainty.named_assets_no_service_declares.length > 0 && <li>No service declares: {reach.data.uncertainty.named_assets_no_service_declares.join(", ")}.</li>}
+              <li>Not known: {reach.data.uncertainty.not_known.join("; ")}.</li></ul>}
+            <p className="muted small">{reach.data.caution}</p>
           </div>}
           {run && <AgentResult run={run} />}
           <div className="split even">

@@ -1,0 +1,58 @@
+# Exposure per service, the patch review queue and the reach of an incident
+
+Three views, all derived on each read from PostgreSQL on the tenant connection and never stored
+(`packages/risk/exposure.py`). They use the same declared dependency network as the structural measures.
+
+## Exposure per service (capability 038)
+
+`GET /api/v1/exposure/services`, shown on the console's Exposure queue page under "By service".
+
+For each business service: the open findings on the assets it declares as supporting it, and, apart from those, the open
+findings on assets it rests on through declared dependencies. Each side gives open findings, candidates, known-exploited
+(KEV-listed) open findings, assets with an open finding, internet-exposed assets with an open finding, and the highest
+latest heuristic score.
+
+What it is not:
+
+- A candidate (the version could not be compared with the affected range) is never counted as exposure. It is listed
+  so that it is not lost.
+- An open finding says a version is in an affected range. It does not say the asset can be reached or was used.
+- A dependency is what the inventory declares; none is observed.
+- The order is a sort for reading (known-exploited first), not a ranking of risk. The score is a heuristic, not a
+  probability.
+- Assets no service declares are in no row; they and their open findings are counted in `not_in_any_service`.
+- Above 20,000 open or candidate findings nothing is summarised (`complete: null` with the reason), because a part
+  would give every service a number that looks complete.
+
+## Patch review queue (capability 037)
+
+`GET /api/v1/patch-reviews`, shown on the Exposure queue page as "Patch review queue".
+
+Open findings grouped by the software and version they are on, across assets: the vulnerabilities (known-exploited
+ones first), the assets (internet-exposed ones first), the services declared on those assets, the highest latest
+heuristic score, and any review plan already open for them. The order is known-exploited first, then the score, then
+the number of assets. It is a sort for reading, not a schedule.
+
+`POST /api/v1/patch-reviews/drafts` with an item's `key` drafts a plan of the registered internal action type
+`open_patch_review` for the person who asks (permission `plan.write`). It is an ordinary plan: the policy engine checks
+it, it is simulated, and a second person reviews it. The same item drafts the same plan again; a changed item drafts a
+new one. A plan names at most 50 assets and the answer says how many it leaves out.
+
+What it is not: nothing is patched, no ticket is opened in another system, no fixed version is looked up, and no
+deadline is set. The KEV catalog's due date is shown as the catalog's own field, never as this tenant's deadline. No
+job drafts a review by itself.
+
+## What an incident could reach (capability 074)
+
+`GET /api/v1/incidents/{id}/impact`, shown on the incident page as "Services that could be affected".
+
+Starts from the assets named by the alerts attached to the incident and lists every service that declares, directly or
+through other services, that it rests on one of them: the fewest declared steps, whether a declared fallback exists on
+every path, and the recovery objectives the service states.
+
+The answer carries its own uncertainty section: alerts that name no asset, named assets no service declares, services
+without stated objectives, and what is not known at all (whether an asset was compromised, whether a declared
+dependency carries traffic, dependencies nobody declared, what data was read or changed, any cost). It is not a breach
+determination, and with no alert attached it says there is nothing to start from rather than "nothing affected".
+
+Every view reads at most a stated number of rows. None feeds a score or an alert; the only plan is the one a person drafts from the queue.

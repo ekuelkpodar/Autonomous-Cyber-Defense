@@ -38,6 +38,10 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
   Importers get damaged copies of the bundled documents (`tests/test_document_properties.py`, `make hunt-documents`); none failed.
   Reference readers likewise (`tests/test_feed_properties.py`, `make hunt-feeds`); several stopped a load on one malformed record, fixed
   (parser versions `feeds-1.2`, `osv-1.1`, `framework-atlas-1.1`). A changed anchor file is never a pass (`tests/test_anchor_properties.py`).
+- Capability areas (user request of 2026-12-31, "more of the 77 planned"): 27 of 100 are fixture-only. Added 037 patch review queue,
+  038 exposure per service, 074 reach of an incident (`packages/risk/exposure.py`, `patching.py`, `docs/exposure.md`), and 077 recorded
+  against the existing restore drill. The AI subcapabilities stay tracked apart; areas 044, 051, 054, 055 were not relabelled from them.
+  Rebuild the console (`make web-build`) before `make test-e2e` after a console change: the script reuses an existing build.
 - Also done: more of T6.3: a third local containment, `block_agent_tool` (one tool for one agent; migration 0050;
   policy `ai-authz-2026.12.7`, autonomy `ai-autonomy-2026.12.2`, decision AD-11), with its own what-if kind
   `agent_tool_unavailable` (model `ai-whatif-1.2`). A fourth, `route_to_manual_review` (what would be allowed for one agent

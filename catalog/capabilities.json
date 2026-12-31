@@ -720,15 +720,28 @@
    "phase": "P2",
    "domain": "Vulnerability and exposure management",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "open findings",
+    "software components",
+    "action plans"
+   ],
+   "outputs": [
+    "patch review queue in a stated order",
+    "drafted internal review plan"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Generate prioritized patch review tickets in simulation",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_patching.py"
+   ],
+   "implementation": [
+    "packages/risk/patching.py",
+    "apps/api/routes/operations.py",
+    "packages/workflows/plans.py"
+   ],
+   "limitations": "Groups open findings by software and version across assets and sorts them (known-exploited first, then the heuristic score, then number of assets): a sort for reading, not a schedule. A draft is an ordinary plan of the internal type open_patch_review, made when a person asks, then simulated and reviewed by a second person like any plan; it records a task inside the platform. Nothing is patched, no ticket is opened in any external system, no patch or fixed version is looked up, no maintenance window or deadline is set (the KEV catalog's due date is shown as the catalog's field only). A plan names at most 50 assets. Tested on a synthetic tenant only."
   },
   {
    "id": "038",
@@ -736,15 +749,26 @@
    "phase": "P2",
    "domain": "Vulnerability and exposure management",
    "owner": "unassigned",
-   "status": "planned",
-   "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "status": "fixture-only",
+   "policy_class": "R1",
+   "inputs": [
+    "findings",
+    "declared service dependencies"
+   ],
+   "outputs": [
+    "open findings per business service",
+    "direct and through dependencies"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Summarize verified findings per service",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_exposure.py"
+   ],
+   "implementation": [
+    "packages/risk/exposure.py",
+    "apps/api/routes/network.py"
+   ],
+   "limitations": "A sum of version matches over declared dependencies, derived on each read: it says a version is in an affected range on an asset a service declares it rests on, not that the asset can be reached or was used. Candidates (version could not be compared) are listed apart and never counted. Assets no service declares are counted in one separate figure. Above 20,000 open or candidate findings nothing is summarised. No exposure score, no trend, no external attack-surface data, no validation that a finding is exploitable. Tested on a synthetic tenant only."
   },
   {
    "id": "039",
@@ -1373,15 +1397,26 @@
    "phase": "P2",
    "domain": "Incident response and forensics",
    "owner": "unassigned",
-   "status": "planned",
-   "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "status": "fixture-only",
+   "policy_class": "R1",
+   "inputs": [
+    "incident alerts",
+    "declared service dependencies"
+   ],
+   "outputs": [
+    "services that could be affected",
+    "stated uncertainty"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Affected services and uncertainty report",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_exposure.py"
+   ],
+   "implementation": [
+    "packages/risk/exposure.py",
+    "apps/api/routes/operations.py"
+   ],
+   "limitations": "Lists the services that declare, directly or through others, that they rest on an asset named by one of the incident's alerts, with the fewest declared steps, whether a declared fallback exists on every path, and the service's stated RTO and RPO. Derived on each read and never stored. It does not know whether an asset was compromised, whether a declared dependency carries traffic, or any dependency nobody declared, and it estimates no data volume, record count, notification duty or cost; the answer says so. Not a breach determination. Tested on a synthetic tenant only."
   },
   {
    "id": "075",
@@ -1430,15 +1465,26 @@
    "phase": "P3",
    "domain": "Resilience and recovery",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R1",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "PostgreSQL dump of the platform's own database"
+   ],
+   "outputs": [
+    "restore into a scratch database with row counts",
+    "audit chains",
+    "tenant isolation and graph comparison checked"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Restore drill using synthetic environment",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "T18",
+    "tests/test_risk_graph.py"
+   ],
+   "implementation": [
+    "scripts/restore_drill.py"
+   ],
+   "limitations": "A drill of the platform's own database only, with synthetic tenants, run by an operator (make restore-drill) or the test; nothing is scheduled. It needs a role that may read every tenant's rows and the PostgreSQL client tools, and the test is skipped where they are missing. No recovery time is measured, no off-site copy, no restore of Neo4j other than a rebuild from PostgreSQL, and no recovery plan for anything outside the platform."
   },
   {
    "id": "078",
