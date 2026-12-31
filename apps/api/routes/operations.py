@@ -17,7 +17,7 @@ from packages.core.anchors import verify_anchors
 from packages.core.audit import audit, flush, verify_chain
 from packages.core.db import execute, jdump, one, plain, rows
 from packages.core.outbox import enqueue_for_assets, enqueue_projection
-from packages.detection import attack
+from packages.detection import attack, crossref
 from packages.domain.contracts import (
     AgentRunCreate,
     AlertPatch,
@@ -61,6 +61,14 @@ def list_alerts(ctx: Ctx = Depends(get_ctx, scope="function"), limit: int = 50, 
                     {"s": status, "sev": severity, "r": rule_id}, limit, cursor, alias="al", page_of="alerts",
                     page_where="(CAST(:s AS text) IS NULL OR status = :s) AND (CAST(:sev AS text) IS NULL OR severity = :sev) "
                                "AND (CAST(:r AS text) IS NULL OR rule_id = :r)")
+
+
+@router.get("/alerts/cross-source")
+def alerts_cross_source(hours: int = Query(crossref.DEFAULT_HOURS, ge=1, le=crossref.MAX_HOURS), ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Open alerts on one asset that rest on records from different origins, side by side with their evidence. Derived on
+    each read; nothing is written and no group is an incident."""
+    ctx.require("tenant.read")
+    return crossref.groups(ctx.conn, hours)
 
 
 @router.get("/alerts/{alert_id}")

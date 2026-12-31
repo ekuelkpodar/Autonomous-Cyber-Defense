@@ -7895,6 +7895,50 @@
     ]
    }
   },
+  "/api/v1/alerts/cross-source": {
+   "get": {
+    "description": "Open alerts on one asset that rest on records from different origins, side by side with their evidence. Derived on\neach read; nothing is written and no group is an incident.",
+    "operationId": "alerts_cross_source_api_v1_alerts_cross_source_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "hours",
+      "required": false,
+      "schema": {
+       "default": 24,
+       "maximum": 168,
+       "minimum": 1,
+       "title": "Hours",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Alerts Cross Source",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
   "/api/v1/alerts/{alert_id}": {
    "get": {
     "operationId": "get_alert_api_v1_alerts__alert_id__get",
@@ -10133,6 +10177,26 @@
     "summary": "Ready",
     "tags": [
      "intelligence"
+    ]
+   }
+  },
+  "/api/v1/identities/non-human": {
+   "get": {
+    "description": "Service and agent identities, AI agents and machine credentials, each with the owner its record states.",
+    "operationId": "non_human_identities_api_v1_identities_non_human_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Non Human Identities",
+    "tags": [
+     "inventory and telemetry"
     ]
    }
   },

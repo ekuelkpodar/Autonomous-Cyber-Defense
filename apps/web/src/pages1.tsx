@@ -50,6 +50,8 @@ export function Assets(_: P) {
   const [sel, setSel] = useState<string | null>(null);
   const q = useFetch(`/assets${qs(f)}`);
   const detail = useFetch(sel ? `/assets/${sel}` : null);
+  const nh = useFetch("/identities/non-human");
+  const owner = (o: string | null) => o ?? <span className="tag s-medium">none stated</span>;
   return (
     <Page title="Assets" sub="Inventory imported for this tenant.">
       <div className="filters"><label>Search<input type="search" value={f.q} onChange={(e) => setF({ q: e.target.value, cursor: "" })} placeholder="name or external id" /></label>
@@ -79,6 +81,26 @@ export function Assets(_: P) {
           </>
         )}</Async></aside>}
       </div>
+      {nh.data && <div className="card" data-testid="non-human-identities">
+        <h3>Non-human identities</h3>
+        {nh.data.inventory_identities.complete !== true ? <p role="status">Not listed: {nh.data.inventory_identities.reason}</p>
+          : nh.data.inventory_identities.total === 0 ? <p className="state">The inventory holds no service or agent identity.</p>
+          : <><p className="small">{nh.data.inventory_identities.owner_stated} of {nh.data.inventory_identities.total} service and agent identities state an owner.</p>
+            <Table caption="Service and agent identities" rows={nh.data.inventory_identities.items} cols={[
+              { h: "Identity", r: (i: any) => <><code>{i.external_id}</code>{i.display_name && <><br /><span className="muted">{i.display_name}</span></>}</> },
+              { h: "Kind", r: (i: any) => i.kind }, { h: "Status", r: (i: any) => i.status },
+              { h: "Owner", r: (i: any) => owner(i.owner) },
+              { h: "Authorized assets", r: (i: any) => i.authorized_assets },
+              { h: "AI agents that name it", r: (i: any) => i.ai_agents.join(", ") || "—" }]} /></>}
+        {nh.data.ai_agents.complete === true && nh.data.ai_agents.total > 0 &&
+          <Table caption="AI agents and their stated owners" rows={nh.data.ai_agents.items} cols={[
+            { h: "AI agent", r: (a: any) => <>{a.name} <code>{a.external_id}</code></> }, { h: "Status", r: (a: any) => a.status },
+            { h: "Approval", r: (a: any) => a.approval_state }, { h: "Owner", r: (a: any) => owner(a.owner) }]} />}
+        {nh.data.ai_agents.complete !== true && <p role="status">AI agents not listed: {nh.data.ai_agents.reason}</p>}
+        <p className="small">Machine credentials registered here: {nh.data.machine_credentials.complete === true
+          ? `${nh.data.machine_credentials.total} (${nh.data.machine_credentials.active} not revoked)` : "not counted"}. <a href="#/ai">AI activity</a> lists them.</p>
+        <p className="muted small">{nh.data.caution}</p>
+      </div>}
     </Page>
   );
 }

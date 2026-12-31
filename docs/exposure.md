@@ -56,3 +56,27 @@ dependency carries traffic, dependencies nobody declared, what data was read or 
 determination, and with no alert attached it says there is nothing to start from rather than "nothing affected".
 
 Every view reads at most a stated number of rows. None feeds a score or an alert; the only plan is the one a person drafts from the queue.
+
+## Alerts on one asset from different origins (capability 022)
+
+`GET /alerts/cross-source?hours=24` (`packages/detection/crossref.py`) puts open and acknowledged alerts side by side when they
+name the same asset and rest on records from at least two origins. An origin is the source of the events linked to an alert, or,
+for an alert linked to no event, what its rule reads (an inventory finding, for example). Each alert is shown with the reasons and
+evidence it was stored with.
+
+- The relation is inferred from the shared asset. Where two alerts of different origin both have a time window, the answer says
+  whether they lie within the asked number of hours; where they have none, it says there is nothing to compare.
+- Nothing is written: no alert, incident, label or score. A group is not an incident until a person opens one; an incident a
+  person opened from the alerts is named in the group.
+- Above 2,000 open or acknowledged alerts no group is formed (`complete: null` with the reason).
+- This is not an XDR product. No sensor is connected; origins are the files an operator imported.
+
+## Non-human identities and their owners (capability 044)
+
+`GET /identities/non-human` (`packages/risk/nonhuman.py`) lists, in one answer, service and agent identities from the imported
+inventory, AI agents from the AI inventory, and the machine credentials registered with this platform. An inventory identity may
+state an `owner` (migration 0052); each kind is shown with how many records state one and how many do not.
+
+- An owner is the tenant's statement in its own inventory. It is not checked against a directory, and nothing is discovered.
+- A machine credential has no owner field; the person who registered it is shown. No key material is in the answer.
+- A missing owner is counted. It raises no alert and feeds no score.

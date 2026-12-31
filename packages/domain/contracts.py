@@ -77,6 +77,7 @@ class IdentityIn(Strict):
     external_id: str = Field(min_length=1, max_length=200)
     principal_type: Literal["human", "service", "agent"]
     display_name: str | None = None
+    owner: str | None = Field(default=None, max_length=200)      # who answers for it, as the inventory states; not checked anywhere
     status: str = "active"
     roles: list[str] = []
     authorized_assets: list[str] = []

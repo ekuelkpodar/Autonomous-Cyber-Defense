@@ -121,6 +121,18 @@ try {
   await patchQueue.getByRole("table", { name: "Software with open findings" }).getByText("FIXTURE-ADV-0001").waitFor();
   await patchQueue.getByText(/it patches nothing/).waitFor();
 
+  step("non-human identities show the owner the inventory states, or that none is stated");
+  await nav("Assets");
+  const nonHuman = page.getByTestId("non-human-identities");
+  const portalIdentity = nonHuman.getByRole("table", { name: "Service and agent identities" }).getByRole("row").filter({ hasText: "id-svc-portal" });
+  await portalIdentity.getByText("none stated").waitFor();
+  await nonHuman.getByText(/0 of 1 service and agent identities state an owner/).waitFor();
+  await nonHuman.getByText(/not checked against a directory/).waitFor();
+
+  step("alerts from different origins on one asset are grouped only as an inferred relation");
+  await nav("Alert triage");
+  await page.getByTestId("alerts-cross-source").getByText(/inferred relation, not an observed one/).waitFor();
+
   step("graph shows asset -> finding -> vulnerability -> service");
   await nav("Graph explorer");
   await page.getByLabel("Start node").selectOption({ label: "Demo web server 01" });

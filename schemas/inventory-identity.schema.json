@@ -27,6 +27,19 @@
    "title": "External Id",
    "type": "string"
   },
+  "owner": {
+   "anyOf": [
+    {
+     "maxLength": 200,
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ],
+   "default": null,
+   "title": "Owner"
+  },
   "principal_type": {
    "enum": [
     "human",

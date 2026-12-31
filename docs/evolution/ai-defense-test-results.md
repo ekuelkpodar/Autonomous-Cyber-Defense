@@ -4,6 +4,7 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
+| 2026-12-31 | Two more capability areas: alerts on one asset from different origins (022), non-human identities with stated owners (044, migration 0052) | 616 passed, 0 failed | 160 passed (456 deselected) | passed | `tests/test_nonhuman_crossref.py` |
 | 2026-12-31 | Three planned capability areas built: exposure per service (038), what an incident could reach (074), patch review queue with a drafted internal review plan (037); disaster recovery (077) recorded against the existing restore drill | 612 passed, 0 failed | 160 passed (452 deselected) | passed | `tests/test_exposure.py`, `tests/test_patching.py` |
 | 2026-12-31 | Generated changes to an anchor file: never an error, never a pass for a changed file (no defect found) | 606 passed, 0 failed | 160 passed (446 deselected) | not rerun (no console change; passed at the commit before) | `tests/test_anchor_properties.py` |
 | 2026-12-31 | Generated damage to operator documents over 20 importers (no defect found in 1,200 fixed and 16,000 random cases) and to reference files over 7 readers (defects found and fixed: a malformed record stopped a whole load in the OSV, ATT&CK, KEV, NVD and framework readers) | 604 passed, 0 failed | 158 passed (446 deselected) | passed | `tests/test_document_properties.py`, `tests/test_feed_properties.py` |

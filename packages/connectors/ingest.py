@@ -291,13 +291,13 @@ def import_inventory(conn: Connection, tenant_id: str, actor_id: str | None, bun
             bad("identity", "unknown asset reference in authorized_assets", raw)
     for part in _parts(people):
         execute_many(conn, """INSERT INTO identities (tenant_id, external_id, principal_type, display_name,
-                       status, roles, provenance)
-                     VALUES (:t, :e, :pt, :dn, :st, CAST(:r AS jsonb), CAST(:p AS jsonb))
+                       status, roles, provenance, owner)
+                     VALUES (:t, :e, :pt, :dn, :st, CAST(:r AS jsonb), CAST(:p AS jsonb), :o)
                      ON CONFLICT (tenant_id, external_id) DO UPDATE SET principal_type = EXCLUDED.principal_type,
                        display_name = EXCLUDED.display_name, status = EXCLUDED.status, roles = EXCLUDED.roles,
-                       updated_at = now(), version = identities.version + 1""",
+                       owner = EXCLUDED.owner, updated_at = now(), version = identities.version + 1""",
                      [dict(t=tenant_id, e=i.external_id, pt=i.principal_type, dn=i.display_name, st=i.status,
-                           r=jdump(i.roles), p=prov) for i in part])
+                           r=jdump(i.roles), p=prov, o=(i.owner or "").strip() or None) for i in part])
         resolve("identities", (i.external_id for i in part))
         execute_many(conn, """INSERT INTO identity_assets (tenant_id, identity_id, asset_id, provenance)
                               VALUES (:t, :i, :a, CAST(:p AS jsonb)) ON CONFLICT DO NOTHING""",

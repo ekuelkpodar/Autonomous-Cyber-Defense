@@ -16,6 +16,7 @@ from packages.core.outbox import enqueue
 from packages.detection.alias_suggest import suggest_aliases
 from packages.detection.matching import normalize_alias_token
 from packages.domain.contracts import EventBatch, ProductAliasIn, TelemetryImport
+from packages.risk import nonhuman
 
 router = APIRouter(tags=["inventory and telemetry"])
 TELEMETRY_API_LINES = 5000   # one request yields at most one event batch
@@ -51,6 +52,13 @@ def list_services(ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("tenant.read")
     return {"items": rows(ctx.conn, "SELECT * FROM business_services ORDER BY name"),
             "dependencies": rows(ctx.conn, "SELECT service_id, depends_on_id, dependency_type, redundant, confidence FROM service_dependencies")}
+
+
+@router.get("/identities/non-human")
+def non_human_identities(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Service and agent identities, AI agents and machine credentials, each with the owner its record states."""
+    ctx.require("tenant.read")
+    return nonhuman.inventory(ctx.conn)
 
 
 @router.post("/imports/assets", status_code=201)

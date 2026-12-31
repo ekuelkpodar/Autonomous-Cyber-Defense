@@ -463,15 +463,25 @@
    "phase": "P2",
    "domain": "Endpoint security",
    "owner": "unassigned",
-   "status": "planned",
-   "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "status": "fixture-only",
+   "policy_class": "R1",
+   "inputs": [
+    "open and acknowledged alerts",
+    "sources of their linked events"
+   ],
+   "outputs": [
+    "alerts on one asset from different origins with their stored reasons and evidence"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Correlate cross-source alerts with explicit evidence",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_nonhuman_crossref.py"
+   ],
+   "implementation": [
+    "packages/detection/crossref.py",
+    "apps/api/routes/operations.py"
+   ],
+   "limitations": "Puts alerts side by side when they name the same asset and rest on records from at least two origins (event sources, or what a rule reads when no event is linked), each with the reasons and evidence it was stored with. The relation is inferred from the shared asset and, where both alerts have a time window, their distance in time; it is derived on each read, writes nothing, opens no incident and is never called one activity. Not an XDR product: no endpoint, network or identity sensor is connected, sources are the operator-imported files, there is no identity or process correlation, and above 2,000 open alerts no group is formed."
   },
   {
    "id": "023",
@@ -870,15 +880,29 @@
    "phase": "P3",
    "domain": "Identity security",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R1",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "inventory identities with stated owner",
+    "AI agents",
+    "machine credentials"
+   ],
+   "outputs": [
+    "inventory of service and agent identities with ownership",
+    "count without a stated owner"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Inventory agent/service identities and ownership",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_nonhuman_crossref.py"
+   ],
+   "implementation": [
+    "packages/risk/nonhuman.py",
+    "apps/api/routes/inventory.py",
+    "packages/connectors/ingest.py",
+    "migrations/versions/0052_identity_owner.py"
+   ],
+   "limitations": "One read-only list of service and agent identities from the imported inventory, AI agents from the AI inventory and machine credentials registered here, each with the owner its record states (a credential shows who registered it). An owner is the tenant's statement: it is not checked against a directory, no identity provider or secrets store is connected, nothing is discovered, no key age, rotation or last use is known, and a missing owner is counted, not alerted on or scored."
   },
   {
    "id": "045",

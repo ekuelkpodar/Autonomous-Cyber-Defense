@@ -14,6 +14,7 @@ export function Alerts({ me }: P) {
   const [proposalsKey, setProposalsKey] = useState(0);
   const q = useFetch(`/alerts${qs(f)}`);
   const detail = useFetch(sel ? `/alerts/${sel}` : null);
+  const cross = useFetch("/alerts/cross-source");
   const quality = useFetch("/detection-rules/evaluation");
   const act = useAction();
   const triage = (a: any, body: object) => act.run(async () => { await api(`/alerts/${a.id}`, { method: "PATCH", body: { ...body, expected_version: a.version } }); q.reload(); detail.reload(); quality.reload(); return "Alert updated."; });
@@ -127,6 +128,19 @@ export function Alerts({ me }: P) {
       <DestinationRuleSettings can={me.user.role === "tenant_admin"} />
       <CandidateReplay can={isAnalyst(me)} />
       <RuleProposals me={me} key={proposalsKey} />
+      {cross.data && <div className="card" data-testid="alerts-cross-source">
+        <h3>Alerts on one asset from different origins</h3>
+        {cross.data.complete !== true ? <p role="status">No grouping: {cross.data.reason}</p>
+          : cross.data.groups.length === 0 ? <p className="state">No asset has open alerts that rest on records from more than one origin.</p>
+          : <Table caption="Assets with alerts from different origins" rows={cross.data.groups.map((g: any) => ({ ...g, id: g.asset.id }))} cols={[
+            { h: "Asset", r: (g: any) => <>{g.asset.name}<br /><code className="small">{g.asset.external_id}</code></> },
+            { h: "Origins", r: (g: any) => g.origins.join(", ") },
+            { h: "Alerts", r: (g: any) => <ul className="plain">{g.alerts.map((a: any) => <li key={a.id}>{a.title} <span className="muted">({a.severity}, {a.origins.join(", ")})</span></li>)}</ul> },
+            { h: "In time", r: (g: any) => g.time.different_origins_within_hours === null ? <span className="muted">no two time windows to compare</span>
+              : g.time.different_origins_within_hours ? `within ${cross.data.hours} hours of each other` : `more than ${cross.data.hours} hours apart` },
+            { h: "Incident", r: (g: any) => g.incidents.length ? g.incidents.map((i: string) => <a key={i} href={`#/incidents/${i}`}>{short(i)} </a>) : <span className="muted">none opened</span> }]} />}
+        <p className="muted small">{cross.data.caution}</p>
+      </div>}
     </Page>
   );
 }
