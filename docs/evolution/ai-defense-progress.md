@@ -37,7 +37,7 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
   Reads are generated too (`tests/test_read_properties.py`, `make hunt-reads`); one server error found and fixed.
   Importers get damaged copies of the bundled documents (`tests/test_document_properties.py`, `make hunt-documents`); none failed.
   Reference readers likewise (`tests/test_feed_properties.py`, `make hunt-feeds`); several stopped a load on one malformed record, fixed
-  (parser versions `feeds-1.2`, `osv-1.1`, `framework-atlas-1.1`).
+  (parser versions `feeds-1.2`, `osv-1.1`, `framework-atlas-1.1`). A changed anchor file is never a pass (`tests/test_anchor_properties.py`).
 - Also done: more of T6.3: a third local containment, `block_agent_tool` (one tool for one agent; migration 0050;
   policy `ai-authz-2026.12.7`, autonomy `ai-autonomy-2026.12.2`, decision AD-11), with its own what-if kind
   `agent_tool_unavailable` (model `ai-whatif-1.2`). A fourth, `route_to_manual_review` (what would be allowed for one agent

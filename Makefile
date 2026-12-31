@@ -4,7 +4,7 @@
 PY ?= .venv/bin/python
 COMPOSE ?= docker compose -f infra/docker-compose.yml
 
-.PHONY: bootstrap up down migrate seed-demo reset-demo demo demo-ai api worker web-build test test-security test-e2e lint catalog perf perf-ai perf-ai-intake restore-drill hunt-bodies hunt-reads hunt-documents hunt-feeds check-tenant-references neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages retention demo-test load-test ontology-validate ontology-export
+.PHONY: bootstrap up down migrate seed-demo reset-demo demo demo-ai api worker web-build test test-security test-e2e lint catalog perf perf-ai perf-ai-intake restore-drill hunt-bodies hunt-reads hunt-documents hunt-feeds hunt-anchors check-tenant-references neo4j graph-rebuild nvd-import osv-import licenses sbom image-packages retention demo-test load-test ontology-validate ontology-export
 
 bootstrap:            ## Create venv, install locked Python deps, install and build the web app
 	python3 -m venv .venv
@@ -84,6 +84,9 @@ hunt-documents:       ## The same for importers: 20,000 damaged copies of the bu
 
 hunt-feeds:           ## The same for the reference readers (KEV, NVD, EPSS, ATT&CK, D3FEND, OSV, framework file)
 	ACIP_FEED_EXAMPLES=20000 $(PY) -m pytest tests/test_feed_properties.py -p no:cacheprovider -q
+
+hunt-anchors:         ## The same for a changed anchor file (few distinct cases exist; the run ends when they are used up)
+	ACIP_ANCHOR_EXAMPLES=6000 $(PY) -m pytest tests/test_anchor_properties.py -p no:cacheprovider -q
 
 check-tenant-references: ## Read-only: rows of one tenant that reference another tenant's row. Needs ACIP_BACKUP_DATABASE_URL
 	$(PY) scripts/check_tenant_references.py
