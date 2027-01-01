@@ -299,6 +299,11 @@
   never read a message, snippet, fix or fingerprint, never fetch, keep every result stored, skipped or rejected, and refuse a file above a
   limit instead of cutting it. `code_scan_imports`, `code_findings` and `backup_records` are append-only; "current" is the newest import,
   derived on read. A backup digest is `declared`, never verified, and no backup is opened. The bundled SARIF file is synthetic: keep it labelled so.
+- Secret metadata (`packages/risk/secrets_meta.py`): names and dates only. Never add a column, field, route or log line for a secret's
+  value, keep the refusal of a name that looks like one, connect no secrets store, and keep rotation and expiry derived on read.
+  Vendor assessments (`packages/risk/vendors.py`): the state is derived from the newest assessment and never stored, an assessment needs
+  at least one evidence source looked up on the tenant connection, its author never reviews it, a review happens once, and every state
+  but `accepted` stays explicit. Never word an accepted assessment as a certification of the vendor.
 - Unsigned-batch refusal (`packages/aigov/intake.py`, owner decision of 2026-12-29): a tenant setting, off by default, that only
   the unsigned route reads. Never turn it on for a tenant by default or from a signal, never let it reject a signed batch, keep the
   refusal storing nothing but its audit entry, and keep the warning when no collector key is active.

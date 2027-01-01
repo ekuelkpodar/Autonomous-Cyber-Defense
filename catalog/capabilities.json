@@ -988,15 +988,27 @@
    "phase": "P3",
    "domain": "Data security and privacy",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R1",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "secret metadata records",
+    "inventory identities"
+   ],
+   "outputs": [
+    "secret inventory",
+    "rotation and expiry status derived from stated dates"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Secret metadata and rotation status only; never secret values",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_secrets_vendors.py"
+   ],
+   "implementation": [
+    "packages/risk/secrets_meta.py",
+    "apps/api/routes/operations.py",
+    "migrations/versions/0055_secret_records_vendor_assessments.py"
+   ],
+   "limitations": "Records the name, kind, owner, store, using identity, rotation period, last rotation and expiry of a secret as the tenant states them; rotation and expiry status are derived on each read and never stored. No value is held: there is no column or field for one and a name that looks like a pasted secret is refused (a guard, not a guarantee). No secrets store is connected, nothing is rotated or checked, 'within period' does not show a rotation happened, no leaked-secret scanning exists, and records are entered one at a time through the API."
   },
   {
    "id": "050",
@@ -1329,15 +1341,28 @@
    "phase": "P2",
    "domain": "Supply chain security",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "vendor records",
+    "evidence records as sources"
+   ],
+   "outputs": [
+    "assessment with sources",
+    "second-person review",
+    "derived vendor state"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Source-backed vendor assessments and review workflow",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_secrets_vendors.py"
+   ],
+   "implementation": [
+    "packages/risk/vendors.py",
+    "apps/api/routes/operations.py",
+    "migrations/versions/0055_secret_records_vendor_assessments.py"
+   ],
+   "limitations": "A vendor assessment is the tenant's own conclusion, must name at least one evidence record as its source, and counts only after a person other than its author reviews it; the vendor's state is derived from the newest assessment on each read, and an expired assessment or source is not a pass. No vendor is contacted, no questionnaire is sent or scored, no external rating or breach feed is read, a source's content is not examined, vendors are not linked to services, assets or software components, and there is no reminder before an assessment expires."
   },
   {
    "id": "069",

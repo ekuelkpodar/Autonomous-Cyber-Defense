@@ -246,6 +246,12 @@ try {
   await page.getByRole("row", { name: /3 failures in 10 min/ }).getByText(/approved \(not in effect: needs a code change\)/).waitFor();
   await shot("07b-rule-proposal");
 
+  step("vendors and secret metadata: empty states say what the records are, and that no value is held");
+  await nav("Controls and obligations");
+  await page.getByTestId("vendors").getByText(/It is not a certification of the vendor/).waitFor();
+  await page.getByTestId("secret-records").getByText(/Records hold names and dates only, never a value/).waitFor();
+  await page.getByTestId("secret-records").getByText(/no secret value is held, read or checked/).waitFor();
+
   step("controls: imported catalog is not assessed; evidence counts only after a second person accepts it");
   await signIn(cfg.a, "analyst");
   await nav("Imports");

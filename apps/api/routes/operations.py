@@ -2,7 +2,7 @@ import uuid
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
@@ -33,7 +33,7 @@ from packages.domain.contracts import (
 )
 from packages.network_science import snapshot
 from packages.policy.registry import ACTIONS, REGISTRY_VERSION
-from packages.risk import backups, continuity, exposure, patching
+from packages.risk import backups, continuity, exposure, patching, secrets_meta, vendors
 from packages.workflows import plans as wf
 
 router = APIRouter(tags=["operations"])
@@ -248,6 +248,108 @@ def evidence_check(evidence_id: str, ctx: Ctx = Depends(get_ctx, scope="function
     ctx.require("evidence.write")
     ev = get_or_404(ctx.conn, "evidence", evidence_id, "Evidence")
     return custody.check(ctx.conn, ctx.tenant_id, ctx.user_id, ev, ctx.settings.artifacts_dir, ctx.request_id)
+
+
+# ---- secret metadata ------------------------------------------------------------------------
+class SecretRecord(Strict):
+    """Metadata about one secret. There is no field for a value, and an unknown field is refused."""
+    external_id: str = Field(min_length=1, max_length=200)
+    kind: Literal["api_key", "password", "certificate", "token", "ssh_key", "other"]
+    owner: str | None = Field(default=None, min_length=1, max_length=200)
+    store_label: str | None = Field(default=None, min_length=1, max_length=200)
+    identity: str | None = Field(default=None, min_length=1, max_length=200)      # external_id of an inventory identity
+    rotation_days: int | None = Field(default=None, ge=1, le=3650)
+    last_rotated_at: AwareDatetime | None = None
+    expires_at: AwareDatetime | None = None
+    status: Literal["active", "retired"] = "active"
+
+
+@router.get("/secrets/records")
+def secret_records(soon_days: int = Query(secrets_meta.DEFAULT_SOON_DAYS, ge=1, le=secrets_meta.MAX_SOON_DAYS),
+                   ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Secret metadata with the rotation and expiry status derived from the stated dates. Never a value."""
+    ctx.require("tenant.read")
+    return secrets_meta.inventory(ctx.conn, soon_days)
+
+
+@router.put("/secrets/records")
+def secret_record(body: SecretRecord, response: Response, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("compliance.write")
+    try:
+        row, created = secrets_meta.put(ctx.conn, ctx.tenant_id, ctx.user_id, body, ctx.request_id)
+    except secrets_meta.SecretError as e:
+        raise ApiError(e.status, e.code, e.message) from e
+    response.status_code = 201 if created else 200
+    return row
+
+
+# ---- vendors --------------------------------------------------------------------------------
+class VendorIn(Strict):
+    external_id: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=200)
+    provides: str | None = Field(default=None, max_length=500)
+    criticality: int | None = Field(default=None, ge=1, le=5)
+
+
+class VendorAssessment(Strict):
+    conclusion: Literal["acceptable", "acceptable_with_conditions", "not_acceptable"]
+    summary: str = Field(min_length=1, max_length=2000)
+    valid_until: date
+    evidence_ids: list[Uuid] = Field(min_length=1, max_length=vendors.MAX_SOURCES)
+
+    @field_validator("valid_until")
+    @classmethod
+    def _year(cls, v: date) -> date:
+        if not 2000 <= v.year <= 2200:
+            raise ValueError("valid_until is outside the years 2000 to 2200")
+        return v
+
+
+class VendorReview(Strict):
+    decision: Literal["accepted", "rejected"]
+    comment: str | None = Field(default=None, max_length=1000)
+
+
+@router.get("/vendors")
+def vendor_list(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Vendors with the state derived from each one's newest assessment. Only 'accepted' is a pass."""
+    ctx.require("tenant.read")
+    return vendors.overview(ctx.conn)
+
+
+@router.put("/vendors")
+def vendor_put(body: VendorIn, response: Response, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("compliance.write")
+    row, created = vendors.put_vendor(ctx.conn, ctx.tenant_id, ctx.user_id, body, ctx.request_id)
+    response.status_code = 201 if created else 200
+    return row
+
+
+@router.get("/vendors/{vendor_id}")
+def vendor_detail(vendor_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("tenant.read")
+    return vendors.detail(ctx.conn, get_or_404(ctx.conn, "vendors", vendor_id, "Vendor"))
+
+
+@router.post("/vendors/{vendor_id}/assessments", status_code=201)
+def vendor_assess(vendor_id: str, body: VendorAssessment, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Submit an assessment that names its sources. It counts for nothing until another person reviews it."""
+    ctx.require("compliance.write")
+    vendor = get_or_404(ctx.conn, "vendors", vendor_id, "Vendor")
+    try:
+        return vendors.assess(ctx.conn, ctx.tenant_id, ctx.user_id, vendor, body, ctx.request_id)
+    except vendors.VendorError as e:
+        raise ApiError(e.status, e.code, e.message) from e
+
+
+@router.post("/vendor-assessments/{assessment_id}/review")
+def vendor_review(assessment_id: str, body: VendorReview, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("compliance.review")
+    get_or_404(ctx.conn, "vendor_assessments", assessment_id, "Assessment")
+    try:
+        return vendors.review(ctx.conn, ctx.tenant_id, ctx.user_id, assessment_id, body.decision, body.comment, ctx.request_id)
+    except vendors.VendorError as e:
+        raise ApiError(e.status, e.code, e.message) from e
 
 
 # ---- backups --------------------------------------------------------------------------------

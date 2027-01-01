@@ -21,6 +21,11 @@ function Matrix({ me }: { me: Me }) {
   const obligations = useFetch("/obligations");
   const controls = useFetch("/controls");
   const act = useAction();
+  const vend = useFetch("/vendors");
+  const secrets = useFetch("/secrets/records");
+  const vact = useAction();
+  const said = (v: string) => v.replace(/_/g, " ");
+  const reviewVendor = (id: string, decision: string) => vact.run(async () => { await api(`/vendor-assessments/${id}/review`, { method: "POST", body: { decision } }); vend.reload(); });
   const exportIt = () => act.run(async () => {
     const e = await api("/exports/compliance", { method: "POST" });
     await download(`/exports/${e.id}/download`, `acip-compliance-${e.id}.zip`);
@@ -60,6 +65,32 @@ function Matrix({ me }: { me: Me }) {
           { h: "Counts until", r: (c: any) => c.status_valid_until ? when(c.status_valid_until) : "—" },
           { h: "Why", r: (c: any) => <span className="small">{c.reason}</span> }]} />
       )}</Async>
+      {vend.data && <div className="card" data-testid="vendors">
+        <h2>Vendor assessments</h2>
+        {vend.data.complete !== true ? <p role="status">Not shown: {vend.data.reason}</p>
+          : vend.data.vendors.length === 0 ? <p className="state">No vendor is recorded. Vendors and assessments are added through the API (PUT /vendors).</p>
+          : <Table caption="Vendors and their newest assessment" rows={vend.data.vendors.map((v: any) => ({ ...v, id: v.vendor.id }))} cols={[
+            { h: "Vendor", r: (v: any) => <>{v.vendor.name}{v.vendor.provides && <><br /><span className="muted">{v.vendor.provides}</span></>}</> },
+            { h: "State", r: (v: any) => v.state === "accepted" ? "accepted by a second person" : <span className="tag s-medium">{said(v.state)}</span> },
+            { h: "Conclusion", r: (v: any) => v.latest_assessment ? <>{said(v.latest_assessment.conclusion)}<br /><span className="muted">valid until {v.latest_assessment.valid_until}; {v.latest_assessment.sources.length} source(s)</span></> : "—" },
+            { h: "Review", r: (v: any) => !v.latest_assessment ? "—" : v.latest_assessment.review ? `${v.latest_assessment.review.decision} ${when(v.latest_assessment.review.at)}`
+              : !canReview(me) ? <span className="muted">waiting for a reviewer</span> : v.latest_assessment.assessed_by === me.user.id ? <span className="muted">you wrote it; another person must review it</span>
+              : <span className="actions"><button disabled={vact.busy} onClick={() => reviewVendor(v.latest_assessment.id, "accepted")}>Accept</button><button disabled={vact.busy} onClick={() => reviewVendor(v.latest_assessment.id, "rejected")}>Reject</button></span> }]} />}
+        {vact.status}
+        <p className="muted small">{vend.data.caution}</p>
+      </div>}
+      {secrets.data && <div className="card" data-testid="secret-records">
+        <h2>Secret metadata and rotation</h2>
+        {secrets.data.complete !== true ? <p role="status">Not shown: {secrets.data.reason}</p>
+          : secrets.data.items.length === 0 ? <p className="state">No secret is recorded. Records hold names and dates only, never a value; they are added through the API (PUT /secrets/records).</p>
+          : <><p className="small">{secrets.data.totals.active} active records: {secrets.data.totals.rotation.overdue} overdue for rotation, {secrets.data.totals.rotation.no_period_stated + secrets.data.totals.rotation.no_rotation_stated} without a stated period or rotation, {secrets.data.totals.expiry.expired} expired.</p>
+            <Table caption="Secret records" rows={secrets.data.items} cols={[
+              { h: "Name", r: (x: any) => <code>{x.external_id}</code> }, { h: "Kind", r: (x: any) => said(x.kind) },
+              { h: "Owner", r: (x: any) => x.owner ?? <span className="tag s-medium">none stated</span> },
+              { h: "Rotation", r: (x: any) => x.rotation.state === "overdue" ? <span className="tag s-high">overdue by {x.rotation.days_overdue} days</span> : said(x.rotation.state) },
+              { h: "Expiry", r: (x: any) => x.expiry.state === "expired" ? <span className="tag s-high">expired</span> : said(x.expiry.state) }]} /></>}
+        <p className="muted small">{secrets.data.caution}</p>
+      </div>}
     </Page>
   );
 }

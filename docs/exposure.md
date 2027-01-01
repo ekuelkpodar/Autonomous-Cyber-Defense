@@ -124,3 +124,24 @@ objective, next to the newest restore-test exercise and the last digest check of
 
 No backup is held, opened or restored here, and no backup system is connected. A digest in a record is declared, never verified;
 "copy matches" concerns the evidence file held here, not the backup.
+
+## Secret metadata and rotation status (capability 049)
+
+`PUT /secrets/records` creates or replaces the metadata of one secret by its name (`packages/risk/secrets_meta.py`): kind, owner,
+where it is kept, the inventory identity that uses it, the rotation period, the last rotation and the expiry, all as the tenant
+states them. `GET /secrets/records` lists them with rotation (`within_period`, `overdue`, `no_period_stated`,
+`no_rotation_stated`) and expiry derived on each read.
+
+No value is held. The contract has no field for one, an unknown field is refused, and a name that looks like a pasted secret is
+refused (a guard against a mistake, not a guarantee). No secrets store is connected and nothing is rotated; "within period" means
+the stated date lies within the stated period.
+
+## Vendor assessments (capability 068)
+
+`PUT /vendors` records a supplier. `POST /vendors/{id}/assessments` submits the tenant's conclusion about it, valid until a date,
+naming at least one evidence record as its source. `POST /vendor-assessments/{id}/review` lets a person other than the author
+accept or reject it, once. `GET /vendors` derives each vendor's state from its newest assessment: `accepted`, `awaiting_review`,
+`review_rejected`, `assessment_expired`, `source_expired` or `not_assessed`. Only `accepted` is a pass.
+
+An accepted assessment is two people's recorded conclusion from the named sources. It is not a certification of the vendor; the
+platform contacts no vendor and does not examine what a source says.

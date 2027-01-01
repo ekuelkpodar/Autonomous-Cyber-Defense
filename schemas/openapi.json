@@ -3587,6 +3587,121 @@
     "title": "ScenarioCreate",
     "type": "object"
    },
+   "SecretRecord": {
+    "additionalProperties": false,
+    "description": "Metadata about one secret. There is no field for a value, and an unknown field is refused.",
+    "properties": {
+     "expires_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expires At"
+     },
+     "external_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "External Id",
+      "type": "string"
+     },
+     "identity": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Identity"
+     },
+     "kind": {
+      "enum": [
+       "api_key",
+       "password",
+       "certificate",
+       "token",
+       "ssh_key",
+       "other"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "last_rotated_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Rotated At"
+     },
+     "owner": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Owner"
+     },
+     "rotation_days": {
+      "anyOf": [
+       {
+        "maximum": 3650.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rotation Days"
+     },
+     "status": {
+      "default": "active",
+      "enum": [
+       "active",
+       "retired"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "store_label": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Store Label"
+     }
+    },
+    "required": [
+     "external_id",
+     "kind"
+    ],
+    "title": "SecretRecord",
+    "type": "object"
+   },
    "SnapshotIn": {
     "additionalProperties": false,
     "properties": {
@@ -3801,6 +3916,127 @@
      "type"
     ],
     "title": "ValidationError",
+    "type": "object"
+   },
+   "VendorAssessment": {
+    "additionalProperties": false,
+    "properties": {
+     "conclusion": {
+      "enum": [
+       "acceptable",
+       "acceptable_with_conditions",
+       "not_acceptable"
+      ],
+      "title": "Conclusion",
+      "type": "string"
+     },
+     "evidence_ids": {
+      "items": {
+       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+       "type": "string"
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Evidence Ids",
+      "type": "array"
+     },
+     "summary": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Summary",
+      "type": "string"
+     },
+     "valid_until": {
+      "format": "date",
+      "title": "Valid Until",
+      "type": "string"
+     }
+    },
+    "required": [
+     "conclusion",
+     "summary",
+     "valid_until",
+     "evidence_ids"
+    ],
+    "title": "VendorAssessment",
+    "type": "object"
+   },
+   "VendorIn": {
+    "additionalProperties": false,
+    "properties": {
+     "criticality": {
+      "anyOf": [
+       {
+        "maximum": 5.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Criticality"
+     },
+     "external_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "External Id",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "provides": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provides"
+     }
+    },
+    "required": [
+     "external_id",
+     "name"
+    ],
+    "title": "VendorIn",
+    "type": "object"
+   },
+   "VendorReview": {
+    "additionalProperties": false,
+    "properties": {
+     "comment": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Comment"
+     },
+     "decision": {
+      "enum": [
+       "accepted",
+       "rejected"
+      ],
+      "title": "Decision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "decision"
+    ],
+    "title": "VendorReview",
     "type": "object"
    },
    "WhatIfIn": {
@@ -12495,6 +12731,87 @@
     ]
    }
   },
+  "/api/v1/secrets/records": {
+   "get": {
+    "description": "Secret metadata with the rotation and expiry status derived from the stated dates. Never a value.",
+    "operationId": "secret_records_api_v1_secrets_records_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "soon_days",
+      "required": false,
+      "schema": {
+       "default": 30,
+       "maximum": 365,
+       "minimum": 1,
+       "title": "Soon Days",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Secret Records",
+    "tags": [
+     "operations"
+    ]
+   },
+   "put": {
+    "operationId": "secret_record_api_v1_secrets_records_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SecretRecord"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Secret Record",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
   "/api/v1/semantic/export": {
    "get": {
     "description": "This tenant's records as RDF. The content hash is over sorted N-Triples, so it is the same for every format.",
@@ -13018,6 +13335,204 @@
     "summary": "Tools",
     "tags": [
      "intelligence"
+    ]
+   }
+  },
+  "/api/v1/vendor-assessments/{assessment_id}/review": {
+   "post": {
+    "operationId": "vendor_review_api_v1_vendor_assessments__assessment_id__review_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "assessment_id",
+      "required": true,
+      "schema": {
+       "title": "Assessment Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/VendorReview"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Vendor Review",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/vendors": {
+   "get": {
+    "description": "Vendors with the state derived from each one's newest assessment. Only 'accepted' is a pass.",
+    "operationId": "vendor_list_api_v1_vendors_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Vendor List",
+    "tags": [
+     "operations"
+    ]
+   },
+   "put": {
+    "operationId": "vendor_put_api_v1_vendors_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/VendorIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Vendor Put",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/vendors/{vendor_id}": {
+   "get": {
+    "operationId": "vendor_detail_api_v1_vendors__vendor_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vendor_id",
+      "required": true,
+      "schema": {
+       "title": "Vendor Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Vendor Detail",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/vendors/{vendor_id}/assessments": {
+   "post": {
+    "description": "Submit an assessment that names its sources. It counts for nothing until another person reviews it.",
+    "operationId": "vendor_assess_api_v1_vendors__vendor_id__assessments_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vendor_id",
+      "required": true,
+      "schema": {
+       "title": "Vendor Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/VendorAssessment"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Vendor Assess",
+    "tags": [
+     "operations"
     ]
    }
   },
