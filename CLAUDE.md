@@ -304,6 +304,12 @@
   Vendor assessments (`packages/risk/vendors.py`): the state is derived from the newest assessment and never stored, an assessment needs
   at least one evidence source looked up on the tenant connection, its author never reviews it, a review happens once, and every state
   but `accepted` stays explicit. Never word an accepted assessment as a certification of the vendor.
+- Access review (`packages/risk/access_review.py`): a decision is an append-only record about an authorization the inventory states;
+  never let one remove or change an authorization, here or anywhere, and never word an authorization as use.
+  Provenance (`packages/risk/provenance.py`): public signer keys only (same rules as machine credentials: no private key, small-order keys
+  refused), verify the DSSE signature over the exact payload bytes with the `cryptography` library, store nothing of a refused envelope
+  but the audit entry, keep only the allow-listed statement fields, and word `attested` as "a statement signed with a registered key names
+  this digest", never as proof of a sound build or of what is installed. A component hash stays a statement.
 - Unsigned-batch refusal (`packages/aigov/intake.py`, owner decision of 2026-12-29): a tenant setting, off by default, that only
   the unsigned route reads. Never turn it on for a tenant by default or from a signal, never let it reject a signed batch, keep the
   refusal storing nothing but its audit entry, and keep the warning when no collector key is active.

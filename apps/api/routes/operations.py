@@ -33,7 +33,7 @@ from packages.domain.contracts import (
 )
 from packages.network_science import snapshot
 from packages.policy.registry import ACTIONS, REGISTRY_VERSION
-from packages.risk import backups, continuity, exposure, patching, secrets_meta, vendors
+from packages.risk import access_review, backups, continuity, exposure, patching, provenance, secrets_meta, vendors
 from packages.workflows import plans as wf
 
 router = APIRouter(tags=["operations"])
@@ -248,6 +248,88 @@ def evidence_check(evidence_id: str, ctx: Ctx = Depends(get_ctx, scope="function
     ctx.require("evidence.write")
     ev = get_or_404(ctx.conn, "evidence", evidence_id, "Evidence")
     return custody.check(ctx.conn, ctx.tenant_id, ctx.user_id, ev, ctx.settings.artifacts_dir, ctx.request_id)
+
+
+# ---- access review --------------------------------------------------------------------------
+class AccessDecision(Strict):
+    identity_id: Uuid
+    asset_id: Uuid
+    decision: Literal["keep", "flag_for_removal"]
+    note: str | None = Field(default=None, max_length=1000)
+
+
+@router.get("/access-review")
+def access_review_list(within_days: int = Query(access_review.DEFAULT_DAYS, ge=1, le=access_review.MAX_DAYS),
+                       ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Every authorization the inventory states, with the newest review decision about it. Derived on each read."""
+    ctx.require("tenant.read")
+    return access_review.review(ctx.conn, within_days)
+
+
+@router.post("/access-review/decisions", status_code=201)
+def access_review_decide(body: AccessDecision, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Record a decision about one stated authorization. It removes nothing, here or anywhere else."""
+    ctx.require("compliance.review")
+    try:
+        return access_review.decide(ctx.conn, ctx.tenant_id, ctx.user_id, body, ctx.request_id)
+    except access_review.AccessReviewError as e:
+        raise ApiError(e.status, e.code, e.message) from e
+
+
+# ---- dependency provenance ------------------------------------------------------------------
+class SignerIn(Strict):
+    name: str = Field(min_length=1, max_length=200)
+    public_key: str = Field(min_length=1, max_length=200)      # base64 of the 32 raw bytes of an Ed25519 public key
+
+
+class AttestationIn(Strict):
+    """Text of one DSSE envelope that holds an in-toto statement, as a build system wrote it."""
+    envelope: str = Field(min_length=1, max_length=1_000_000)
+
+
+def _provenance(ctx: Ctx, call):
+    try:
+        return call()
+    except provenance.ProvenanceError as e:
+        refused = {"tenant_id": ctx.tenant_id, "actor_id": ctx.user_id, "action": "provenance.attestation.refused",
+                   "object_type": "provenance_attestation", "decision": "deny", "correlation_id": ctx.request_id}
+        raise ApiError(e.status, e.code, e.message, audit_entry=refused if e.code == "signature_not_verified" else None) from e
+
+
+@router.get("/supply-chain/components")
+def supply_chain_components(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Packages the inventory states, across assets, with the hash each states and whether a signed statement names it."""
+    ctx.require("tenant.read")
+    return provenance.inventory(ctx.conn)
+
+
+@router.get("/supply-chain/signers")
+def supply_chain_signers(ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("tenant.read")
+    return provenance.signers(ctx.conn)
+
+
+@router.post("/supply-chain/signers", status_code=201)
+def supply_chain_signer(body: SignerIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("tenant.admin")
+    return _provenance(ctx, lambda: provenance.register(ctx.conn, ctx.tenant_id, ctx.user_id, body.name, body.public_key, ctx.request_id))
+
+
+@router.post("/supply-chain/signers/{signer_id}/revoke")
+def supply_chain_revoke(signer_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("tenant.admin")
+    get_or_404(ctx.conn, "provenance_signers", signer_id, "Signer")
+    return _provenance(ctx, lambda: provenance.revoke(ctx.conn, ctx.tenant_id, ctx.user_id, signer_id, ctx.request_id))
+
+
+@router.post("/supply-chain/attestations", status_code=201)
+def supply_chain_attestation(body: AttestationIn, response: Response, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Accept a signed provenance statement when a signature verifies with a registered key. Only what it names is kept."""
+    ctx.require("inventory.import")
+    out, created = _provenance(ctx, lambda: provenance.accept(ctx.conn, ctx.tenant_id, ctx.user_id, body.envelope, ctx.request_id))
+    if not created:
+        response.status_code = 200
+    return out
 
 
 # ---- secret metadata ------------------------------------------------------------------------

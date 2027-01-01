@@ -9,7 +9,7 @@ infrastructure**, and it needs no paid services and no model API key.
 > ability to change any external system. Response plans are **simulations**. Everything implemented so
 > far has been tested against synthetic fixtures and bundled public snapshots only; nothing here is
 > validated on real tenant data or approved for production. Of the 100 capability areas in the
-> specification, 35 are `fixture-only` and 65 are `planned`. See
+> specification, 37 are `fixture-only` and 63 are `planned`. See
 > [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for exactly what works and what does not.
 
 ## A look at the console

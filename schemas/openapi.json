@@ -1,6 +1,48 @@
 {
  "components": {
   "schemas": {
+   "AccessDecision": {
+    "additionalProperties": false,
+    "properties": {
+     "asset_id": {
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "title": "Asset Id",
+      "type": "string"
+     },
+     "decision": {
+      "enum": [
+       "keep",
+       "flag_for_removal"
+      ],
+      "title": "Decision",
+      "type": "string"
+     },
+     "identity_id": {
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "title": "Identity Id",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "required": [
+     "identity_id",
+     "asset_id",
+     "decision"
+    ],
+    "title": "AccessDecision",
+    "type": "object"
+   },
    "AgentIn": {
     "additionalProperties": false,
     "properties": {
@@ -415,6 +457,23 @@
      }
     },
     "title": "AlertPatch",
+    "type": "object"
+   },
+   "AttestationIn": {
+    "additionalProperties": false,
+    "description": "Text of one DSSE envelope that holds an in-toto statement, as a build system wrote it.",
+    "properties": {
+     "envelope": {
+      "maxLength": 1000000,
+      "minLength": 1,
+      "title": "Envelope",
+      "type": "string"
+     }
+    },
+    "required": [
+     "envelope"
+    ],
+    "title": "AttestationIn",
     "type": "object"
    },
    "BackupRecord": {
@@ -3702,6 +3761,29 @@
     "title": "SecretRecord",
     "type": "object"
    },
+   "SignerIn": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "public_key": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Public Key",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "public_key"
+    ],
+    "title": "SignerIn",
+    "type": "object"
+   },
    "SnapshotIn": {
     "additionalProperties": false,
     "properties": {
@@ -4128,6 +4210,90 @@
  },
  "openapi": "3.1.0",
  "paths": {
+  "/api/v1/access-review": {
+   "get": {
+    "description": "Every authorization the inventory states, with the newest review decision about it. Derived on each read.",
+    "operationId": "access_review_list_api_v1_access_review_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "within_days",
+      "required": false,
+      "schema": {
+       "default": 90,
+       "maximum": 730,
+       "minimum": 1,
+       "title": "Within Days",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Access Review List",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/access-review/decisions": {
+   "post": {
+    "description": "Record a decision about one stated authorization. It removes nothing, here or anywhere else.",
+    "operationId": "access_review_decide_api_v1_access_review_decisions_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AccessDecision"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Access Review Decide",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
   "/api/v1/action-types": {
    "get": {
     "operationId": "action_types_api_v1_action_types_get",
@@ -13256,6 +13422,162 @@
     "summary": "Get Run",
     "tags": [
      "simulation"
+    ]
+   }
+  },
+  "/api/v1/supply-chain/attestations": {
+   "post": {
+    "description": "Accept a signed provenance statement when a signature verifies with a registered key. Only what it names is kept.",
+    "operationId": "supply_chain_attestation_api_v1_supply_chain_attestations_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AttestationIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Supply Chain Attestation",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/supply-chain/components": {
+   "get": {
+    "description": "Packages the inventory states, across assets, with the hash each states and whether a signed statement names it.",
+    "operationId": "supply_chain_components_api_v1_supply_chain_components_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Supply Chain Components",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/supply-chain/signers": {
+   "get": {
+    "operationId": "supply_chain_signers_api_v1_supply_chain_signers_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Supply Chain Signers",
+    "tags": [
+     "operations"
+    ]
+   },
+   "post": {
+    "operationId": "supply_chain_signer_api_v1_supply_chain_signers_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SignerIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Supply Chain Signer",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/supply-chain/signers/{signer_id}/revoke": {
+   "post": {
+    "operationId": "supply_chain_revoke_api_v1_supply_chain_signers__signer_id__revoke_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "signer_id",
+      "required": true,
+      "schema": {
+       "title": "Signer Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Supply Chain Revoke",
+    "tags": [
+     "operations"
     ]
    }
   },

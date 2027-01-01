@@ -54,6 +54,11 @@ export function Assets(_: P) {
   const cont = useFetch("/continuity/services");
   const cact = useAction();
   const bk = useFetch("/backups/services");
+  const ar = useFetch("/access-review");
+  const aact = useAction();
+  const canReviewAccess = ["approver", "tenant_admin"].includes(_.me.user.role);
+  const accessSaid: Record<string, string> = { never_reviewed: "never reviewed", kept_within_period: "kept, reviewed within the period", kept_longer_ago: "kept, reviewed longer ago", flagged_for_removal_and_still_stated: "flagged for removal; still stated in the inventory" };
+  const decideAccess = (i: any, decision: string) => aact.run(async () => { await api("/access-review/decisions", { method: "POST", body: { identity_id: i.identity.id, asset_id: i.asset.id, decision } }); ar.reload(); });
   const bact = useAction();
   const [bf, setBf] = useState({ service_id: "", taken_at: "", label: "" });
   const backupSaid: Record<string, string> = { no_backup_recorded: "no backup recorded", no_objective_stated: "no recovery point objective stated", within_objective: "within the recovery point objective", older_than_objective: "older than the recovery point objective" };
@@ -118,6 +123,19 @@ export function Assets(_: P) {
           ? `${nh.data.machine_credentials.total} (${nh.data.machine_credentials.active} not revoked)` : "not counted"}. <a href="#/ai">AI activity</a> lists them.</p>
         <p className="muted small">{nh.data.caution}</p>
       </div>}
+      {ar.data && <div className="card" data-testid="access-review">
+        <h3>Access review</h3>
+        {ar.data.complete !== true ? <p role="status">Not shown: {ar.data.reason}</p>
+          : ar.data.items.length === 0 ? <p className="state">The inventory states no authorization of an identity for an asset.</p>
+          : <><p className="small">{ar.data.totals.never_reviewed} of {ar.data.totals.authorizations} stated authorizations have never been reviewed; {ar.data.totals.flagged_for_removal_and_still_stated} are flagged for removal and still stated.</p>
+            <Table caption="Stated authorizations and their newest review" rows={ar.data.items.map((i: any) => ({ ...i, id: `${i.identity.id}:${i.asset.id}` }))} cols={[
+              { h: "Identity", r: (i: any) => <><code>{i.identity.external_id}</code> <span className="muted">{i.identity.kind}</span>{i.identity_not_active && <> <span className="tag s-medium">status {i.identity.status}</span></>}</> },
+              { h: "Authorized for", r: (i: any) => i.asset.name },
+              { h: "Review", r: (i: any) => i.state === "kept_within_period" ? accessSaid[i.state] : <span className="tag s-medium">{accessSaid[i.state]}</span> },
+              { h: "Decide", r: (i: any) => canReviewAccess ? <span className="actions"><button disabled={aact.busy} aria-label={`Keep ${i.identity.external_id} on ${i.asset.name}`} onClick={() => decideAccess(i, "keep")}>Keep</button><button disabled={aact.busy} aria-label={`Flag ${i.identity.external_id} on ${i.asset.name} for removal`} onClick={() => decideAccess(i, "flag_for_removal")}>Flag for removal</button></span> : <span className="muted">needs a reviewer</span> }]} /></>}
+        {aact.status}
+        <p className="muted small">{ar.data.caution}</p>
+      </div>}
       {cont.data && <div className="card" data-testid="continuity">
         <h3>Service continuity</h3>
         {cont.data.complete !== true ? <p role="status">Not shown: {cont.data.reason}</p>
@@ -170,6 +188,8 @@ export function Findings(_: P) {
   const by = useFetch("/exposure/services");
   const patch = useFetch("/patch-reviews");
   const scans = useFetch("/code-scans");
+  const prov = useFetch("/supply-chain/components");
+  const provSaid: Record<string, string> = { attested: "a signed statement names this hash", no_statement_for_this_hash: "no signed statement names this hash", no_hash_stated: "no hash stated", hashes_differ_between_assets: "assets state different hashes", signer_revoked: "named only by a statement whose signer key is revoked" };
   const sact = useAction();
   const [repo, setRepo] = useState("");
   const sendSarif = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const file = (e.currentTarget.elements.namedItem("sarif") as HTMLInputElement).files?.[0]; if (!file) return;
@@ -205,6 +225,18 @@ export function Findings(_: P) {
               : canPlan ? <button disabled={act.busy} onClick={() => draft(i.key)}>Draft review plan</button> : <span className="muted">none drafted</span> }]} />}
         {act.status}
         <p className="muted small">{patch.data.caution}</p>
+      </div>}
+      {prov.data && <div className="card" data-testid="dependency-provenance">
+        <h3>Dependencies and signed provenance</h3>
+        {prov.data.complete !== true ? <p role="status">Not summarised: {prov.data.reason}</p>
+          : prov.data.groups.length === 0 ? <p className="state">The inventory states no software component.</p>
+          : <><p className="small">{prov.data.packages} packages across {prov.data.components} component records: {prov.data.totals.attested} named by a signed statement, {prov.data.totals.no_hash_stated} state no hash, {prov.data.totals.hashes_differ_between_assets} state different hashes on different assets.</p>
+            <Table caption="Packages and their provenance" rows={prov.data.groups.slice(0, 25).map((g: any, n: number) => ({ ...g, id: `${n}` }))} cols={[
+              { h: "Package", r: (g: any) => <code className="small">{g.package}</code> }, { h: "Assets", r: (g: any) => g.assets },
+              { h: "Stated SHA-256", r: (g: any) => g.stated_sha256.length ? g.stated_sha256.map((h: string) => <code key={h} title={h}>{short(h, 12)} </code>) : <span className="muted">none</span> },
+              { h: "Provenance", r: (g: any) => g.provenance === "attested" ? <>{provSaid[g.provenance]}<br /><span className="muted">signed with: {g.statement.signer}</span></> : <span className="tag s-medium">{provSaid[g.provenance]}</span> }]} />
+            {prov.data.groups.length > 25 && <p className="small">Showing 25 of {prov.data.packages} packages, those that need a look first.</p>}</>}
+        <p className="muted small">{prov.data.caution}</p>
       </div>}
       {scans.data && <div className="card" data-testid="code-scans">
         <h3>Static analysis results (imported SARIF files)</h3>

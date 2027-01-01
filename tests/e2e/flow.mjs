@@ -120,6 +120,10 @@ try {
   const patchQueue = page.getByTestId("patch-review-queue");
   await patchQueue.getByRole("table", { name: "Software with open findings" }).getByText("FIXTURE-ADV-0001").waitFor();
   await patchQueue.getByText(/it patches nothing/).waitFor();
+  // Dependencies: what the inventory states, and whether a signed statement names a stated hash.
+  const provenanceCard = page.getByTestId("dependency-provenance");
+  await provenanceCard.getByRole("table", { name: "Packages and their provenance" }).getByText("no hash stated").first().waitFor();
+  await provenanceCard.getByText(/It does not show the build was sound or what is installed/).waitFor();
   // Static analysis: an imported synthetic SARIF file is shown as what the file reports.
   const codeScans = page.getByTestId("code-scans");
   await codeScans.getByText(/No SARIF file has been imported/).waitFor();
@@ -138,6 +142,10 @@ try {
   await portalIdentity.getByText("none stated").waitFor();
   await nonHuman.getByText(/0 of 1 service and agent identities state an owner/).waitFor();
   await nonHuman.getByText(/not checked against a directory/).waitFor();
+
+  const accessCard = page.getByTestId("access-review");
+  await accessCard.getByRole("table", { name: "Stated authorizations and their newest review" }).getByRole("row").filter({ hasText: "id-svc-portal" }).first().getByText("never reviewed").waitFor();
+  await accessCard.getByText(/'flag for removal' removes nothing, here or anywhere else/).waitFor();
 
   step("continuity: stated objectives per service, and an exercise is recorded as one person's record");
   const continuity = page.getByTestId("continuity");

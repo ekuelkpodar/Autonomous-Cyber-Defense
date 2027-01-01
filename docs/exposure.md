@@ -145,3 +145,26 @@ accept or reject it, once. `GET /vendors` derives each vendor's state from its n
 
 An accepted assessment is two people's recorded conclusion from the named sources. It is not a certification of the vendor; the
 platform contacts no vendor and does not examine what a source says.
+
+## Access review (capability 041)
+
+`GET /access-review` (`packages/risk/access_review.py`) lists every authorization of an identity for an asset that the imported
+inventory states, with the newest review decision and its age. `POST /access-review/decisions` records a decision, `keep` or
+`flag_for_removal` (table `access_review_decisions`, append-only).
+
+A decision removes nothing, here or anywhere else: the authorization is the inventory's and stays until a later import no longer
+states it. An authorization is a statement, not a record of use, and no identity provider is connected.
+
+## Dependencies and signed provenance (capability 066)
+
+`GET /supply-chain/components` (`packages/risk/provenance.py`) groups the software components the inventory states by package and
+version across assets, with the SHA-256 each states. A tenant administrator registers the Ed25519 public key of a build system
+(`POST /supply-chain/signers`; public keys only). `POST /supply-chain/attestations` accepts a DSSE envelope holding an in-toto
+statement only when one signature verifies with an active registered key; the digest of the envelope, the predicate type, the
+builder identifier and the subject digests are kept, and the statement is not.
+
+A package is `attested` when its stated hash equals a subject digest of an accepted statement whose signer is not revoked.
+Otherwise it is `no_statement_for_this_hash`, `no_hash_stated`, `hashes_differ_between_assets` or `signer_revoked`.
+
+What is verified is the signature. A component hash stays a statement (the artifact is not held), and "attested" does not show
+that the build was sound or what is installed. Sigstore, certificate chains and transparency logs are not supported.

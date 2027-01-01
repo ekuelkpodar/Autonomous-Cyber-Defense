@@ -39,6 +39,7 @@ TENANT_DATA_TABLES = [
     "semantic_validations", "rule_change_proposals", "retention_settings", "tenant_counters", "alert_labels", "product_aliases",
     "control_countermeasures", "control_assets", "control_exceptions",
     "control_evidence", "obligation_controls", "obligations", "controls",
+    "access_review_decisions", "provenance_subjects", "provenance_attestations", "provenance_signers",
     "vendor_assessment_sources", "vendor_assessments", "vendors", "secret_records",
     "backup_records", "code_findings", "code_scan_imports",
     "continuity_exercises", "evidence_custody",

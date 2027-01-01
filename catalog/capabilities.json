@@ -846,15 +846,28 @@
    "phase": "P3",
    "domain": "Identity security",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R1",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "inventory identities",
+    "stated authorizations",
+    "review decisions"
+   ],
+   "outputs": [
+    "identity and authorization inventory",
+    "newest review decision and its age per authorization"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Read-only identity inventory and access review",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_access_provenance.py"
+   ],
+   "implementation": [
+    "packages/risk/access_review.py",
+    "apps/api/routes/operations.py",
+    "migrations/versions/0056_access_reviews_provenance.py"
+   ],
+   "limitations": "Lists every authorization of an identity for an asset that the imported inventory states, with the newest review decision (keep, or flag for removal) derived on each read. Read-only: a decision is an append-only record and removes or changes nothing, here or in any directory. No identity provider is connected, an authorization is a statement and not a record of use, entitlements below the asset level (groups, roles inside a system) are not modelled, there are no review campaigns, assignments or reminders, and one person decides."
   },
   {
    "id": "042",
@@ -1296,15 +1309,29 @@
    "phase": "P2",
    "domain": "Supply chain security",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "software components with stated hashes",
+    "DSSE envelopes with in-toto statements",
+    "registered signer keys"
+   ],
+   "outputs": [
+    "dependency inventory per package",
+    "provenance state per package"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Dependency inventory and verified provenance checks",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_access_provenance.py"
+   ],
+   "implementation": [
+    "packages/risk/provenance.py",
+    "apps/api/routes/operations.py",
+    "packages/connectors/sbom.py",
+    "migrations/versions/0056_access_reviews_provenance.py"
+   ],
+   "limitations": "Groups the components the inventory states by package and version across assets, and accepts an operator-uploaded provenance statement only when its DSSE signature verifies (Ed25519, cryptography library) with a public key the tenant registered. A package is 'attested' when the SHA-256 it states equals a subject digest of such a statement and the signer is not revoked. What is verified is the signature; the component hash stays a statement because no artifact is held. Not verified: the build itself, the builder's identity beyond the key, key custody, transparency logs, certificate chains (no Sigstore or X.509), other key types, and the predicate's content, which is not read beyond the builder identifier. Only envelopes generated in tests have been used."
   },
   {
    "id": "067",
