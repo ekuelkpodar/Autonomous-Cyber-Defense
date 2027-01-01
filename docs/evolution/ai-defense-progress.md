@@ -38,7 +38,7 @@ Read this first when resuming. Then `ai-defense-implementation-plan.md` for the 
   Importers get damaged copies of the bundled documents (`tests/test_document_properties.py`, `make hunt-documents`); none failed.
   Reference readers likewise (`tests/test_feed_properties.py`, `make hunt-feeds`); several stopped a load on one malformed record, fixed
   (parser versions `feeds-1.2`, `osv-1.1`, `framework-atlas-1.1`). A changed anchor file is never a pass (`tests/test_anchor_properties.py`).
-- Capability areas (user request of 2026-12-31, "more of the 77 planned"): 37 of 100 are fixture-only. Added 041 access review (`packages/risk/access_review.py`) and 066 dependency provenance (`packages/risk/provenance.py`), migration 0056. Before that: 35. Added 049 secret metadata (`packages/risk/secrets_meta.py`) and
+- Capability areas (user request of 2026-12-31, "more of the 77 planned"): 39 of 100 are fixture-only. Added 025 component baselines (`packages/risk/baselines.py`) and 017 firewall rule exports (`packages/risk/firewall.py`), migration 0057. Before that: 37. Added 041 access review (`packages/risk/access_review.py`) and 066 dependency provenance (`packages/risk/provenance.py`), migration 0056. Before that: 35. Added 049 secret metadata (`packages/risk/secrets_meta.py`) and
   068 vendor assessments (`packages/risk/vendors.py`), migration 0055; 031 imported SARIF results (`packages/connectors/sarif.py`,
   `packages/risk/codescan.py`) and 078 backup records (`packages/risk/backups.py`), migration 0054; 072 evidence custody chain (`packages/core/custody.py`) and
   079 continuity objectives with exercise records (`packages/risk/continuity.py`), both in migration 0053; 022 alerts from different origins on one asset (`packages/detection/crossref.py`),

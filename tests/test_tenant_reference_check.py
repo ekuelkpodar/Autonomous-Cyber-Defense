@@ -114,6 +114,7 @@ def test_every_tenant_table_is_under_row_level_security_with_the_one_policy(engi
 APPEND_ONLY = {
     "audit_log", "alert_labels", "evidence_custody", "continuity_exercises",
     "code_scan_imports", "code_findings", "backup_records", "vendor_assessment_sources",
+    "asset_baselines", "firewall_exports", "firewall_approvals",
     "access_review_decisions", "provenance_attestations", "provenance_subjects",
     "ai_events", "ai_event_batches", "ai_decisions", "ai_fixture_effects", "ai_retrieval_checks", "ai_simulations", "ai_snapshots",
     "ai_delegation_revisions", "ai_destination_revisions", "ai_document_revisions", "ai_framework_link_reviews",

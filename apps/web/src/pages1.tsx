@@ -54,6 +54,13 @@ export function Assets(_: P) {
   const cont = useFetch("/continuity/services");
   const cact = useAction();
   const bk = useFetch("/backups/services");
+  const dr = useFetch("/baselines/drift");
+  const fw = useFetch("/firewall/assets");
+  const dact = useAction();
+  const driftSaid: Record<string, string> = { drifted: "differs from the baseline", no_baseline: "no baseline approved", not_compared: "not compared", matches_baseline: "matches the baseline" };
+  const fwSaid: Record<string, string> = { differs_from_approved: "differs from the approved export", no_approved_export: "no approved export", same_rules_as_approved: "same rules as the approved export", newest_export_is_the_approved_one: "the newest export is the approved one" };
+  const approveBaseline = (i: any) => dact.run(async () => { await api("/baselines", { method: "POST", body: { asset_id: i.asset.id } }); dr.reload(); });
+  const approveExport = (i: any) => dact.run(async () => { await api(`/firewall/exports/${i.newest_export.id}/approve`, { method: "POST", body: {} }); fw.reload(); });
   const ar = useFetch("/access-review");
   const aact = useAction();
   const canReviewAccess = ["approver", "tenant_admin"].includes(_.me.user.role);
@@ -122,6 +129,30 @@ export function Assets(_: P) {
         <p className="small">Machine credentials registered here: {nh.data.machine_credentials.complete === true
           ? `${nh.data.machine_credentials.total} (${nh.data.machine_credentials.active} not revoked)` : "not counted"}. <a href="#/ai">AI activity</a> lists them.</p>
         <p className="muted small">{nh.data.caution}</p>
+      </div>}
+      {dr.data && <div className="card" data-testid="component-drift">
+        <h3>Components against the approved baseline</h3>
+        {dr.data.complete !== true ? <p role="status">Not shown: {dr.data.reason}</p>
+          : dr.data.items.length === 0 ? <p className="state">The inventory states no software component for any asset.</p>
+          : <><p className="small">{dr.data.totals.drifted} of {dr.data.totals.assets} assets differ from their baseline; {dr.data.totals.no_baseline} have no approved baseline.</p>
+            <Table caption="Component drift per asset" rows={dr.data.items.map((i: any) => ({ ...i, id: i.asset.id }))} cols={[
+              { h: "Asset", r: (i: any) => i.asset.name },
+              { h: "Components now", r: (i: any) => i.components_now ?? "not read" },
+              { h: "Against the baseline", r: (i: any) => i.state === "matches_baseline" ? driftSaid[i.state] : <><span className="tag s-medium">{driftSaid[i.state]}</span>{i.differences && <><br /><span className="muted">{i.differences.counts.added} added, {i.differences.counts.removed} removed, {i.differences.counts.version_changed} at another version</span></>}</> },
+              { h: "Baseline", r: (i: any) => <>{i.baseline ? <span className="muted">approved {when(i.baseline.approved_at)} </span> : null}{canReviewAccess && i.components_now > 0 && i.state !== "matches_baseline" ? <button disabled={dact.busy} aria-label={`Approve what ${i.asset.name} states now as its baseline`} onClick={() => approveBaseline(i)}>Approve as baseline</button> : null}</> }]} /></>}
+        <p className="muted small">{dr.data.caution}</p>
+      </div>}
+      {fw.data && <div className="card" data-testid="firewall-exports">
+        <h3>Firewall rule exports</h3>
+        {fw.data.complete !== true ? <p role="status">Not shown: {fw.data.reason}</p>
+          : fw.data.items.length === 0 ? <p className="state">No rule export has been imported. An operator supplies one through the API in the format <code>{fw.data.format}</code>.</p>
+          : <Table caption="Newest rule export against the approved one" rows={fw.data.items.map((i: any) => ({ ...i, id: i.asset.id }))} cols={[
+              { h: "Asset", r: (i: any) => i.asset.name },
+              { h: "Newest export", r: (i: any) => <>{i.newest_export.rules} rules<br /><span className="muted">{when(i.newest_export.imported_at)}</span></> },
+              { h: "Against the approved export", r: (i: any) => i.state === "differs_from_approved" || i.state === "no_approved_export" ? <><span className="tag s-medium">{fwSaid[i.state]}</span>{i.differences && <><br /><span className="muted">{i.differences.counts.added} added, {i.differences.counts.removed} removed, {i.differences.counts.changed} changed{i.differences.order_of_shared_rules_differs ? "; order differs" : ""}</span></>}</> : fwSaid[i.state] },
+              { h: "Approve", r: (i: any) => canReviewAccess && i.approved_export?.id !== i.newest_export.id && i.newest_export.imported_by !== _.me.user.id ? <button disabled={dact.busy} aria-label={`Approve the newest export of ${i.asset.name}`} onClick={() => approveExport(i)}>Approve newest</button> : <span className="muted">{i.approved_export?.id === i.newest_export.id ? "approved" : "needs another reviewer"}</span> }]} />}
+        {dact.status}
+        <p className="muted small">{fw.data.caution}</p>
       </div>}
       {ar.data && <div className="card" data-testid="access-review">
         <h3>Access review</h3>

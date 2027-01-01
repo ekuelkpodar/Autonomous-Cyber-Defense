@@ -551,6 +551,33 @@
     "title": "BackupRecord",
     "type": "object"
    },
+   "BaselineIn": {
+    "additionalProperties": false,
+    "properties": {
+     "asset_id": {
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "title": "Asset Id",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "required": [
+     "asset_id"
+    ],
+    "title": "BaselineIn",
+    "type": "object"
+   },
    "CategoryMappingIn": {
     "additionalProperties": false,
     "properties": {
@@ -2071,6 +2098,29 @@
      "incident_id"
     ],
     "title": "ExportCreate",
+    "type": "object"
+   },
+   "FirewallExportIn": {
+    "additionalProperties": false,
+    "description": "An operator-exported rule list for one asset, as text in the format ``acip-firewall-rules-1``.",
+    "properties": {
+     "asset_id": {
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "title": "Asset Id",
+      "type": "string"
+     },
+     "document": {
+      "maxLength": 2000000,
+      "minLength": 1,
+      "title": "Document",
+      "type": "string"
+     }
+    },
+    "required": [
+     "asset_id",
+     "document"
+    ],
+    "title": "FirewallExportIn",
     "type": "object"
    },
    "HTTPValidationError": {
@@ -9133,6 +9183,66 @@
     ]
    }
   },
+  "/api/v1/baselines": {
+   "post": {
+    "description": "Record the asset's current component list as its approved baseline.",
+    "operationId": "baseline_approve_api_v1_baselines_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BaselineIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Baseline Approve",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/baselines/drift": {
+   "get": {
+    "description": "Per asset: what the inventory states now against the newest approved component baseline. Derived on each read.",
+    "operationId": "baseline_drift_api_v1_baselines_drift_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Baseline Drift",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
   "/api/v1/capabilities": {
    "get": {
     "operationId": "capabilities_api_v1_capabilities_get",
@@ -10741,6 +10851,106 @@
     "summary": "List Findings",
     "tags": [
      "inventory and telemetry"
+    ]
+   }
+  },
+  "/api/v1/firewall/assets": {
+   "get": {
+    "description": "Per asset: the newest rule export against the newest approved one. A comparison of documents, derived on each read.",
+    "operationId": "firewall_overview_api_v1_firewall_assets_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Firewall Overview",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/firewall/exports": {
+   "post": {
+    "operationId": "firewall_import_api_v1_firewall_exports_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FirewallExportIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Firewall Import",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/firewall/exports/{export_id}/approve": {
+   "post": {
+    "description": "Another person's approval of one export. Nothing is sent to any device.",
+    "operationId": "firewall_approve_api_v1_firewall_exports__export_id__approve_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "export_id",
+      "required": true,
+      "schema": {
+       "title": "Export Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Firewall Approve",
+    "tags": [
+     "operations"
     ]
    }
   },

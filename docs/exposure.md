@@ -168,3 +168,22 @@ Otherwise it is `no_statement_for_this_hash`, `no_hash_stated`, `hashes_differ_b
 
 What is verified is the signature. A component hash stays a statement (the artifact is not held), and "attested" does not show
 that the build was sound or what is installed. Sigstore, certificate chains and transparency logs are not supported.
+
+## Component drift against a baseline (capability 025)
+
+`POST /baselines` (`packages/risk/baselines.py`) records an asset's current component list as its approved baseline (table
+`asset_baselines`, append-only; the newest is the baseline). `GET /baselines/drift` shows per asset what the inventory states now
+against it: components added, removed, or at another version.
+
+Drift is a difference between two statements of the inventory, not a finding. No device is contacted or managed and configuration
+settings are not compared.
+
+## Firewall rule exports (capability 017)
+
+`POST /firewall/exports` (`packages/risk/firewall.py`) takes an operator-supplied rule list for one asset in the platform's own
+format `acip-firewall-rules-1` and keeps the rule id, action, source, destination, protocol, port and enabled flag. A person other
+than the importer approves an export (`POST /firewall/exports/{id}/approve`). `GET /firewall/assets` compares each asset's newest
+export with its newest approved one.
+
+It compares two documents. It does not show what a device enforces or what traffic flows, judges no rule, and writes nothing to
+any device. There is no vendor parser.

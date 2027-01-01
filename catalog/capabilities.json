@@ -373,15 +373,26 @@
    "phase": "P3",
    "domain": "Network security",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R1",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "operator-supplied rule exports",
+    "approvals"
+   ],
+   "outputs": [
+    "difference between the newest export and the approved one per asset"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Compare approved configuration exports; propose reviewed change",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_baselines_firewall.py"
+   ],
+   "implementation": [
+    "packages/risk/firewall.py",
+    "apps/api/routes/operations.py",
+    "migrations/versions/0057_asset_baselines_firewall_exports.py"
+   ],
+   "limitations": "Compares the newest operator-supplied rule list of an asset with the newest one another person approved: rules added, removed, changed, and whether the shared rules are in another order. Read-only: nothing is fetched from or written to any device, so it manages no firewall. The only format is the platform's own neutral JSON (acip-firewall-rules-1); there is no vendor parser, and address objects, groups, zones and NAT are not modelled. It does not show what a device enforces or what traffic flows, and it does not judge whether a rule is safe. Only rule lists generated in tests have been used."
   },
   {
    "id": "018",
@@ -521,15 +532,26 @@
    "phase": "P3",
    "domain": "Endpoint security",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R1",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "software components per asset",
+    "approved baselines"
+   ],
+   "outputs": [
+    "component drift per asset against the newest approved baseline"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Detect drift against device baseline",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_baselines_firewall.py"
+   ],
+   "implementation": [
+    "packages/risk/baselines.py",
+    "apps/api/routes/operations.py",
+    "migrations/versions/0057_asset_baselines_firewall_exports.py"
+   ],
+   "limitations": "A reviewer records an asset's current component list as its baseline; drift is what the inventory states now against the newest baseline (added, removed, at another version), derived on each read. It compares two statements of the inventory: no device is contacted, enrolled or managed, configuration settings and policies are not modelled, and drift is a difference, not a finding, so an approved update shows as drift until a new baseline is approved. One person approves a baseline. Synthetic SBOMs only."
   },
   {
    "id": "026",

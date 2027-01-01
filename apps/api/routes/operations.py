@@ -33,7 +33,7 @@ from packages.domain.contracts import (
 )
 from packages.network_science import snapshot
 from packages.policy.registry import ACTIONS, REGISTRY_VERSION
-from packages.risk import access_review, backups, continuity, exposure, patching, provenance, secrets_meta, vendors
+from packages.risk import access_review, backups, baselines, continuity, exposure, firewall, patching, provenance, secrets_meta, vendors
 from packages.workflows import plans as wf
 
 router = APIRouter(tags=["operations"])
@@ -248,6 +248,66 @@ def evidence_check(evidence_id: str, ctx: Ctx = Depends(get_ctx, scope="function
     ctx.require("evidence.write")
     ev = get_or_404(ctx.conn, "evidence", evidence_id, "Evidence")
     return custody.check(ctx.conn, ctx.tenant_id, ctx.user_id, ev, ctx.settings.artifacts_dir, ctx.request_id)
+
+
+# ---- component baselines --------------------------------------------------------------------
+class BaselineIn(Strict):
+    asset_id: Uuid
+    note: str | None = Field(default=None, max_length=1000)
+
+
+@router.get("/baselines/drift")
+def baseline_drift(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Per asset: what the inventory states now against the newest approved component baseline. Derived on each read."""
+    ctx.require("tenant.read")
+    return baselines.drift(ctx.conn)
+
+
+@router.post("/baselines", status_code=201)
+def baseline_approve(body: BaselineIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Record the asset's current component list as its approved baseline."""
+    ctx.require("compliance.review")
+    get_or_404(ctx.conn, "assets", body.asset_id, "Asset")
+    try:
+        return baselines.approve(ctx.conn, ctx.tenant_id, ctx.user_id, body.asset_id, body.note, ctx.request_id)
+    except baselines.BaselineError as e:
+        raise ApiError(e.status, e.code, e.message) from e
+
+
+# ---- firewall rule exports ------------------------------------------------------------------
+class FirewallExportIn(Strict):
+    """An operator-exported rule list for one asset, as text in the format ``acip-firewall-rules-1``."""
+    asset_id: Uuid
+    document: str = Field(min_length=1, max_length=2_000_000)
+
+
+def _firewall(call):
+    try:
+        return call()
+    except firewall.FirewallError as e:
+        raise ApiError(e.status, e.code, e.message) from e
+
+
+@router.get("/firewall/assets")
+def firewall_overview(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Per asset: the newest rule export against the newest approved one. A comparison of documents, derived on each read."""
+    ctx.require("tenant.read")
+    return firewall.overview(ctx.conn)
+
+
+@router.post("/firewall/exports", status_code=201)
+def firewall_import(body: FirewallExportIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("inventory.import")
+    get_or_404(ctx.conn, "assets", body.asset_id, "Asset")
+    return _firewall(lambda: firewall.store(ctx.conn, ctx.tenant_id, ctx.user_id, body.asset_id, body.document, ctx.request_id))
+
+
+@router.post("/firewall/exports/{export_id}/approve", status_code=201)
+def firewall_approve(export_id: str, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Another person's approval of one export. Nothing is sent to any device."""
+    ctx.require("compliance.review")
+    get_or_404(ctx.conn, "firewall_exports", export_id, "Export")
+    return _firewall(lambda: firewall.approve(ctx.conn, ctx.tenant_id, ctx.user_id, export_id, ctx.request_id))
 
 
 # ---- access review --------------------------------------------------------------------------

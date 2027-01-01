@@ -143,6 +143,10 @@ try {
   await nonHuman.getByText(/0 of 1 service and agent identities state an owner/).waitFor();
   await nonHuman.getByText(/not checked against a directory/).waitFor();
 
+  const driftCard = page.getByTestId("component-drift");
+  await driftCard.getByRole("table", { name: "Component drift per asset" }).getByText("no baseline approved").first().waitFor();
+  await driftCard.getByText(/It is not a finding, no device is contacted/).waitFor();
+  await page.getByTestId("firewall-exports").getByText(/No rule export has been imported/).waitFor();
   const accessCard = page.getByTestId("access-review");
   await accessCard.getByRole("table", { name: "Stated authorizations and their newest review" }).getByRole("row").filter({ hasText: "id-svc-portal" }).first().getByText("never reviewed").waitFor();
   await accessCard.getByText(/'flag for removal' removes nothing, here or anywhere else/).waitFor();

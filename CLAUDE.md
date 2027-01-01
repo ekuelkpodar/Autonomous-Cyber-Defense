@@ -310,6 +310,10 @@
   refused), verify the DSSE signature over the exact payload bytes with the `cryptography` library, store nothing of a refused envelope
   but the audit entry, keep only the allow-listed statement fields, and word `attested` as "a statement signed with a registered key names
   this digest", never as proof of a sound build or of what is installed. A component hash stays a statement.
+- Component baselines (`packages/risk/baselines.py`) and firewall rule exports (`packages/risk/firewall.py`): append-only tables, drift and
+  difference derived on read and never stored. Word drift as a difference, never a finding; operator-supplied rule lists only, allow-listed
+  fields, refused whole when unreadable, the importer never approves, and never contact or write to a device or word a comparison as what
+  a device enforces.
 - Unsigned-batch refusal (`packages/aigov/intake.py`, owner decision of 2026-12-29): a tenant setting, off by default, that only
   the unsigned route reads. Never turn it on for a tenant by default or from a signal, never let it reject a signed batch, keep the
   refusal storing nothing but its audit entry, and keep the warning when no collector key is active.

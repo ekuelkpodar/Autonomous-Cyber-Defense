@@ -4,6 +4,7 @@ Actual results, newest first. Synthetic records only; passing these establishes 
 
 | Date | Commit | `make test` | `make test-security` | `make test-e2e` | Notes |
 |---|---|---|---|---|---|
+| 2027-01-01 | Component drift against an approved baseline (025) and firewall rule exports against an approved export (017), migration 0057 | 645 passed, 0 failed | 160 passed (485 deselected) | pass |
 | 2027-01-01 | Access review over stated authorizations (041) and dependency inventory with signed-provenance checks (066), migration 0056 | 641 passed, 0 failed | 160 passed (481 deselected) | pass |
 | 2027-01-01 | Secret metadata with rotation status (049) and vendor assessments with sources and review (068), migration 0055 | 637 passed, 0 failed | 160 passed (477 deselected) | passed | `tests/test_secrets_vendors.py` |
 | 2026-12-31 | Imported SARIF results (031) and backup records with restore-test evidence (078), migration 0054 | 633 passed, 0 failed | 160 passed (473 deselected) | passed | `tests/test_codescan_backups.py` |
