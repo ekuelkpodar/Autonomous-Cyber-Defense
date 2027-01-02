@@ -459,6 +459,28 @@
     "title": "AlertPatch",
     "type": "object"
    },
+   "AssetDocumentIn": {
+    "additionalProperties": false,
+    "properties": {
+     "asset_id": {
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "title": "Asset Id",
+      "type": "string"
+     },
+     "document": {
+      "maxLength": 5000000,
+      "minLength": 1,
+      "title": "Document",
+      "type": "string"
+     }
+    },
+    "required": [
+     "document",
+     "asset_id"
+    ],
+    "title": "AssetDocumentIn",
+    "type": "object"
+   },
    "AttestationIn": {
     "additionalProperties": false,
     "description": "Text of one DSSE envelope that holds an in-toto statement, as a build system wrote it.",
@@ -1868,7 +1890,7 @@
      },
      "documents": {
       "items": {
-       "$ref": "#/components/schemas/DocumentIn"
+       "$ref": "#/components/schemas/packages__aigov__contracts__DocumentIn"
       },
       "maxItems": 500,
       "minItems": 1,
@@ -1881,87 +1903,6 @@
      "documents"
     ],
     "title": "DocumentImport",
-    "type": "object"
-   },
-   "DocumentIn": {
-    "additionalProperties": false,
-    "properties": {
-     "allowed_agents": {
-      "default": [],
-      "items": {
-       "maxLength": 200,
-       "minLength": 1,
-       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
-       "type": "string"
-      },
-      "maxItems": 200,
-      "title": "Allowed Agents",
-      "type": "array"
-     },
-     "classification": {
-      "anyOf": [
-       {
-        "enum": [
-         "public",
-         "internal",
-         "restricted"
-        ],
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Classification"
-     },
-     "content_sha256": {
-      "anyOf": [
-       {
-        "pattern": "^[0-9a-f]{64}$",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Content Sha256"
-     },
-     "doc_version": {
-      "maxLength": 50,
-      "minLength": 1,
-      "title": "Doc Version",
-      "type": "string"
-     },
-     "external_id": {
-      "maxLength": 200,
-      "minLength": 1,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
-      "title": "External Id",
-      "type": "string"
-     },
-     "source_ref": {
-      "maxLength": 300,
-      "minLength": 1,
-      "title": "Source Ref",
-      "type": "string"
-     },
-     "trust_label": {
-      "default": "unknown",
-      "enum": [
-       "trusted",
-       "untrusted",
-       "unknown"
-      ],
-      "title": "Trust Label",
-      "type": "string"
-     }
-    },
-    "required": [
-     "external_id",
-     "doc_version",
-     "source_ref"
-    ],
-    "title": "DocumentIn",
     "type": "object"
    },
    "EmergencyStop": {
@@ -4250,6 +4191,104 @@
      "ref"
     ],
     "title": "WhatIfScenario",
+    "type": "object"
+   },
+   "apps__api__routes__operations__DocumentIn": {
+    "additionalProperties": false,
+    "description": "Text of one operator-supplied document in the format its route names.",
+    "properties": {
+     "document": {
+      "maxLength": 5000000,
+      "minLength": 1,
+      "title": "Document",
+      "type": "string"
+     }
+    },
+    "required": [
+     "document"
+    ],
+    "title": "DocumentIn",
+    "type": "object"
+   },
+   "packages__aigov__contracts__DocumentIn": {
+    "additionalProperties": false,
+    "properties": {
+     "allowed_agents": {
+      "default": [],
+      "items": {
+       "maxLength": 200,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+       "type": "string"
+      },
+      "maxItems": 200,
+      "title": "Allowed Agents",
+      "type": "array"
+     },
+     "classification": {
+      "anyOf": [
+       {
+        "enum": [
+         "public",
+         "internal",
+         "restricted"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Classification"
+     },
+     "content_sha256": {
+      "anyOf": [
+       {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Content Sha256"
+     },
+     "doc_version": {
+      "maxLength": 50,
+      "minLength": 1,
+      "title": "Doc Version",
+      "type": "string"
+     },
+     "external_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$",
+      "title": "External Id",
+      "type": "string"
+     },
+     "source_ref": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Source Ref",
+      "type": "string"
+     },
+     "trust_label": {
+      "default": "unknown",
+      "enum": [
+       "trusted",
+       "untrusted",
+       "unknown"
+      ],
+      "title": "Trust Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "external_id",
+     "doc_version",
+     "source_ref"
+    ],
+    "title": "DocumentIn",
     "type": "object"
    }
   }
@@ -10259,6 +10298,89 @@
     ]
    }
   },
+  "/api/v1/devices/compliance": {
+   "get": {
+    "description": "The newest device compliance export, as the exporting system states it, with its age.",
+    "operationId": "device_compliance_api_v1_devices_compliance_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "stale_days",
+      "required": false,
+      "schema": {
+       "default": 30,
+       "maximum": 365,
+       "minimum": 1,
+       "title": "Stale Days",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Device Compliance",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/devices/compliance/exports": {
+   "post": {
+    "operationId": "device_compliance_import_api_v1_devices_compliance_exports_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/apps__api__routes__operations__DocumentIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Device Compliance Import",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
   "/api/v1/events": {
    "get": {
     "operationId": "list_events_api_v1_events_get",
@@ -10762,6 +10884,63 @@
     "summary": "Exposure By Service",
     "tags": [
      "network"
+    ]
+   }
+  },
+  "/api/v1/file-classifications": {
+   "get": {
+    "description": "Each vendor's newest classification export, and the components whose stated hash it classifies. Raises no alert.",
+    "operationId": "file_classifications_api_v1_file_classifications_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "File Classifications",
+    "tags": [
+     "operations"
+    ]
+   },
+   "post": {
+    "operationId": "file_classifications_import_api_v1_file_classifications_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/apps__api__routes__operations__DocumentIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "File Classifications Import",
+    "tags": [
+     "operations"
     ]
    }
   },
@@ -11959,6 +12138,64 @@
      }
     },
     "summary": "Incident Impact",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/lab-assessments": {
+   "get": {
+    "description": "Per asset: the newest authorized lab report against the one before it. Findings as the report states them.",
+    "operationId": "lab_assessments_api_v1_lab_assessments_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Lab Assessments",
+    "tags": [
+     "operations"
+    ]
+   },
+   "post": {
+    "description": "Take the result list of an assessment run elsewhere against a lab, test or staging target. Nothing is probed.",
+    "operationId": "lab_assessment_import_api_v1_lab_assessments_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AssetDocumentIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Lab Assessment Import",
     "tags": [
      "operations"
     ]

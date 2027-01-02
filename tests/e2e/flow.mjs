@@ -120,6 +120,8 @@ try {
   const patchQueue = page.getByTestId("patch-review-queue");
   await patchQueue.getByRole("table", { name: "Software with open findings" }).getByText("FIXTURE-ADV-0001").waitFor();
   await patchQueue.getByText(/it patches nothing/).waitFor();
+  await page.getByTestId("lab-assessments").getByText(/This platform probes nothing/).waitFor();
+  await page.getByTestId("file-classifications").getByText(/A match is a lead for a person, not a detection/).waitFor();
   // Dependencies: what the inventory states, and whether a signed statement names a stated hash.
   const provenanceCard = page.getByTestId("dependency-provenance");
   await provenanceCard.getByRole("table", { name: "Packages and their provenance" }).getByText("no hash stated").first().waitFor();
@@ -143,6 +145,7 @@ try {
   await nonHuman.getByText(/0 of 1 service and agent identities state an owner/).waitFor();
   await nonHuman.getByText(/not checked against a directory/).waitFor();
 
+  await page.getByTestId("device-compliance").getByText(/No device compliance export has been imported/).waitFor();
   const driftCard = page.getByTestId("component-drift");
   await driftCard.getByRole("table", { name: "Component drift per asset" }).getByText("no baseline approved").first().waitFor();
   await driftCard.getByText(/It is not a finding, no device is contacted/).waitFor();

@@ -8,8 +8,8 @@ Status vocabulary (from the specification): `planned` · `fixture-only` · `inte
 ## 1. Summary
 
 - Phase 0 and the Phase 1 vertical slice are implemented and tested, and Phase 2 has started with
-  controls, obligations and evidence states: 39 of the 100 capability areas are
-  `fixture-only`, 61 are `planned` (see [docs/capability-matrix.md](docs/capability-matrix.md)).
+  controls, obligations and evidence states: 43 of the 100 capability areas are
+  `fixture-only`, 57 are `planned` (see [docs/capability-matrix.md](docs/capability-matrix.md)).
 - The platform is read-only towards external systems. No connector can write anywhere and the plan
   state machine has no execution state.
 - All 20 release-gate tests in the specification now have an implementation and pass (section 2).
@@ -59,8 +59,8 @@ Chromium via Playwright.
 
 | Check | Command | Result |
 |---|---|---|
-| Python tests | `make test` | **645 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
-| Security subset | `make test-security` | **160 passed** (485 deselected) |
+| Python tests | `make test` | **651 passed, 0 failed, 0 skipped** (needs PostgreSQL and Neo4j running) |
+| Security subset | `make test-security` | **160 passed** (491 deselected) |
 | Line coverage | `pytest --cov=packages --cov=apps --cov=workers` | **96%** overall (9,796 statements, 401 missed; measured 2026-12-22). Lowest: `connectors/safe_fetch.py` 41% (the real network path is not exercised by tests), `core/provision.py`, `workers/outbox.py` (long-running loop) |
 | Lint | `make lint` | ruff: all checks passed · `tsc --noEmit`: no errors |
 | Web build | `npm run build` | succeeded on Vite 7 (one bundle, 649 kB / 208 kB gzip: Cytoscape is not code-split) |

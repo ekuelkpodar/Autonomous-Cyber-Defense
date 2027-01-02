@@ -314,6 +314,11 @@
   difference derived on read and never stored. Word drift as a difference, never a finding; operator-supplied rule lists only, allow-listed
   fields, refused whole when unreadable, the importer never approves, and never contact or write to a device or word a comparison as what
   a device enforces.
+- Operator documents (`packages/connectors/opdocs.py`; `packages/risk/devices.py`, `labreports.py`, `classifications.py`): own JSON formats,
+  never a fetch, refused whole when unreadable, allow-listed fields only (no user, serial, request, response, payload or proof), append-only
+  tables, "current" derived on read and never replaced by an older export. Keep the lab report refusals (production target, no authorization
+  reference) and the wording that the reference is the importer's statement; never add a probe, a scan or a file submission. A vendor
+  verdict match raises no alert and feeds no score without an owner decision; "no longer reported" is never "fixed", no verdict is never clean.
 - Unsigned-batch refusal (`packages/aigov/intake.py`, owner decision of 2026-12-29): a tenant setting, off by default, that only
   the unsigned route reads. Never turn it on for a tenant by default or from a signal, never let it reject a signed batch, keep the
   refusal storing nothing but its audit entry, and keep the warning when no collector key is active.

@@ -298,15 +298,28 @@
    "phase": "P2",
    "domain": "Detection analytics",
    "owner": "unassigned",
-   "status": "planned",
-   "policy_class": "R2",
-   "inputs": [],
-   "outputs": [],
+   "status": "fixture-only",
+   "policy_class": "R1",
+   "inputs": [
+    "operator-supplied vendor classification exports",
+    "component hashes the inventory states"
+   ],
+   "outputs": [
+    "verdict totals per vendor",
+    "stated component hashes a vendor classifies"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Import trusted vendor classifications; no live malware execution",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_operator_documents.py"
+   ],
+   "implementation": [
+    "packages/risk/classifications.py",
+    "apps/api/routes/operations.py",
+    "packages/connectors/opdocs.py",
+    "migrations/versions/0058_device_compliance_lab_assessments_classifications.py"
+   ],
+   "limitations": "Stores the digest, verdict and family name of an operator-supplied vendor export and shows the components whose stated SHA-256 the vendor's newest export classifies as malicious or suspicious. It detects nothing itself: no file is held, opened, executed or submitted, a verdict is the vendor's, a component hash is a statement, a match raises no alert and changes no score, and a hash without a verdict is not clean. No vendor format is parsed (the platform's own JSON only) and nothing is fetched. Synthetic digests only."
   },
   {
    "id": "014",
@@ -500,15 +513,27 @@
    "phase": "P3",
    "domain": "Endpoint security",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R1",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "operator-supplied device compliance exports"
+   ],
+   "outputs": [
+    "newest export with its age",
+    "devices stated not compliant or not encrypted or long without check-in"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Import device compliance exports",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_operator_documents.py"
+   ],
+   "implementation": [
+    "packages/risk/devices.py",
+    "apps/api/routes/operations.py",
+    "packages/connectors/opdocs.py",
+    "migrations/versions/0058_device_compliance_lab_assessments_classifications.py"
+   ],
+   "limitations": "Shows the newest operator-supplied device export as the exporting system states it: compliant flag, encryption, passcode, last check-in against the export's own time. It evaluates no policy, contacts and manages no device, knows no device the export leaves out, and reads no user, serial number, location or app list. The platform's own JSON format only (no vendor parser). Synthetic exports only."
   },
   {
    "id": "024",
@@ -669,15 +694,27 @@
    "phase": "P3",
    "domain": "Application security",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R1",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "operator-supplied lab assessment reports (kind dast)"
+   ],
+   "outputs": [
+    "findings as reported per asset",
+    "difference to the report before"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Import authorized lab assessment results; no autonomous probing",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_operator_documents.py"
+   ],
+   "implementation": [
+    "packages/risk/labreports.py",
+    "apps/api/routes/operations.py",
+    "packages/connectors/opdocs.py",
+    "migrations/versions/0058_device_compliance_lab_assessments_classifications.py"
+   ],
+   "limitations": "Takes the result list of a dynamic test that was run elsewhere against a lab, test or staging target, and only with an authorization reference, which is the importer's statement and is not checked. The platform sends no request to any application. Kept per finding: reference, category, severity and a path; no request, response, payload or proof. 'No longer reported' is not 'fixed', findings are not matched to advisories or turned into alerts, and only the platform's own JSON format is read. Shares its reader with 086. Synthetic reports only."
   },
   {
    "id": "033",
@@ -1839,15 +1876,27 @@
    "phase": "P3",
    "domain": "Security validation",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R1",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "operator-supplied lab assessment reports (kinds penetration_test and other)"
+   ],
+   "outputs": [
+    "findings as reported per asset",
+    "difference to the report before"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Ingest authorized lab assessment reports only",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_operator_documents.py"
+   ],
+   "implementation": [
+    "packages/risk/labreports.py",
+    "apps/api/routes/operations.py",
+    "packages/connectors/opdocs.py",
+    "migrations/versions/0058_device_compliance_lab_assessments_classifications.py"
+   ],
+   "limitations": "The same reader as 032 for reports of other kinds of authorized assessment (penetration test, other). Reports about a production target or without an authorization reference are refused; the reference is the importer's statement. The platform tests nothing, keeps no proof or reproduction step, does not track remediation, and a finding a later report omits is 'no longer reported', not fixed. Synthetic reports only."
   },
   {
    "id": "087",

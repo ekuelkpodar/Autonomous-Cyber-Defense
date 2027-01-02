@@ -187,3 +187,18 @@ export with its newest approved one.
 
 It compares two documents. It does not show what a device enforces or what traffic flows, judges no rule, and writes nothing to
 any device. There is no vendor parser.
+
+## Operator-supplied documents (capabilities 013, 023, 032, 086)
+
+Three readers take a document an operator exported elsewhere, in this platform's own JSON formats (`packages/connectors/opdocs.py`).
+Nothing is fetched, a document that cannot be read is refused whole, and only allow-listed fields are kept. All tables are append-only.
+
+- **Device compliance (023)**: `POST /devices/compliance/exports`, `GET /devices/compliance` (`packages/risk/devices.py`, format
+  `acip-device-compliance-1`). The newest export is shown with its age. "Compliant" is the exporting system's own statement; no device
+  is contacted or managed.
+- **Lab assessment reports (032, 086)**: `POST /lab-assessments`, `GET /lab-assessments` (`packages/risk/labreports.py`, format
+  `acip-lab-assessment-1`). A report is taken only for a lab, test or staging target and with an authorization reference, which is the
+  importer's statement. The platform probes nothing, and a finding a later report omits is "no longer reported", not fixed.
+- **Vendor file classifications (013)**: `POST /file-classifications`, `GET /file-classifications` (`packages/risk/classifications.py`,
+  format `acip-file-classifications-1`). Components whose stated SHA-256 a vendor's newest export classifies as malicious or suspicious
+  are listed. No file is held or examined, and a match is a lead for a person: it raises no alert.

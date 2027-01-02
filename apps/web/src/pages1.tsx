@@ -54,6 +54,7 @@ export function Assets(_: P) {
   const cont = useFetch("/continuity/services");
   const cact = useAction();
   const bk = useFetch("/backups/services");
+  const dc = useFetch("/devices/compliance");
   const dr = useFetch("/baselines/drift");
   const fw = useFetch("/firewall/assets");
   const dact = useAction();
@@ -129,6 +130,18 @@ export function Assets(_: P) {
         <p className="small">Machine credentials registered here: {nh.data.machine_credentials.complete === true
           ? `${nh.data.machine_credentials.total} (${nh.data.machine_credentials.active} not revoked)` : "not counted"}. <a href="#/ai">AI activity</a> lists them.</p>
         <p className="muted small">{nh.data.caution}</p>
+      </div>}
+      {dc.data && <div className="card" data-testid="device-compliance">
+        <h3>Device compliance export</h3>
+        {dc.data.state === "no_export_imported" ? <p className="state">No device compliance export has been imported. An operator supplies one through the API in the format <code>{dc.data.format}</code>.</p>
+          : <><p className="small">Export of {when(dc.data.export.exported_at)} from {dc.data.export.source} ({dc.data.export.age_days} days old): {dc.data.totals.not_compliant} of {dc.data.totals.devices} devices stated not compliant; {dc.data.totals.stated_not_encrypted} stated not encrypted; {dc.data.totals.check_in_older_than_period} with a last check-in more than {dc.data.stale_days} days before the export.</p>
+            {dc.data.devices.length > 0 && <Table caption="Devices the export gives a reason to look at" rows={dc.data.devices.map((d: any) => ({ ...d, id: d.device_ref }))} cols={[
+              { h: "Device", r: (d: any) => <code>{d.device_ref}</code> }, { h: "Platform", r: (d: any) => <>{d.platform} <span className="muted">{d.os_version ?? ""}</span></> },
+              { h: "Compliant, as stated", r: (d: any) => d.compliant ? "yes" : <span className="tag s-medium">no</span> },
+              { h: "Encrypted", r: (d: any) => d.encrypted === null ? <span className="muted">not stated</span> : d.encrypted ? "yes" : <span className="tag s-medium">no</span> },
+              { h: "Last check-in", r: (d: any) => d.last_check_in ? when(d.last_check_in) : <span className="muted">not stated</span> }]} />}
+            {dc.data.more_devices_than_shown && <p role="status">More devices than shown.</p>}</>}
+        <p className="muted small">{dc.data.caution}</p>
       </div>}
       {dr.data && <div className="card" data-testid="component-drift">
         <h3>Components against the approved baseline</h3>
@@ -219,6 +232,8 @@ export function Findings(_: P) {
   const by = useFetch("/exposure/services");
   const patch = useFetch("/patch-reviews");
   const scans = useFetch("/code-scans");
+  const lab = useFetch("/lab-assessments");
+  const fc = useFetch("/file-classifications");
   const prov = useFetch("/supply-chain/components");
   const provSaid: Record<string, string> = { attested: "a signed statement names this hash", no_statement_for_this_hash: "no signed statement names this hash", no_hash_stated: "no hash stated", hashes_differ_between_assets: "assets state different hashes", signer_revoked: "named only by a statement whose signer key is revoked" };
   const sact = useAction();
@@ -268,6 +283,31 @@ export function Findings(_: P) {
               { h: "Provenance", r: (g: any) => g.provenance === "attested" ? <>{provSaid[g.provenance]}<br /><span className="muted">signed with: {g.statement.signer}</span></> : <span className="tag s-medium">{provSaid[g.provenance]}</span> }]} />
             {prov.data.groups.length > 25 && <p className="small">Showing 25 of {prov.data.packages} packages, those that need a look first.</p>}</>}
         <p className="muted small">{prov.data.caution}</p>
+      </div>}
+      {lab.data && <div className="card" data-testid="lab-assessments">
+        <h3>Authorized lab assessment reports</h3>
+        {lab.data.complete !== true ? <p role="status">Not shown: {lab.data.reason}</p>
+          : lab.data.items.length === 0 ? <p className="state">No lab assessment report has been imported. An operator supplies one through the API in the format <code>{lab.data.format}</code>.</p>
+          : <Table caption="Newest lab report per asset" rows={lab.data.items.map((i: any) => ({ ...i, id: i.asset.id }))} cols={[
+              { h: "Asset", r: (i: any) => i.asset.name },
+              { h: "Newest report", r: (i: any) => <>{i.newest_report.kind.replace(/_/g, " ")} by {i.newest_report.tool}<br /><span className="muted">{when(i.newest_report.assessed_at)}; {i.newest_report.target_environment} target; authorization as stated: {i.newest_report.authorization_reference}</span></> },
+              { h: "Findings as reported", r: (i: any) => ["critical", "high", "medium", "low", "info"].map((s) => `${i.findings_by_severity[s]} ${s}`).join(", ") },
+              { h: "Against the report before", r: (i: any) => i.against_the_report_before ? <>{i.against_the_report_before.newly_reported} newly reported, {i.against_the_report_before.still_reported} still reported, {i.against_the_report_before.no_longer_reported} no longer reported{i.against_the_report_before.same_tool_and_kind ? "" : " (another tool or kind)"}</> : <span className="muted">no earlier report</span> }]} />}
+        <p className="muted small">{lab.data.caution}</p>
+      </div>}
+      {fc.data && <div className="card" data-testid="file-classifications">
+        <h3>Vendor file classifications</h3>
+        {fc.data.vendors.length === 0 ? <p className="state">{fc.data.complete === null ? `Not shown: ${fc.data.reason}` : <>No classification export has been imported. An operator supplies one through the API in the format <code>{fc.data.format}</code>.</>}</p>
+          : fc.data.vendors.map((v: any) => <div key={v.vendor}>
+            <p className="small"><strong>{v.vendor}</strong>, export of {when(v.export.exported_at)} ({v.export.age_days} days old): {v.verdicts.malicious} malicious, {v.verdicts.suspicious} suspicious, {v.verdicts.clean} clean, {v.verdicts.unknown} unknown.</p>
+            {v.matches.length === 0 ? <p className="state">No component states a hash this export classifies as malicious or suspicious. A hash without a verdict is not clean.</p>
+              : <Table caption={`Stated component hashes classified by ${v.vendor}`} rows={v.matches.map((m: any, n: number) => ({ ...m, id: `${n}` }))} cols={[
+                  { h: "Component", r: (m: any) => <>{m.component} <span className="muted">{m.version}</span></> }, { h: "Asset", r: (m: any) => m.asset_name },
+                  { h: "Vendor's verdict", r: (m: any) => <><span className="tag s-medium">{m.verdict}</span>{m.family ? <span className="muted"> {m.family}</span> : null}</> },
+                  { h: "Stated SHA-256", r: (m: any) => <code title={m.sha256}>{short(m.sha256, 12)}</code> }]} />}
+            {v.matches_complete === null && <p role="status">More matches than shown.</p>}
+          </div>)}
+        <p className="muted small">{fc.data.caution}</p>
       </div>}
       {scans.data && <div className="card" data-testid="code-scans">
         <h3>Static analysis results (imported SARIF files)</h3>

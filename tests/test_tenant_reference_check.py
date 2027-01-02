@@ -115,6 +115,8 @@ APPEND_ONLY = {
     "audit_log", "alert_labels", "evidence_custody", "continuity_exercises",
     "code_scan_imports", "code_findings", "backup_records", "vendor_assessment_sources",
     "asset_baselines", "firewall_exports", "firewall_approvals",
+    "device_compliance_imports", "device_compliance_records", "lab_assessments", "lab_assessment_findings",
+    "file_classification_imports", "file_classifications",
     "access_review_decisions", "provenance_attestations", "provenance_subjects",
     "ai_events", "ai_event_batches", "ai_decisions", "ai_fixture_effects", "ai_retrieval_checks", "ai_simulations", "ai_snapshots",
     "ai_delegation_revisions", "ai_destination_revisions", "ai_document_revisions", "ai_framework_link_reviews",

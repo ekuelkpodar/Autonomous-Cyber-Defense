@@ -39,6 +39,8 @@ TENANT_DATA_TABLES = [
     "semantic_validations", "rule_change_proposals", "retention_settings", "tenant_counters", "alert_labels", "product_aliases",
     "control_countermeasures", "control_assets", "control_exceptions",
     "control_evidence", "obligation_controls", "obligations", "controls",
+    "file_classifications", "file_classification_imports", "lab_assessment_findings", "lab_assessments",
+    "device_compliance_records", "device_compliance_imports",
     "firewall_approvals", "firewall_exports", "asset_baselines",
     "access_review_decisions", "provenance_subjects", "provenance_attestations", "provenance_signers",
     "vendor_assessment_sources", "vendor_assessments", "vendors", "secret_records",

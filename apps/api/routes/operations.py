@@ -12,6 +12,7 @@ from packages.agents.contracts import AgentRequest, EvidenceItem
 from packages.agents.providers import DisabledProvider, MockProvider, Provider
 from packages.aigov import response as ai_response
 from packages.compliance.service import attach_linked_controls
+from packages.connectors import opdocs
 from packages.core import cases, custody, telemetry
 from packages.core.anchors import NOTE as ANCHOR_NOTE
 from packages.core.anchors import verify_anchors
@@ -33,7 +34,21 @@ from packages.domain.contracts import (
 )
 from packages.network_science import snapshot
 from packages.policy.registry import ACTIONS, REGISTRY_VERSION
-from packages.risk import access_review, backups, baselines, continuity, exposure, firewall, patching, provenance, secrets_meta, vendors
+from packages.risk import (
+    access_review,
+    backups,
+    baselines,
+    classifications,
+    continuity,
+    devices,
+    exposure,
+    firewall,
+    labreports,
+    patching,
+    provenance,
+    secrets_meta,
+    vendors,
+)
 from packages.workflows import plans as wf
 
 router = APIRouter(tags=["operations"])
@@ -308,6 +323,65 @@ def firewall_approve(export_id: str, ctx: Ctx = Depends(get_ctx, scope="function
     ctx.require("compliance.review")
     get_or_404(ctx.conn, "firewall_exports", export_id, "Export")
     return _firewall(lambda: firewall.approve(ctx.conn, ctx.tenant_id, ctx.user_id, export_id, ctx.request_id))
+
+
+# ---- operator-supplied documents: device compliance, lab reports, file classifications ------
+class DocumentIn(Strict):
+    """Text of one operator-supplied document in the format its route names."""
+    document: str = Field(min_length=1, max_length=5_000_000)
+
+
+class AssetDocumentIn(DocumentIn):
+    asset_id: Uuid
+
+
+def _document(call):
+    try:
+        return call()
+    except opdocs.DocumentError as e:
+        raise ApiError(e.status, e.code, e.message) from e
+
+
+@router.get("/devices/compliance")
+def device_compliance(stale_days: int = Query(devices.DEFAULT_STALE_DAYS, ge=1, le=devices.MAX_STALE_DAYS),
+                      ctx: Ctx = Depends(get_ctx, scope="function")):
+    """The newest device compliance export, as the exporting system states it, with its age."""
+    ctx.require("tenant.read")
+    return devices.overview(ctx.conn, stale_days)
+
+
+@router.post("/devices/compliance/exports", status_code=201)
+def device_compliance_import(body: DocumentIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("inventory.import")
+    return _document(lambda: devices.store(ctx.conn, ctx.tenant_id, ctx.user_id, body.document, ctx.request_id))
+
+
+@router.get("/lab-assessments")
+def lab_assessments(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Per asset: the newest authorized lab report against the one before it. Findings as the report states them."""
+    ctx.require("tenant.read")
+    return labreports.overview(ctx.conn)
+
+
+@router.post("/lab-assessments", status_code=201)
+def lab_assessment_import(body: AssetDocumentIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Take the result list of an assessment run elsewhere against a lab, test or staging target. Nothing is probed."""
+    ctx.require("inventory.import")
+    get_or_404(ctx.conn, "assets", body.asset_id, "Asset")
+    return _document(lambda: labreports.store(ctx.conn, ctx.tenant_id, ctx.user_id, body.asset_id, body.document, ctx.request_id))
+
+
+@router.get("/file-classifications")
+def file_classifications(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Each vendor's newest classification export, and the components whose stated hash it classifies. Raises no alert."""
+    ctx.require("tenant.read")
+    return classifications.overview(ctx.conn)
+
+
+@router.post("/file-classifications", status_code=201)
+def file_classifications_import(body: DocumentIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("inventory.import")
+    return _document(lambda: classifications.store(ctx.conn, ctx.tenant_id, ctx.user_id, body.document, ctx.request_id))
 
 
 # ---- access review --------------------------------------------------------------------------
