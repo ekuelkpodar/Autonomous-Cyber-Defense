@@ -202,3 +202,20 @@ Nothing is fetched, a document that cannot be read is refused whole, and only al
 - **Vendor file classifications (013)**: `POST /file-classifications`, `GET /file-classifications` (`packages/risk/classifications.py`,
   format `acip-file-classifications-1`). Components whose stated SHA-256 a vendor's newest export classifies as malicious or suspicious
   are listed. No file is held or examined, and a match is a lead for a person: it raises no alert.
+
+## Encryption posture (capability 048)
+
+`POST /encryption/requirements` declares, per asset criticality, whether encryption at rest and in transit is required;
+`POST /encryption/statements` records a person's statement of one asset's posture; `GET /encryption/posture`
+(`packages/risk/encryption.py`) compares the newest of each. Both tables are append-only.
+
+Nothing is measured: no disk, certificate or key is examined. "Meets" means the statement meets the declared requirement.
+
+## Approved exercise outcomes (capabilities 087, 090)
+
+`POST /exercises` (`packages/risk/exercises.py`, format `acip-exercise-outcomes-1`) takes the outcome list of an exercise that was
+run elsewhere with approval; a list without an approval reference is refused. `GET /exercises` lists the exercises with their
+results as reported, and `GET /exercises/controls` sets the newest exercise against the controls it names.
+
+The platform runs no exercise. A technique identifier is the exercise's own claim, and a reported gap is not a control's evidence
+status or coverage.

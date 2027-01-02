@@ -263,6 +263,8 @@ try {
 
   step("vendors and secret metadata: empty states say what the records are, and that no value is held");
   await nav("Controls and obligations");
+  await page.getByTestId("encryption-posture").getByText(/Nothing is measured: no disk, certificate or key is examined/).waitFor();
+  await page.getByTestId("exercise-outcomes").getByText(/The platform ran nothing/).waitFor();
   await page.getByTestId("vendors").getByText(/It is not a certification of the vendor/).waitFor();
   await page.getByTestId("secret-records").getByText(/Records hold names and dates only, never a value/).waitFor();
   await page.getByTestId("secret-records").getByText(/no secret value is held, read or checked/).waitFor();

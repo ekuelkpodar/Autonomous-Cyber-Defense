@@ -41,6 +41,8 @@ from packages.risk import (
     classifications,
     continuity,
     devices,
+    encryption,
+    exercises,
     exposure,
     firewall,
     labreports,
@@ -382,6 +384,63 @@ def file_classifications(ctx: Ctx = Depends(get_ctx, scope="function")):
 def file_classifications_import(body: DocumentIn, ctx: Ctx = Depends(get_ctx, scope="function")):
     ctx.require("inventory.import")
     return _document(lambda: classifications.store(ctx.conn, ctx.tenant_id, ctx.user_id, body.document, ctx.request_id))
+
+
+# ---- encryption posture ---------------------------------------------------------------------
+class EncryptionRequirementIn(Strict):
+    criticality: int = Field(ge=1, le=5)
+    at_rest_required: bool
+    in_transit_required: bool
+
+
+class EncryptionStatementIn(Strict):
+    asset_id: Uuid
+    at_rest: Literal["yes", "no", "unknown"]
+    in_transit: Literal["yes", "no", "unknown"]
+    note: str | None = Field(default=None, max_length=1000)
+
+
+@router.get("/encryption/posture")
+def encryption_posture(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Each asset's stated encryption posture against the requirement declared for its criticality. Derived on each read."""
+    ctx.require("tenant.read")
+    return encryption.overview(ctx.conn)
+
+
+@router.post("/encryption/requirements", status_code=201)
+def encryption_requirement(body: EncryptionRequirementIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    ctx.require("compliance.review")
+    return encryption.set_requirement(ctx.conn, ctx.tenant_id, ctx.user_id, body, ctx.request_id)
+
+
+@router.post("/encryption/statements", status_code=201)
+def encryption_statement(body: EncryptionStatementIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Record a person's statement of one asset's encryption posture. Nothing is measured."""
+    ctx.require("compliance.write")
+    get_or_404(ctx.conn, "assets", body.asset_id, "Asset")
+    return encryption.state_posture(ctx.conn, ctx.tenant_id, ctx.user_id, body, ctx.request_id)
+
+
+# ---- exercise outcomes ----------------------------------------------------------------------
+@router.get("/exercises")
+def exercise_list(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Approved exercises on record, newest first, with their results as reported."""
+    ctx.require("tenant.read")
+    return exercises.overview(ctx.conn)
+
+
+@router.get("/exercises/controls")
+def exercise_controls(ctx: Ctx = Depends(get_ctx, scope="function")):
+    """The newest exercise set against the controls it names. A reported gap is not a control's evidence status."""
+    ctx.require("tenant.read")
+    return exercises.control_view(ctx.conn)
+
+
+@router.post("/exercises", status_code=201)
+def exercise_import(body: DocumentIn, ctx: Ctx = Depends(get_ctx, scope="function")):
+    """Take the outcome list of an exercise that was run elsewhere with approval. The platform runs nothing."""
+    ctx.require("inventory.import")
+    return _document(lambda: exercises.store(ctx.conn, ctx.tenant_id, ctx.user_id, body.document, ctx.request_id))
 
 
 # ---- access review --------------------------------------------------------------------------

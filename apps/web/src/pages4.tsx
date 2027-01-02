@@ -22,6 +22,12 @@ function Matrix({ me }: { me: Me }) {
   const controls = useFetch("/controls");
   const act = useAction();
   const vend = useFetch("/vendors");
+  const enc = useFetch("/encryption/posture");
+  const exl = useFetch("/exercises");
+  const exc = useFetch("/exercises/controls");
+  const encSaid: Record<string, string> = { gap: "stated posture does not meet the requirement", posture_unknown: "posture stated as unknown", not_stated: "no posture stated", no_criticality: "asset has no criticality", no_requirement_for_this_criticality: "no requirement declared for this criticality", meets_requirement: "statement meets the requirement" };
+  const partSaid: Record<string, string> = { met: "yes", gap: "no", unknown: "unknown", not_stated: "not stated", not_required: "not required" };
+  const excSaid: Record<string, string> = { gap_reported: "an outcome was not detected", named_but_not_tested: "named but not tested", detected_or_blocked_in_this_exercise: "detected or blocked in this exercise" };
   const secrets = useFetch("/secrets/records");
   const vact = useAction();
   const said = (v: string) => v.replace(/_/g, " ");
@@ -65,6 +71,34 @@ function Matrix({ me }: { me: Me }) {
           { h: "Counts until", r: (c: any) => c.status_valid_until ? when(c.status_valid_until) : "—" },
           { h: "Why", r: (c: any) => <span className="small">{c.reason}</span> }]} />
       )}</Async>
+      {enc.data && <div className="card" data-testid="encryption-posture">
+        <h3>Encryption posture against declared requirements</h3>
+        {enc.data.requirements.length === 0 ? <p className="state">No encryption requirement is declared for any criticality. A reviewer declares one through the API; a posture is then a person's statement per asset.</p>
+          : <p className="small">Requirements declared for criticality {enc.data.requirements.map((r: any) => `${r.criticality} (at rest ${r.at_rest_required ? "required" : "not required"}, in transit ${r.in_transit_required ? "required" : "not required"})`).join("; ")}.</p>}
+        {enc.data.complete !== true ? <p role="status">Not shown: {enc.data.reason}</p>
+          : enc.data.requirements.length > 0 && <><p className="small">{enc.data.totals.gap} of {enc.data.totals.assets} assets have a stated gap; {enc.data.totals.not_stated} have no posture stated; {enc.data.totals.meets_requirement} have a statement that meets the requirement.</p>
+            <Table caption="Stated encryption posture per asset" rows={enc.data.items.slice(0, 25).map((i: any) => ({ ...i, id: i.asset.id }))} cols={[
+              { h: "Asset", r: (i: any) => <>{i.asset.name} <span className="muted">criticality {i.asset.criticality ?? "not set"}</span></> },
+              { h: "At rest", r: (i: any) => i.at_rest ? partSaid[i.at_rest] : <span className="muted">not judged</span> },
+              { h: "In transit", r: (i: any) => i.in_transit ? partSaid[i.in_transit] : <span className="muted">not judged</span> },
+              { h: "Against the requirement", r: (i: any) => i.state === "meets_requirement" ? encSaid[i.state] : <span className="tag s-medium">{encSaid[i.state]}</span> }]} /></>}
+        <p className="muted small">{enc.data.caution}</p>
+      </div>}
+      {exl.data && exc.data && <div className="card" data-testid="exercise-outcomes">
+        <h3>Approved exercise outcomes</h3>
+        {exl.data.exercises.length === 0 ? <p className="state">No exercise outcome list has been imported. An operator supplies one through the API in the format <code>{exl.data.format}</code>, with the exercise's approval reference.</p>
+          : <><Table caption="Exercises on record" rows={exl.data.exercises} cols={[
+              { h: "Exercise", r: (e: any) => e.name }, { h: "Held on", r: (e: any) => e.held_on },
+              { h: "Approval, as stated", r: (e: any) => e.approval_reference },
+              { h: "Results as reported", r: (e: any) => `${e.results.not_detected} not detected, ${e.results.detected} detected, ${e.results.blocked} blocked, ${e.results.not_tested} not tested` }]} />
+            {exc.data.controls.length === 0 ? <p className="state">The newest exercise names none of this tenant's controls.</p>
+              : <Table caption="Controls the newest exercise names" rows={exc.data.controls.map((c: any) => ({ ...c, id: c.control.id }))} cols={[
+                  { h: "Control", r: (c: any) => <><code>{c.control.control_ref}</code> {c.control.title}</> },
+                  { h: "In this exercise", r: (c: any) => c.state === "detected_or_blocked_in_this_exercise" ? excSaid[c.state] : <span className="tag s-medium">{excSaid[c.state]}</span> },
+                  { h: "Outcomes", r: (c: any) => c.outcomes.map((o: any) => `${o.outcome_ref}: ${o.result.replace(/_/g, " ")}${o.technique_id ? ` (resembles ${o.technique_id}${o.technique_in_bundled_list === false ? ", not in the bundled list" : ""})` : ""}`).join("; ") }]} />}
+            <p className="small">{exc.data.wording}</p></>}
+        <p className="muted small">{exl.data.caution}</p>
+      </div>}
       {vend.data && <div className="card" data-testid="vendors">
         <h2>Vendor assessments</h2>
         {vend.data.complete !== true ? <p role="status">Not shown: {vend.data.reason}</p>

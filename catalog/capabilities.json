@@ -1044,15 +1044,26 @@
    "phase": "P3",
    "domain": "Data security and privacy",
    "owner": "unassigned",
-   "status": "planned",
-   "policy_class": "R1",
-   "inputs": [],
-   "outputs": [],
+   "status": "fixture-only",
+   "policy_class": "R2",
+   "inputs": [
+    "declared requirements per criticality",
+    "stated posture per asset"
+   ],
+   "outputs": [
+    "stated posture against the declared requirement per asset"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Compare encryption posture with declared requirements",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_encryption_exercises.py"
+   ],
+   "implementation": [
+    "packages/risk/encryption.py",
+    "apps/api/routes/operations.py",
+    "migrations/versions/0059_encryption_posture_exercises.py"
+   ],
+   "limitations": "Compares a person's statement of an asset's encryption (at rest, in transit: yes, no or unknown) with the requirement the tenant declared for the asset's criticality; the result is derived on each read. Nothing is measured or managed: no disk, certificate, protocol or key is examined, algorithms, key lengths and key custody are not modelled, and no key-management system is connected. 'Meets' means the statement meets the declared requirement. Synthetic records only."
   },
   {
    "id": "049",
@@ -1904,15 +1915,26 @@
    "phase": "P4",
    "domain": "Security validation",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R1",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "operator-supplied outcome lists of approved exercises"
+   ],
+   "outputs": [
+    "exercises on record with results as reported"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Import approved exercise outcomes, no offensive agent",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_encryption_exercises.py"
+   ],
+   "implementation": [
+    "packages/risk/exercises.py",
+    "packages/connectors/opdocs.py",
+    "apps/api/routes/operations.py",
+    "migrations/versions/0059_encryption_posture_exercises.py"
+   ],
+   "limitations": "Keeps the outcome list of an exercise that people ran elsewhere with approval: outcome reference, stated technique identifier, result and stated control reference. The platform runs no exercise and has no offensive agent; no procedure, command, tool or target detail is read. The approval reference is the importer's statement and is not checked, a technique identifier is the exercise's claim (marked when the bundled subset lacks it, never corrected), and a result holds for that exercise on that day. Own JSON format only. Synthetic outcome lists only."
   },
   {
    "id": "088",
@@ -1952,15 +1974,26 @@
    "phase": "P3",
    "domain": "Security validation",
    "owner": "unassigned",
-   "status": "planned",
+   "status": "fixture-only",
    "policy_class": "R1",
-   "inputs": [],
-   "outputs": [],
+   "inputs": [
+    "exercise outcomes",
+    "tenant controls"
+   ],
+   "outputs": [
+    "controls the newest exercise names with an outcome that was not detected"
+   ],
    "dependencies": [],
    "acceptance_criterion": "Map exercise evidence to control coverage gaps",
-   "acceptance_tests": [],
-   "implementation": [],
-   "limitations": ""
+   "acceptance_tests": [
+    "tests/test_encryption_exercises.py"
+   ],
+   "implementation": [
+    "packages/risk/exercises.py",
+    "apps/api/routes/operations.py",
+    "migrations/versions/0059_encryption_posture_exercises.py"
+   ],
+   "limitations": "Sets the newest exercise's outcomes against the tenant's controls by the control reference the exercise itself states, linked only when exactly one control carries it. A 'gap' is an outcome that exercise reports as not detected; it is not the control's evidence status, not coverage, and a control the exercise does not name is not judged. No detection rule is changed or proposed from it, there is no joint planning or retest workflow, and it shares its reader with 087. Synthetic records only."
   },
   {
    "id": "091",

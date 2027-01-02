@@ -319,6 +319,12 @@
   tables, "current" derived on read and never replaced by an older export. Keep the lab report refusals (production target, no authorization
   reference) and the wording that the reference is the importer's statement; never add a probe, a scan or a file submission. A vendor
   verdict match raises no alert and feeds no score without an owner decision; "no longer reported" is never "fixed", no verdict is never clean.
+- Encryption posture (`packages/risk/encryption.py`): requirement and statement are append-only records, the comparison is derived on read;
+  never word a statement as measured and connect no key-management system. Exercise outcomes (`packages/risk/exercises.py`): approved
+  exercises run elsewhere only (keep the refusal without an approval reference); never read a procedure, command or target detail, never
+  correct or invent a technique identifier (`technique_in_bundled_list` is `None` when no list is loaded), link a control only by the exact
+  reference the exercise states when one control carries it, and never word a reported gap as a control's status or as coverage or let it
+  change or propose a rule.
 - Unsigned-batch refusal (`packages/aigov/intake.py`, owner decision of 2026-12-29): a tenant setting, off by default, that only
   the unsigned route reads. Never turn it on for a tenant by default or from a signal, never let it reject a signed batch, keep the
   refusal storing nothing but its audit entry, and keep the warning when no collector key is active.

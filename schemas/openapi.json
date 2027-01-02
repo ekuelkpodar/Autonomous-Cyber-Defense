@@ -1919,6 +1919,79 @@
     "title": "EmergencyStop",
     "type": "object"
    },
+   "EncryptionRequirementIn": {
+    "additionalProperties": false,
+    "properties": {
+     "at_rest_required": {
+      "title": "At Rest Required",
+      "type": "boolean"
+     },
+     "criticality": {
+      "maximum": 5.0,
+      "minimum": 1.0,
+      "title": "Criticality",
+      "type": "integer"
+     },
+     "in_transit_required": {
+      "title": "In Transit Required",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "criticality",
+     "at_rest_required",
+     "in_transit_required"
+    ],
+    "title": "EncryptionRequirementIn",
+    "type": "object"
+   },
+   "EncryptionStatementIn": {
+    "additionalProperties": false,
+    "properties": {
+     "asset_id": {
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "title": "Asset Id",
+      "type": "string"
+     },
+     "at_rest": {
+      "enum": [
+       "yes",
+       "no",
+       "unknown"
+      ],
+      "title": "At Rest",
+      "type": "string"
+     },
+     "in_transit": {
+      "enum": [
+       "yes",
+       "no",
+       "unknown"
+      ],
+      "title": "In Transit",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "required": [
+     "asset_id",
+     "at_rest",
+     "in_transit"
+    ],
+    "title": "EncryptionStatementIn",
+    "type": "object"
+   },
    "EventBatch": {
     "additionalProperties": false,
     "properties": {
@@ -10381,6 +10454,105 @@
     ]
    }
   },
+  "/api/v1/encryption/posture": {
+   "get": {
+    "description": "Each asset's stated encryption posture against the requirement declared for its criticality. Derived on each read.",
+    "operationId": "encryption_posture_api_v1_encryption_posture_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Encryption Posture",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/encryption/requirements": {
+   "post": {
+    "operationId": "encryption_requirement_api_v1_encryption_requirements_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EncryptionRequirementIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Encryption Requirement",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/encryption/statements": {
+   "post": {
+    "description": "Record a person's statement of one asset's encryption posture. Nothing is measured.",
+    "operationId": "encryption_statement_api_v1_encryption_statements_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EncryptionStatementIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Encryption Statement",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
   "/api/v1/events": {
    "get": {
     "operationId": "list_events_api_v1_events_get",
@@ -10764,6 +10936,84 @@
      }
     },
     "summary": "Evidence Transfer",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/exercises": {
+   "get": {
+    "description": "Approved exercises on record, newest first, with their results as reported.",
+    "operationId": "exercise_list_api_v1_exercises_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Exercise List",
+    "tags": [
+     "operations"
+    ]
+   },
+   "post": {
+    "description": "Take the outcome list of an exercise that was run elsewhere with approval. The platform runs nothing.",
+    "operationId": "exercise_import_api_v1_exercises_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/apps__api__routes__operations__DocumentIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Exercise Import",
+    "tags": [
+     "operations"
+    ]
+   }
+  },
+  "/api/v1/exercises/controls": {
+   "get": {
+    "description": "The newest exercise set against the controls it names. A reported gap is not a control's evidence status.",
+    "operationId": "exercise_controls_api_v1_exercises_controls_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Exercise Controls",
     "tags": [
      "operations"
     ]
